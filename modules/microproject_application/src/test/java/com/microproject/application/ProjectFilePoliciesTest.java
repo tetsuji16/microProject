@@ -41,6 +41,10 @@ class ProjectFilePoliciesTest {
 		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.mpo"));
 		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.xml"));
 		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.xlsx"));
+		assertEquals(LocalSession.LOCAL_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.POD"));
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.MPO"));
+		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter("plan.unknown"));
+		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, ProjectFilePolicies.resolveLoadImporter(null));
 	}
 
 	@Test

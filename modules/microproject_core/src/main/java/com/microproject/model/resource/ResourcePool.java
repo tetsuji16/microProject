@@ -64,10 +64,16 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 	private long resourceIdCounter = 0;
 	private transient volatile long coordinationRevision;
 	private WorkingCalendar defaultCalendar;
-    private static ResourcePool globalPool = null;
+    private static volatile ResourcePool globalPool;
+    static synchronized void retireGlobalPool(ResourcePool retired, ResourcePool replacement) {
+        if (globalPool == retired) globalPool = replacement;
+    }
+	private static synchronized void setGlobalPool(ResourcePool pool) {
+		globalPool = pool;
+	}
 	protected ResourcePool(String name,DataFactoryUndoController undo) {
 		this.name = name;
-		globalPool = this;
+		setGlobalPool(this);
 		defaultCalendar = CalendarService.getInstance().getDefaultInstance();
 		undoController=undo;
 		
@@ -465,15 +471,19 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 	public boolean containsAssignments(){return true;}
 
 	public static final Object[] userResources() {
-		ArrayList<Resource> result = new ArrayList<>(globalPool.getResourceList().size());
-		for (Resource resource : globalPool.getResourceList()) {
+		ResourcePool pool = globalPool;
+		if (pool == null) return new Object[0];
+		List<Resource> resources = pool.getResourceList();
+		ArrayList<Resource> result = new ArrayList<>(resources.size());
+		for (Resource resource : resources) {
 			if (resource.isUser())
 				result.add(resource);
 		}
 		return result.toArray();
 	}
 	public static final Resource findResource(String name) {
-		return findResourceByName(name, globalPool);
+		ResourcePool pool = globalPool;
+		return pool == null ? null : findResourceByName(name, pool);
 	}
 	public List<Resource> getChildrenResoures(Resource parent) {
 		NodeModel resourceModel = getResourceOutline();

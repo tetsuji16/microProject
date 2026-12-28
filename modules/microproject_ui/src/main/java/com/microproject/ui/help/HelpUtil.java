@@ -31,7 +31,9 @@ import java.awt.KeyboardFocusManager;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.event.KeyEvent;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.logging.Logger;
 
 import javax.swing.JComponent;
@@ -46,7 +48,8 @@ import com.microproject.ui.util.UiLinkTargets;
 import com.microproject.ui.i18n.UsabilityText;
 
 public class HelpUtil implements KeyEventDispatcher {
-	private  HashMap<Component,String> map = new HashMap<>();
+	// A help topic belongs to its live control; the global F1 dispatcher must not own that control.
+	private final Map<Component, String> map = Collections.synchronizedMap(new WeakHashMap<>());
 	private static HelpUtil instance = null;
 	private static final Logger logger = Logger.getLogger(HelpUtil.class.getName());
 	private final ContextGesture gesture = new ContextGesture();
