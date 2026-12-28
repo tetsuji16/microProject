@@ -1,0 +1,97 @@
+name: Issue 3750 focused Windows diagnostic
+
+# Temporary push-only receipt. Never invoked by PR, master, release, or workflow_call.
+on:
+  push:
+    branches: ['diagnostic/3750-windows-ja100']
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/diagnostic/3750-windows-ja100' }}
+    runs-on: windows-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [ribbon-lookup, monkey-seed-1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: '05db9ab4ceaf722c386b2307257d703aca16328e'
+          persist-credentials: false
+
+      - name: Require the exact tested tree
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne '05db9ab4ceaf722c386b2307257d703aca16328e') { throw 'Unexpected candidate HEAD' }
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cne 'a0b9cb5a0f0b0759fdce3cda8c4f0c502be48729') { throw 'Unexpected candidate tree' }
+          New-Item -ItemType Directory -Force -Path 'diagnostic-evidence' | Out-Null
+          $receipt = @("Candidate HEAD: $head", "Candidate tree: $tree", "Caller commit: $env:GITHUB_SHA", "Requested locale: ja; Java scale: 1.0", "Leg: ${{ matrix.leg }}")
+          $receipt | Tee-Object -FilePath 'diagnostic-evidence/provenance.txt' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run physical ribbon lookup and control
+        if: matrix.leg == 'ribbon-lookup'
+        shell: pwsh
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -TestFilter com.microproject.ui.testsupport.scenario.GuiScenarioRibbonLookupTest -Locale ja -Scale 1.0
+          $result = 'modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.testsupport.scenario.GuiScenarioRibbonLookupTest.xml'
+          [xml]$report = Get-Content -LiteralPath $result -Raw
+          $names = @($report.testsuite.testcase | ForEach-Object { $_.name })
+          $expected = @('speculativeTabOrderExcludesOnlyFileInMonkeyMode()', 'monkeyLookupFromAnotherTabNeverClicksFile()', 'explicitFileTabStillOpensBackstage()')
+          if ([int]$report.testsuite.tests -ne 3 -or [int]$report.testsuite.failures -ne 0 -or [int]$report.testsuite.errors -ne 0 -or [int]$report.testsuite.skipped -ne 0 -or @($expected | Where-Object { $_ -cnotin $names }).Count -ne 0) {
+            throw "Missing or failed exact ribbon lookup test evidence: $($names -join ', ')"
+          }
+
+      - name: Run monkey seed 1, 23 steps
+        if: matrix.leg == 'monkey-seed-1'
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\gradlew.bat :microproject_ui:guiMonkey --max-workers=1 --console=plain --no-configuration-cache -PguiTestLocale=ja -PguiTestUiScale=1.0 -PguiMonkeySeed=1 -PguiMonkeySteps=23 2>&1 | Tee-Object -FilePath 'diagnostic-evidence/guiMonkey.log'
+          if ($LASTEXITCODE -ne 0) { throw "guiMonkey failed: $LASTEXITCODE" }
+          $module = 'modules/microproject_ui/build'
+          [xml]$report = Get-Content -LiteralPath "$module/test-results/guiMonkey/TEST-com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest.xml" -Raw
+          if ([int]$report.testsuite.tests -ne 1 -or [int]$report.testsuite.failures -ne 0 -or [int]$report.testsuite.errors -ne 0 -or [int]$report.testsuite.skipped -ne 0) { throw 'Missing or failed monkey JUnit receipt' }
+          $records = @(Get-Content -LiteralPath "$module/reports/guiTest-artifacts/monkey/summary.json" -Raw | ConvertFrom-Json)
+          if ($records.Count -ne 1 -or $records[0].seed -ne 1 -or $records[0].steps -ne 23 -or $null -ne $records[0].violation -or $records[0].overTimeLimit -eq $true) { throw 'Missing or failed exact seed-1/23 receipt' }
+          $records | ConvertTo-Json -Depth 5 | Tee-Object -FilePath 'diagnostic-evidence/monkey-receipt.json' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue3750-${{ matrix.leg }}-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            diagnostic-evidence
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/tests/guiMonkey
+            modules/microproject_ui/build/test-results/guiMonkey
+            modules/microproject_ui/build/reports/guiTest-artifacts
