@@ -47,6 +47,21 @@ public class DataFactoryUndoController extends UndoController {
 	/** Model that owns the edited nodes. */
 	protected NodeModelDataFactory dataFactory;
 	private transient volatile boolean ownerRetired;
+	private transient boolean inertPoolBoundary;
+	private transient boolean formerDirectShareOwner;
+
+	/** A still-open pool with no live original history owner keeps only a value boundary,
+	 * not the closed project's model or replayable edits. */
+	public static DataFactoryUndoController retiredPoolBoundary(boolean formerDirectShareOwner) {
+		var boundary = new DataFactoryUndoController();
+		boundary.inertPoolBoundary = true;
+		boundary.formerDirectShareOwner = formerDirectShareOwner;
+		boundary.ownerRetired = true;
+		return boundary;
+	}
+
+	public boolean isRetiredPoolBoundary() { return inertPoolBoundary; }
+	public boolean hasRetiredDirectShareOwner() { return inertPoolBoundary && formerDirectShareOwner; }
 
 	/** Retire only the exact owner, preserving historical edits but preventing replay. */
 	public void retireOwner(Project closed) {
@@ -72,6 +87,10 @@ public class DataFactoryUndoController extends UndoController {
 
 	@Override
 	public void editPosted(UndoableEdit edit) {
+		if (inertPoolBoundary) {
+			getEditSupport().historyRecorded(edit);
+			throw new IllegalStateException("Retired pool history cannot record an edit");
+		}
 		super.editPosted(edit);
 		dataFactory.setGroupDirty(true);
 	}
@@ -195,7 +214,17 @@ public class DataFactoryUndoController extends UndoController {
 	}
 
 	public void setDataFactory(NodeModelDataFactory dataFactory) {
+		if (inertPoolBoundary && dataFactory != null)
+			throw new IllegalStateException("Retired pool history cannot acquire a model owner");
 		this.dataFactory = dataFactory;
+	}
+
+	@Override public synchronized boolean addEdit(UndoableEdit edit) {
+		return !inertPoolBoundary && super.addEdit(edit);
+	}
+
+	@Override public void store(com.microproject.node.Node node, com.microproject.node.model.NodeModel model) {
+		if (!inertPoolBoundary) super.store(node, model);
 	}
 
 	@Override

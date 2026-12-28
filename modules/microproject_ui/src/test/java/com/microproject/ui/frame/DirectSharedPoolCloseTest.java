@@ -115,6 +115,11 @@ class DirectSharedPoolCloseTest {
             fixture.close(fixture.first);
             // This is a scope guard, not an assertion that every existing persisted-pool behavior is correct.
             assertSame(fixture.second, fixture.factory.findFromId(fixture.second.getUniqueId()));
+            var boundary = fixture.pool.getUndoController();
+            assertTrue(boundary.isRetiredPoolBoundary());
+            assertFalse(boundary.hasRetiredDirectShareOwner(), "closed persisted sharer remains non-direct");
+            assertNull(boundary.getDataFactory());
+            assertTrue(boundary.getEditNames().isEmpty());
             assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
             assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
             assertEquals(2 * DAY, fixture.resource.getWork(null));
@@ -184,6 +189,8 @@ class DirectSharedPoolCloseTest {
                 Environment.setBatchMode(previousBatch);
             }
             fixture.first.setGroupDirty(false);
+            var oldNames = retiredUndo.getEditNames();
+            var oldStep = retiredUndo.nextEdit(true);
             fixture.close(fixture.first);
             boolean closedDirty = fixture.first.isGroupDirty();
             boolean liveDirty = fixture.second.isGroupDirty();
@@ -194,7 +201,17 @@ class DirectSharedPoolCloseTest {
                 assertSame(fixture.second, active.getProject());
                 assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
                 assertSame(liveUndo, active.getUndoController(), "same resource view follows the live document's history");
-                assertSame(retiredUndo, fixture.pool.getUndoController(), "old pool history is not moved or rebound");
+                var boundary = fixture.pool.getUndoController();
+                assertNotSame(retiredUndo, boundary, "the surviving pool releases the retired model history");
+                assertTrue(boundary.isRetiredPoolBoundary());
+                assertTrue(boundary.hasRetiredDirectShareOwner());
+                assertNull(boundary.getDataFactory());
+                assertTrue(boundary.getEditNames().isEmpty());
+                assertSame(boundary, fixture.pool.getResourceOutline().getUndoController());
+                assertSame(retiredUndo, fixture.first.getUndoController(), "closed controller is not rebound");
+                assertSame(fixture.first, retiredUndo.getDataFactory());
+                assertEquals(oldNames, retiredUndo.getEditNames(), "closed document retains its concrete history");
+                assertSame(oldStep, retiredUndo.nextEdit(true));
                 assertFalse(retiredUndo.canUndo());
                 assertFalse(retiredUndo.canRedo());
                 var undo = fixture.manager.getAction(MenuActionConstants.ACTION_UNDO);
@@ -257,7 +274,17 @@ class DirectSharedPoolCloseTest {
                 "persisted allocation remains visible in surviving Resource Usage");
             HeadlessDocumentFixture.onEdt(() -> {
                 var model = fixture.second.getResourceModel();
-                assertSame(old, model.getUndoController(), "retired pool history at exact direct entry");
+                var boundary = fixture.pool.getUndoController();
+                assertNotSame(old, boundary);
+                assertTrue(boundary.isRetiredPoolBoundary());
+                // The original target itself has no sharer metadata; the surviving saved
+                // sharer still prevents direct editing, exactly as before retirement.
+                assertTrue(boundary.hasRetiredDirectShareOwner());
+                assertFalse(SharedResourcePoolService.isDirectShareOwner(fixture.second));
+                assertNull(boundary.getDataFactory());
+                assertTrue(boundary.getEditNames().isEmpty());
+                assertSame(boundary, model.getUndoController(), "retired pool boundary at exact direct entry");
+                assertSame(fixture.first, old.getDataFactory());
                 var row = model.search(fixture.firstAssignment);
                 assertNotNull(row);
                 var assignment = fixture.firstAssignment;
@@ -645,6 +672,77 @@ class DirectSharedPoolCloseTest {
             assertTrue(fixture.first.getUndoController().getEditNames().size()>before);
             assertTrue(fixture.first.isGroupDirty());
         }
+    }
+
+    @Test
+    void twoLiveSharersDoNotOwnClosedOriginalProjectOrItsHistory() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            var third = fixture.project(new DataFactoryUndoController(), "Third live sharer");
+            try {
+                third.setFileName(folder.resolve("third-live.mpo").toString());
+                var thirdTask = fixture.task(third, "Third booking", 500);
+                var thirdAssignment = AssignmentService.getInstance().newAssignment(thirdTask, fixture.resource, 1D, 0L, this);
+                third.recalculate();
+                fixture.save(third, folder.resolve("third-live.mpo"));
+                third.setGroupDirty(false);
+                HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(third, false, false)));
+                fixture.settle();
+                var secondHistory = fixture.second.getUndoController();
+                var thirdHistory = third.getUndoController();
+                var secondStep = secondHistory.nextEdit(true);
+                var thirdStep = thirdHistory.nextEdit(true);
+                assertNotNull(secondStep);
+                assertNotNull(thirdStep);
+                var closed = closeAndReleaseOriginal(fixture);
+                var boundary = fixture.pool.getUndoController();
+                assertTrue(boundary.isRetiredPoolBoundary());
+                assertTrue(boundary.hasRetiredDirectShareOwner());
+                assertNull(boundary.getDataFactory());
+                assertTrue(boundary.getEditNames().isEmpty());
+                assertEquals(List.of(fixture.second, third), fixture.pool.getProjects());
+                assertEquals(2, fixture.resource.getAssignments().size());
+                assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(thirdAssignment));
+                assertSame(secondStep, secondHistory.nextEdit(true));
+                assertSame(thirdStep, thirdHistory.nextEdit(true));
+                for (int i = 0; i < 40 && closed.stream().anyMatch(reference -> reference.get() != null); i++) {
+                    fixture.settle();
+                    System.gc();
+                    Thread.sleep(25L);
+                }
+                assertAll(() -> assertNull(closed.get(0).get(), "closed Project is no longer owned by live pool"),
+                    () -> assertNull(closed.get(1).get(), "closed concrete history is no longer owned by live pool"),
+                    () -> assertNull(closed.get(2).get(), "closed frame is no longer owned by live pool"));
+                HeadlessDocumentFixture.onEdt(secondHistory::undo);
+                fixture.settle();
+                assertFalse(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(thirdAssignment));
+                HeadlessDocumentFixture.onEdt(secondHistory::redo);
+                fixture.settle();
+                assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertSame(thirdStep, thirdHistory.nextEdit(true));
+            } finally { third.setGroupDirty(false); fixture.close(third); }
+        }
+    }
+
+    private static List<java.lang.ref.WeakReference<?>> closeAndReleaseOriginal(Fixture fixture) throws Exception {
+        var owner = fixture.first;
+        var retired = owner.getUndoController();
+        var frame = fixture.manager.getFrameForProject(owner);
+        var names = retired.getEditNames();
+        assertFalse(names.isEmpty());
+        var references = List.<java.lang.ref.WeakReference<?>>of(new java.lang.ref.WeakReference<>(owner),
+            new java.lang.ref.WeakReference<>(retired), new java.lang.ref.WeakReference<>(frame));
+        fixture.close(owner);
+        assertTrue(retired.isOwnerRetired());
+        assertEquals(names, retired.getEditNames(), "no concrete retired history is cleared");
+        assertSame(owner, retired.getDataFactory());
+        assertTrue(fixture.firstTask.getAssignments().contains(fixture.firstAssignment));
+        fixture.first = null;
+        fixture.firstTask = null;
+        fixture.firstAssignment = null;
+        return references;
     }
 
     private static final class Fixture implements AutoCloseable {
