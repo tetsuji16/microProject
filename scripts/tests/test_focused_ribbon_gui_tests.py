@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from focused_ribbon_gui_tests import selectors
+from focused_ribbon_gui_tests import selectors, fixed_selectors, visual_methods, VISUAL_TAB
 
 
 class FocusedRibbonSelectorsTest(unittest.TestCase):
@@ -33,6 +33,28 @@ class FocusedRibbonSelectorsTest(unittest.TestCase):
         ):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 selectors(source, "x.y.Example", {"first"})
+
+    def test_visual_scale_selects_exact_methods_without_known_skip(self):
+        normal, medium, high = (visual_methods(scale) for scale in ("1.0", "1.25", "1.5"))
+        self.assertEqual(medium, high)
+        self.assertEqual(9, sum(map(len, normal.values())))
+        self.assertEqual(9, sum(map(len, high.values())))
+        self.assertEqual(normal[VISUAL_TAB][1:], high[VISUAL_TAB][1:])
+        self.assertEqual("mouseClickSelectsEveryRibbonTabExactlyOnceAndKeepsTheCommandSurfaceVisible", normal[VISUAL_TAB][0])
+        self.assertEqual("highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping", high[VISUAL_TAB][0])
+        for invalid in (None, "2.0"):
+            with self.assertRaises(ValueError):
+                visual_methods(invalid)
+
+    def test_fixed_visual_selection_fails_closed_without_discovering_unrelated_tests(self):
+        source = "@Test void target() {} @Test @Timeout(2) void unrelated() {}"
+        self.assertEqual(["a.b.C.target"], fixed_selectors(source, "a.b.C", ("target",)))
+        for invalid in ("@Test void unrelated() {}", "@Test void target() {} @Test void target() {}",
+                        "@Test @Timeout(2) void target() {}"):
+            with self.assertRaises(ValueError):
+                fixed_selectors(invalid, "a.b.C", ("target",))
+        with self.assertRaises(ValueError):
+            fixed_selectors(source, "a.b.C", ("target", "target"))
 
 def evaluate(expression, github):
     """Evaluate the small subset of GitHub expressions that this workflow uses."""
@@ -84,7 +106,8 @@ class FocusedRibbonTriggerTest(unittest.TestCase):
         return group, bool(evaluate(self.condition, github))
 
     def test_unrelated_label_neither_cancels_nor_repeats_a_running_matrix(self):
-        for labels, body in ((("keytip-matrix",), ""), (("task-form-matrix",), ""), ((), self.MARKER)):
+        for labels, body in ((("keytip-matrix",), ""), (("task-form-matrix",), ""),
+                             (("visual-matrix",), ""), ((), "<!-- ribbon-matrix:visual -->"), ((), self.MARKER)):
             running, runs = self.outcome(self.event("synchronize", 100, labels, body))
             self.assertTrue(runs)
             for number, unrelated in enumerate(("documentation", "area: ui", "keytip", "matrix"), 101):
@@ -102,6 +125,8 @@ class FocusedRibbonTriggerTest(unittest.TestCase):
         running, _ = self.outcome(self.event("opened", 1, (), self.MARKER))
         for github in (self.event("labeled", 2, ("keytip-matrix",), "", "keytip-matrix"),
                        self.event("labeled", 3, ("bug", "task-form-matrix"), self.MARKER, "task-form-matrix"),
+                       self.event("labeled", 6, ("visual-matrix",), "", "visual-matrix"),
+                       self.event("opened", 7, (), "<!-- ribbon-matrix:visual -->"),
                        self.event("synchronize", 4, ("keytip-matrix", "bug")),
                        self.event("reopened", 5, (), self.MARKER)):
             with self.subTest(github=github):
@@ -133,8 +158,28 @@ class FocusedRibbonWorkflowPolicyTest(unittest.TestCase):
         self.assertIn("fail-fast: false", workflow)
         self.assertIn("$targets += 'keytips'", workflow)
         self.assertIn("$targets += 'task-form'", workflow)
+        self.assertIn("$targets += 'ribbon-visual'", workflow)
+        self.assertIn("contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->')", workflow)
+        self.assertIn("python $selectorScript --scale $Scale @FocusedRibbonMatrix", runner)
         self.assertIn('Invoke-GuiGate "focused-ribbon-$Locale-$safeScale" $focusedArgs 1200 -requiredTests $required', runner)
         self.assertIn("150% is supported only by explicit targeted GUI tests", runner)
+        gui_build = (root / "modules/microproject_ui/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('val focusedOnlyUnselectedVisualClass = "com.microproject.ui.ribbon.RibbonUnselectedVisualGuiAcceptanceTest"', gui_build)
+        self.assertIn("add(focusedOnlyUnselectedVisualClass)", gui_build)
+        self.assertIn("if (onlyClass == null && !guiTestFocusedRibbonMatrix) exclude(focusedOnlyUnselectedVisualClass", gui_build)
+        self.assertIn("guiTestFocusedRibbonMatrix=true", runner)
+        setup = re.search(r"(?ms)^      - name: Prepare actual visual-matrix desktop\n(.*?)(?=^      - )", workflow).group(1)
+        self.assertIn("if: ${{ contains(github.event.pull_request.labels.*.name, 'visual-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->') }}", setup)
+        self.assertIn("set-focused-visual-display-resolution.ps1", setup)
+        display = (root / ".github/scripts/set-focused-visual-display-resolution.ps1").read_text()
+        self.assertIn("$env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows'", display)
+        self.assertIn("[GuiDisplaySettings]::ChangeDisplaySettings([ref]$mode, [GuiDisplaySettings]::TestMode)", display)
+        self.assertIn("[GuiDisplaySettings]::ChangeDisplaySettings([ref]$mode, 0)", display)
+        self.assertIn("if ($actual.Width -ne $Width -or $actual.Height -ne $Height)", display)
+        self.assertNotIn("CDS_UPDATEREGISTRY", display)
+        capture = (root / "modules/microproject_ui/src/guiTest/java/com/microproject/ui/ribbon/RibbonUnselectedVisualGuiAcceptanceTest.java").read_text()
+        self.assertIn("Math.round(screen.width * transform.getScaleX())", capture)
+        self.assertIn("Math.round(screen.height * transform.getScaleY())", capture)
 
 
 if __name__ == "__main__":

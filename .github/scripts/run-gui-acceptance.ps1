@@ -3,7 +3,7 @@
   [string]$Suite = 'smoke',
   [string]$TestFilter,
   # Fixed source classes, intentionally separate from the ordinary GUI gate.
-  [ValidateSet('keytips', 'task-form')]
+  [ValidateSet('keytips', 'task-form', 'ribbon-visual')]
   [string[]]$FocusedRibbonMatrix,
   [switch]$JapaneseImeOnly,
   [ValidateSet('ja', 'en')]
@@ -850,7 +850,7 @@ try {
   )
   if ($FocusedRibbonMatrix) {
     $selectorScript = Join-Path $PSScriptRoot '../../scripts/focused_ribbon_gui_tests.py'
-    $required = @(& python $selectorScript @FocusedRibbonMatrix)
+    $required = @(& python $selectorScript --scale $Scale @FocusedRibbonMatrix)
     if ($LASTEXITCODE -ne 0 -or $required.Count -eq 0) { throw 'No valid focused ribbon GUI test methods.' }
     $safeScale = $Scale.Replace('.', '-')
     Write-Host "Run focused ribbon GUI evidence: $($FocusedRibbonMatrix -join ', ') (locale=$Locale, scale=$Scale); not the ordinary GUI gate."

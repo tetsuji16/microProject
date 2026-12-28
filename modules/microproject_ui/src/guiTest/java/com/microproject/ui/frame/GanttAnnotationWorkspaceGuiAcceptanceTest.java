@@ -242,16 +242,19 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 			clickNamed(app, "officeBackstageNav-saveAs");
 			clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
 			GuiAcceptanceSupport.await(() -> Files.isRegularFile(file) && onEdt(() ->
-				file.toString().equals(first.getFileName()) && !first.isDirty() && !app.manager().getJobQueue().hasExecutingJobs()),
+				file.toString().equals(first.getFileName()) && !first.isDirty() && hasBoundCollaboration(first)
+					&& !app.manager().getJobQueue().hasExecutingJobs()),
 				"native Save As did not complete");
 			byte[] bytes = Files.readAllBytes(file);
-			close(app, first);
+			var savedTime = Files.getLastModifiedTime(file);
+			closeTrackingProfile(app, first);
 			selectTab(app, "FileRibbonTask.title");
 			clickNamed(app, "officeBackstageNav-open");
 			clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
 			GuiAcceptanceSupport.await(() -> onEdt(() -> {
 				var frame = app.manager().findFrameForProjectFile(file.toString());
 				return frame != null && frame == app.manager().getCurrentFrame() && frame.getProject() != first
+					&& hasBoundCollaboration(frame.getProject()) && frame.getProject().getCollaborationWorkspace() == null
 					&& !app.manager().getJobQueue().hasExecutingJobs();
 			}), "fresh document did not reopen");
 			GuiAcceptanceSupport.await(() -> { int h = magentaRows(app); return h > 0 && h < standardHeight; },
@@ -284,7 +287,21 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> magentaRows(app) > 0 && coloredRows(app, true) == 0,
 				"the compact lower Standard Gantt must paint its own saved magenta override");
 			assertArrayEquals(bytes, Files.readAllBytes(file));
+			// Closing only the test window does not close the reopened project or stop its
+			// collaboration poller. Finish the real document-close route before @TempDir.
+			closeTrackingProfile(app, reopened);
+			assertArrayEquals(bytes, Files.readAllBytes(file), "closing the reopened profile must not save the MPO");
+			assertEquals(savedTime, Files.getLastModifiedTime(file));
 		}
+	}
+
+	private static void closeTrackingProfile(GuiProjectWindow app, Project project) throws Exception {
+		var session = onEdt(project::getCollaborationSession);
+		assertNotNull(session, "the saved profile must have a real collaboration session");
+		close(app, project);
+		assertTrue(onEdt(() -> project.getCollaborationSession() == null), "normal document close must detach its session");
+		GuiAcceptanceSupport.await(() -> !com.microproject.collaboration.CollaborationSession.stoppedSessionsStillHoldingFiles()
+			.contains(session.getSidecarFileName()), "the closed profile still owns same-path collaboration files");
 	}
 
 	private static int magentaRows(GuiProjectWindow app) {
