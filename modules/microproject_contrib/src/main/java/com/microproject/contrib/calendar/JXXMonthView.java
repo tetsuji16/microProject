@@ -34,7 +34,6 @@ import java.time.YearMonth;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -1931,8 +1930,8 @@ public class JXXMonthView extends JComponent {
 
 //	APPLICATION_MODIFICATION
 	private void calculateDirtyRectForSelection() {
-		for (Iterator i = intervals.iterator(); i.hasNext();) {
-			calculateDirtyRectForSelection((DateSpan) i.next());
+		for (DateSpan interval : intervals) {
+			calculateDirtyRectForSelection(interval);
 		}
 	}
 

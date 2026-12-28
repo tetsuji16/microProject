@@ -180,7 +180,7 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 
 		//Selected
 		GroupedCalculatedValues selectedCalculatedValues = (GroupedCalculatedValues) computeTrace(tasks==null?null:tasks.iterator(),resources, WORK,  true, false);
-		XYSeries overallocatedSeries = new XYSeries(com.microproject.model.assignment.TimeDistributedConstants.label(OVERALLOCATED), false, true);
+		XYSeries overallocatedSeries = new XYSeries(OVERALLOCATED.toString(), false, true);
 
 
 		// stack so that order is (from botom to top) other projects, this project, selected
@@ -418,13 +418,13 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	private XYSeries buildHistogramSeries(Object trace, CalculatedValues values) {
 		if (values == null)
 			return dummySeries(trace);
-		XYSeries series = new XYSeries(com.microproject.model.assignment.TimeDistributedConstants.label(trace),false,true); // dont bother sorting it already is
+		XYSeries series = new XYSeries(trace.toString(),false,true); // dont bother sorting it already is
 		makeSeries(series, trace, false, values);
 		return series;
 	}
 
 	private XYSeries dummySeries(Object trace) {
-		return new XYSeries(com.microproject.model.assignment.TimeDistributedConstants.label(trace),false,true); // dont bother sorting it already is
+		return new XYSeries(trace.toString(),false,true); // dont bother sorting it already is
 		
 	}
 	
@@ -479,7 +479,7 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 		
 		// done in a second step in case traces depend on each other.  Right now, there is no case like that
 		for (int i = 0; i < traces.length; i++) {
-			series = new XYSeries(com.microproject.model.assignment.TimeDistributedConstants.label(traces[i]),false,true); // dont bother sorting it already is
+			series = new XYSeries(traces[i].toString(),false,true); // dont bother sorting it already is
 			if (valuesArray[i] == null) {
 				logger.log(Level.FINE, "skipping null values array {0}", traces[i]);
 				continue;

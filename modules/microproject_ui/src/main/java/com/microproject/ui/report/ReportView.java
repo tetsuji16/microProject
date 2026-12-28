@@ -86,7 +86,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	private final ReportWorkflow<ReportModel> reports = new ReportWorkflow<>(ReportCsvWriter::write);
 	private final ReportWorkflow<ReportModel> namedReports = new ReportWorkflow<>(ReportCsvWriter::writeCustom);
 	private NamedTable namedTable;
-	private boolean tableSelected;
 	private boolean rebuildingChoices;
 	private final JLabel reportStatus = new JLabel();
 	private JButton csvButton;
@@ -122,7 +121,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	}
 
 	public void cleanUp() {
-		setTableSelected(false);
 		if (project != null) {
 			project.removeObjectListener(namedObjectChanges);
 			project.removeScheduleListener(namedScheduleChanges);
@@ -195,9 +193,9 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			cache = null;
 			viewName = DataSourceProvider.REPORT_VIEW;
 			try {
-				var named = namedReports.generate(() -> CustomReportProjection.namedProjection(project, namedTable,
-					PrivacyDisplayMode.projectName(project)), value -> value == null ? null : value.model());
-				installReport(named == null ? null : named.model(), zoomToApply, named != null && named.bandedRows());
+				ReportModel model = namedReports.generate(() -> CustomReportProjection.namedTable(project, namedTable,
+					PrivacyDisplayMode.projectName(project)));
+				installReport(model, zoomToApply);
 				dirty = false;
 				if (publishWaitCursor) documentFrame.bindTransformControls();
 			} finally { if (publishWaitCursor) documentFrame.showWaitCursor(false); }
@@ -230,7 +228,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		var sourceModel = model;
 		var report = reports.generate(() -> ReportModelFactory.standard(reportDefinition, columns,
 				project, iterator, sourceModel, PrivacyDisplayMode.projectName(project)));
-		installReport(report, zoomToApply, false);
+		installReport(report, zoomToApply);
 		documentFrame.bindTransformControls();
 		// add new listener
 		if (cache != null) {
@@ -241,9 +239,8 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		documentFrame.showWaitCursor(false);
 
 	}
-	private void installReport(ReportModel model, Float zoomToApply, boolean bandedRows) {
-		printable = model == null ? null : new ReportPrintable(model, bandedRows);
-		if (model == null || namedTable == null) setTableSelected(false);
+	private void installReport(ReportModel model, Float zoomToApply) {
+		printable = model == null ? null : new ReportPrintable(model);
 		reportStatus.setText(model == null ? Messages.getString("ReportView.NamedUnavailable") : "");
 		reportStatus.setVisible(model == null);
 		if (csvButton != null) csvButton.setEnabled(model != null);
@@ -258,7 +255,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 				viewer = new ReportPreview(printable);
 				add(viewer, BorderLayout.CENTER);
 			} else viewer.setReport(printable);
-			viewer.setTableSelectionHandler(namedTable == null ? null : this::setTableSelected, tableSelected);
 			if (zoomToApply != null) {
 				viewer.setZoomRatio(ReportViewer.clampZoomRatio(zoomToApply.floatValue()));
 				pendingZoomRatio = null;
@@ -352,10 +348,8 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 				if (rebuildingChoices) return;
 				Object selected = reportChoice.getSelectedItem();
 				if (selected instanceof NamedTable table) {
-					if (!table.equals(namedTable)) setTableSelected(false);
 					namedTable = table;
 				} else if (selected instanceof ReportDefinition definition) {
-					setTableSelected(false);
 					namedTable = null;
 					reportDefinition = definition;
 					fieldArray = definition.getMainFieldArray();
@@ -363,7 +357,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 				dirty = true;
 				showReport();
 				initColumns();
-				documentFrame.refreshUndoButtons();
 			}});
 		
 		columnsLabel= new JLabel(Messages.getString("ReportView.Columns")); //$NON-NLS-1$
@@ -438,7 +431,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	
 
 	public UndoController getUndoController() {
-		return namedTable != null && printable != null && project != null && !project.isReadOnly() ? project.getUndoController() : null;
+		return null;
 	}
 
 	public void zoomIn() {
@@ -481,46 +474,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		if (activate) {
 			refreshNamedReports();
 			showReport();
-		} else setTableSelected(false);
-	}
-	/** The selected table belongs to this view and this currently rendered preset, never to a previous document. */
-	public boolean hasSelectedNamedTable() {
-		return tableSelected && namedTable != null && printable != null && isShowing()
-			&& documentFrame != null && documentFrame.getActiveTopView() == this;
-	}
-	public boolean selectedTableBandedRows() { return hasSelectedNamedTable() && printable.bandedRows(); }
-	public boolean canFormatSelectedTable() {
-		return hasSelectedNamedTable() && project != null && !project.isReadOnly() && project.getUndoController() != null
-			&& documentFrame.getGraphicManager().getCurrentFrame() == documentFrame;
-	}
-
-	public void setTableSelected(boolean selected) {
-		boolean valid = selected && namedTable != null && printable != null && documentFrame != null
-			&& documentFrame.getActiveTopView() == this && isShowing();
-		if (tableSelected == valid) return;
-		tableSelected = valid;
-		if (viewer != null) viewer.setTableSelected(valid);
-		if (documentFrame != null) documentFrame.reportTableSelectionChanged(valid);
-	}
-
-	public boolean toggleSelectedTableBandedRows() {
-		if (!canFormatSelectedTable()) return false;
-		Project owner = project;
-		String name = namedTable.name();
-		var previous = owner.customReportPresetVersion(name);
-		if (previous == null) return false;
-		boolean before = printable.bandedRows();
-		String updated = CustomReportProjection.withBandedRows(previous.encoded(), !before);
-		if (updated == null || updated.equals(previous.encoded())) return false;
-		if (!owner.replaceCustomReportPreset(name, previous, updated)) return false;
-		owner.getUndoController().getEditSupport().postEdit(new ReportTableStyleEdit(owner, name,
-			previous, updated, before, () -> {
-				refreshNamedReportDisplay();
-				if (documentFrame != null) documentFrame.reportTableStyleChanged();
-			}));
-		refreshNamedReportDisplay();
-		documentFrame.reportTableStyleChanged();
-		return true;
+		}
 	}
 	public boolean isPrintable() {
 		return printable != null;

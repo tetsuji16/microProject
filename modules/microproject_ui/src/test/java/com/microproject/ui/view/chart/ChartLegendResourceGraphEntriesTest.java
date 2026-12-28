@@ -30,8 +30,8 @@ import com.microproject.ui.view.chart.ResourceGraphSettings.ShowAs;
 
 /** The legend of the Resource Graph lists what the graph draws, the overallocation included (#3068). */
 class ChartLegendResourceGraphEntriesTest {
-	private static String over() { return com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.OVERALLOCATED); }
-	private static String availability() { return com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.AVAILABILITY); }
+	private static final String OVER = HasTimeDistributedData.OVERALLOCATED.toString();
+	private static final String AVAILABILITY = HasTimeDistributedData.AVAILABILITY.toString();
 
 	@AfterEach
 	void light() {
@@ -46,12 +46,12 @@ class ChartLegendResourceGraphEntriesTest {
 					MicroProjectTheme.installDark();
 				else
 					MicroProjectTheme.installLight();
-				var swatch = swatch(legend.workTraces, over());
+				var swatch = swatch(legend.workTraces, OVER);
 				assertEquals(graphColor(legend.chartInfo.getResourceGraphSettings()), swatch.color());
 				assertEquals(new Color(dark ? 0xFF7777 : 0xC00000), swatch.color());
 				assertTrue(swatch.line());
 				assertTrue(swatch.dashed(), "the graph draws a dashed line");
-				assertFalse(swatch(legend.workTraces, availability()).dashed());
+				assertFalse(swatch(legend.workTraces, AVAILABILITY).dashed());
 				assertTrue(swatch.shown());
 			}
 		});
@@ -62,9 +62,9 @@ class ChartLegendResourceGraphEntriesTest {
 		ChartLegendBlankRowTest.withLegend(ChartMode.RESOURCE_GRAPH, (legend, alpha, bravo) -> {
 			assertEquals(4, legend.workTraces.getVisibleRowCount(), "every entry must fit without scrolling");
 			show(legend, Item.OVERALLOCATED_FILTERED, ShowAs.DO_NOT_SHOW);
-			assertFalse(texts(legend.workTraces).contains(over()));
+			assertFalse(texts(legend.workTraces).contains(OVER));
 			show(legend, Item.OVERALLOCATED_FILTERED, ShowAs.BAR);
-			assertFalse(swatch(legend.workTraces, over()).line());
+			assertFalse(swatch(legend.workTraces, OVER).line());
 		});
 	}
 
@@ -77,12 +77,12 @@ class ChartLegendResourceGraphEntriesTest {
 			assertEquals(2, texts(legend.workTraces).size(), "a cost graph has neither overallocation nor availability");
 			settings.setGraphType(GraphType.OVERALLOCATION);
 			legend.chartInfo.resourceGraphSettingsChanged();
-			assertEquals(List.of(over()), texts(legend.workTraces));
+			assertEquals(List.of(OVER), texts(legend.workTraces));
 			settings.setGraphType(GraphType.PEAK_UNITS);
 			settings.setShowAvailabilityLine(false);
 			show(legend, Item.OVERALLOCATED_RESOURCE, ShowAs.LINE);
-			assertFalse(texts(legend.workTraces).contains(availability()));
-			assertTrue(texts(legend.workTraces).contains(over() + " (" + com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.SELECTED) + ")"));
+			assertFalse(texts(legend.workTraces).contains(AVAILABILITY));
+			assertTrue(texts(legend.workTraces).contains(OVER + " (" + HasTimeDistributedData.SELECTED + ")"));
 		});
 	}
 
@@ -94,39 +94,9 @@ class ChartLegendResourceGraphEntriesTest {
 			assertArrayEquals(before, legend.chartInfo.getTraces());
 			assertFalse(legend.workTraces.isEnabled());
 			legend.selectedOnTop.doClick();
-			assertTrue(texts(legend.workTraces).contains(over()));
+			assertTrue(texts(legend.workTraces).contains(OVER));
 			assertFalse(List.of(legend.chartInfo.getTraces()).contains(Item.OVERALLOCATED_FILTERED));
 		});
-	}
-
-	/** Issue #3592: actual renderer text switches language; chart trace identities do not. */
-	@Test
-	void legendRendererFollowsBothDisplayLanguageDirections() throws Exception {
-		var original = java.util.Locale.getDefault();
-		try {
-			for (String language : List.of("en", "ja")) {
-				java.util.Locale.setDefault(java.util.Locale.forLanguageTag(language));
-				com.microproject.i18n.Messages.reset();
-				ChartLegendBlankRowTest.withLegend(ChartMode.RESOURCE_GRAPH, (legend, alpha, bravo) -> {
-					show(legend, Item.OVERALLOCATED_RESOURCE, ShowAs.LINE);
-					Object[] traces = legend.chartInfo.getTraces().clone();
-					String before = com.microproject.i18n.Messages.getString("Text.Overallocated") + " ("
-						+ com.microproject.i18n.Messages.getString("Text.Selected") + ")";
-					assertTrue(texts(legend.workTraces).contains(before));
-					java.util.Locale.setDefault(java.util.Locale.forLanguageTag("en".equals(language) ? "ja" : "en"));
-					com.microproject.i18n.Messages.reset();
-					String after = com.microproject.i18n.Messages.getString("Text.Overallocated") + " ("
-						+ com.microproject.i18n.Messages.getString("Text.Selected") + ")";
-					org.junit.jupiter.api.Assertions.assertNotEquals(before, after);
-					assertTrue(texts(legend.workTraces).contains(after));
-					assertFalse(texts(legend.workTraces).contains(before));
-					assertArrayEquals(traces, legend.chartInfo.getTraces());
-				});
-			}
-		} finally {
-			java.util.Locale.setDefault(original);
-			com.microproject.i18n.Messages.reset();
-		}
 	}
 
 	private static void show(ChartLegend legend, Item item, ShowAs showAs) {

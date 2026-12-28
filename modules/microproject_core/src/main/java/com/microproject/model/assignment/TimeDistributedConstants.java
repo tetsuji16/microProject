@@ -31,28 +31,6 @@ import com.microproject.i18n.Messages;
  * Configuration-backed values must continue to resolve through their existing field IDs.
  */
 public interface TimeDistributedConstants {
-	/**
-	 * The text to show for one of these constants. The text markers are compared by identity, so each keeps the
-	 * string that it was created with, and only what the user reads follows the display language.
-	 */
-	static String label(Object constant) {
-		if (constant == OVERALLOCATED)
-			return Messages.getString("Text.Overallocated");
-		if (constant == SELECTED)
-			return Messages.getString("Text.Selected");
-		if (constant == OTHER_PROJECTS)
-			return Messages.getString("Text.OtherProjects");
-		if (constant == THIS_PROJECT)
-			return Messages.getString("Text.ThisProject");
-		if (constant == PERCENT_ALLOC)
-			return Messages.getString("Field.percentAlloc");
-		if (constant == REMAINING_WORK)
-			return Messages.getString("Field.remainingWork");
-		if (constant == REMAINING_COST)
-			return Messages.getString("Field.remainingCost");
-		return String.valueOf(constant);
-	}
-
 	/** Localized label for allocation percentage values. */
 	public static final Object PERCENT_ALLOC = Messages.getString("Field.percentAlloc");
 	/** Localized marker for an overallocated period. */

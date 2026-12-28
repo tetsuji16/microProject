@@ -262,4 +262,3 @@ Format,Show/Hide,Values,RibbonResourceGraphValues,EXTENSION,one-click toggle of 
 View,Split View,Lower View,RibbonDetailsViewPicker,REQUIRED,S32
 Task Form Format,View Type,Task Form,RibbonTaskForm,REQUIRED,S32
 Task Form Format,View Type,Task Details Form,RibbonTaskDetailsForm,REQUIRED,S32
-Table Design,Table Style Options,Banded Rows,RibbonReportTableBandedRows,REQUIRED,S25

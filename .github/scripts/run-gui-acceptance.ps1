@@ -932,7 +932,6 @@ try {
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
       'com.microproject.ui.report.NamedTableReportGuiAcceptanceTest.savedNamedTablesOpenInReportViewAndExportTheSelectedRows',
-      'com.microproject.ui.report.NamedTableReportGuiAcceptanceTest.physicalNamedTableSelectionBandedRowsUndoAndMpoRoundTrip',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.physicalLowerFormFocusExposesItsFormatContext',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute',
@@ -986,10 +985,6 @@ try {
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
-      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.tablesKeepTheirColumnsFromEnglishWithGanttVisible',
-      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.tablesKeepTheirColumnsFromEnglishWithResourceSheetVisible',
-      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.tablesKeepTheirColumnsFromJapaneseWithGanttVisible',
-      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.tablesKeepTheirColumnsFromJapaneseWithResourceSheetVisible',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',

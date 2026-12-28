@@ -37,9 +37,11 @@ import javax.swing.table.TableColumnModel;
 import com.microproject.ui.view.gantt.GanttParamsImpl;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.spreadsheet.common.SpreadSheetRowHeaderColumnModel;
+import com.microproject.configuration.Dictionary;
 import com.microproject.field.FieldContext;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.i18n.Messages;
 
 public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadSheetParams {
 	private static final long serialVersionUID = -2753662832778898847L;
@@ -56,7 +58,7 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 		super();
 		headerColumnModel=new SpreadSheetRowHeaderColumnModel();
 		spreadsheetCategory=SpreadSheetCategories.taskSpreadsheetCategory;
-		setFieldArray(fieldArray==null?SpreadSheetFieldArray.getConfiguredFromId(spreadsheetCategory,"Spreadsheet.Task.entry"):fieldArray,fieldArray==null?null:(colWidth==null?fieldArray.getWidths():colWidth));
+		setFieldArray(fieldArray==null?((SpreadSheetFieldArray) Dictionary.get(spreadsheetCategory,Messages.getString("Spreadsheet.Task.entry"))):fieldArray,fieldArray==null?null:(colWidth==null?fieldArray.getWidths():colWidth));
 		setRightPartVisible(printGantt);
 
 	}

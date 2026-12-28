@@ -32,9 +32,7 @@ public class CircularDependencyException extends Exception {
 	private static final long serialVersionUID = -5477943199083401004L;
 
 	/** Localized message used when a circular project link is reported to the user. */
-	public static String runtimeExceptionText() {
-		return Messages.getString("Message.importCircularLink");
-	}
+	public static final String RUNTIME_EXCEPTION_TEXT = Messages.getString("Message.importCircularLink");
 
 	/** Creates the exception without a message or cause. */
 	public CircularDependencyException() {

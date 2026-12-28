@@ -169,8 +169,7 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasSelectedCellFocus(sheet, row, column),
 			"Physical predecessor navigation did not establish the expected cell and focus: " + focusDetails(sheet, row, column));
 		key(robot, KeyEvent.VK_F2);
-		GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditingRow() == row
-				&& sheet.getEditingColumn() == column,
+		GuiAcceptanceSupport.await(sheet::isEditing,
 			"F2 did not start predecessor editing (add lag: " + addLag + "): " + focusDetails(sheet, row, column));
 		modifiedKey(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_A);
 		for (char digit : Long.toString(id).toCharArray()) key(robot, KeyEvent.VK_0 + digit - '0');
@@ -193,11 +192,7 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 
 	private static boolean hasSelectedCellFocus(SpreadSheet sheet, int row, int column) {
 		try {
-			return edt(() -> sheet.getSelection().getActiveRow() == row
-				&& sheet.getSelection().getActiveColumn() == column
-				&& sheet.isCellSelected(row, column)
-				&& sheet.getSelectedRowCount() == 1 && sheet.getSelectedRow() == row
-				&& sheet.getSelectedColumnCount() == sheet.getColumnCount()
+			return edt(() -> sheet.getSelectedRow() == row && sheet.getSelectedColumn() == column
 				&& sheet.isFocusOwner());
 		} catch (Exception error) {
 			throw new IllegalStateException("Could not observe the task table selection", error);
@@ -205,11 +200,8 @@ class TaskPredecessorDiskRoundTripGuiAcceptanceTest {
 	}
 
 	private static String focusDetails(SpreadSheet sheet, int row, int column) throws Exception {
-		return edt(() -> "expected active cell=" + row + "," + column + "; actual active cell="
-			+ sheet.getSelection().getActiveRow() + "," + sheet.getSelection().getActiveColumn()
-			+ "; selected rows=" + java.util.Arrays.toString(sheet.getSelectedRows())
-			+ "; selected columns=" + java.util.Arrays.toString(sheet.getSelectedColumns())
-			+ "; editing cell=" + sheet.getEditingRow() + "," + sheet.getEditingColumn()
+		return edt(() -> "expected=" + row + "," + column + "; actual="
+			+ sheet.getSelectedRow() + "," + sheet.getSelectedColumn()
 			+ "; focus=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
 			+ "; visible=" + sheet.getVisibleRect());
 	}

@@ -95,11 +95,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public static final String MULTIPLE_VALUES = Symbols.MULTIPLE_VALUES;
 	private String configurationId; // what's read in from config file.
 	private String id; // id read from config or modified if array field
-	private String name; // only when set explicitly
-	private String nameKey; // otherwise the id, translated into the display language
-	private String nameIndex = ""; // the number that stands for '#' in an array field
-	private transient String translatedName;
-	private transient long translatedGeneration;
+	private String name; // id converted to string from properties file
 	private String englishName;
 	private Select select = null;
 	private OptionsFilter filter = null;
@@ -1352,7 +1348,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		}
 
 		if (name == null) // if not explicitly set, use id as string id
-			nameKey = id;
+			name = Messages.getString(id);
 		setAccessorMethods();
 		map = Map.class.isAssignableFrom(internalType); // see if map
 
@@ -1375,7 +1371,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (finder != null) {
 			finderMethod = ClassUtils.staticMethodFromFullName(finder, new Class<?>[] { Object.class, Object.class });
 			if (finderMethod == null)
-				Field.logger.severe("invalid finder method " + finder + " for field" + getDefaultName());
+				Field.logger.severe("invalid finder method " + finder + " for field" + name);
 
 		}
 		if (columnWidth == 0)
@@ -1399,18 +1395,11 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public String getName() {
 		if (getAlias() != null)
 			return getAlias();
-		return getDefaultName();
+		return name;
 	}
 
 	public String getDefaultName() {
-		if (name != null || nameKey == null)
-			return name;
-		long generation = Messages.generation();
-		if (translatedName == null || translatedGeneration != generation) {
-			translatedName = Messages.getString(nameKey).replaceFirst("#", nameIndex);
-			translatedGeneration = generation;
-		}
-		return translatedName;
+		return name;
 	}
 	public boolean isBoolean() {
 		return getDisplayType() == Boolean.class;
@@ -1682,12 +1671,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			indexSuffix += index + 1;
 		}
 		indexedField.setId(getId().replaceFirst("#", indexSuffix));
-		if (getAlias() == null && name == null && nameKey != null) {
-			indexedField.nameIndex = indexSuffix;
-			indexedField.translatedName = null;
-		} else {
-			indexedField.setName(getName().replaceFirst("#", indexSuffix));
-		}
+		indexedField.setName(getName().replaceFirst("#", indexSuffix));
 		return indexedField;
 	}
 	/**
@@ -1730,10 +1714,22 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		this.date = date;
 	}
 
-	/** Use the same total name order as field pickers. Numeric name segments sort naturally;
-	 * unfinished fields without names/IDs retain their index order without overflow. */
+	/**
+	 * Compares two fields. Normally a simple String compareTo is used, but in
+	 * the case of array fields, I compare their indexes - we want such fields
+	 * to sort numerically and not alphabetically so that for example, Cost11
+	 * appears after Cost2 and not before.
+	 */
 	public int compareTo(Field to) {
-		return FieldDictionary.displayOrder().compare(this, to);
+		if (to == null)
+			throw new NullPointerException();
+		if (configurationId == to.configurationId) { // if array field,
+													// then compare
+													// indexes
+			return Integer.compare(index, to.index);
+		} else {
+			return getName().compareTo(to.getName());
+		}
 	}
 
 	/**

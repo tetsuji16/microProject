@@ -25,22 +25,24 @@ package com.microproject.ui.view.views;
 
 import java.util.ArrayList;
 
+import com.microproject.configuration.Dictionary;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.i18n.Messages;
 
 final class SpreadsheetViewSupport {
 	private SpreadsheetViewSupport() {
 	}
 
 	static SpreadSheetFieldArray getProjectFields() {
-		return SpreadSheetFieldArray.getConfiguredFromId(SpreadSheetCategories.projectSpreadsheetCategory,
-				"Spreadsheet.Project.default"); //$NON-NLS-1$
+		return (SpreadSheetFieldArray) Dictionary.get(SpreadSheetCategories.projectSpreadsheetCategory,
+				Messages.getString("Spreadsheet.Project.default")); //$NON-NLS-1$
 	}
 
 	static SpreadSheetFieldArray getResourceFields() {
-		return SpreadSheetFieldArray.getConfiguredFromId(SpreadSheetCategories.resourceSpreadsheetCategory,
-				"Spreadsheet.Resource.entryWorkResources"); //$NON-NLS-1$
+		return (SpreadSheetFieldArray) Dictionary.get(SpreadSheetCategories.resourceSpreadsheetCategory,
+				Messages.getString("Spreadsheet.Resource.entryWorkResources")); //$NON-NLS-1$
 	}
 
 	static SpreadSheetFieldArray getTaskFields() {
@@ -48,8 +50,8 @@ final class SpreadsheetViewSupport {
 	}
 
 	static SpreadSheetFieldArray getTaskFields(String messageKey) {
-		return SpreadSheetFieldArray.getConfiguredFromId(SpreadSheetCategories.taskSpreadsheetCategory,
-				messageKey);
+		return (SpreadSheetFieldArray) Dictionary.get(SpreadSheetCategories.taskSpreadsheetCategory,
+				Messages.getString(messageKey));
 	}
 
 	static SpreadSheetFieldArray resolveTaskFields(SpreadSheetFieldArray projectFields) {

@@ -379,9 +379,8 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 		digester.addCallMethod("*/spreadsheet/columns/column", "addField", 	0);
 
 	}
-	/** The array configured as {@code id}, or else the one registered under the name {@code id}. */
 	public static final SpreadSheetFieldArray getFromId(String category, String id) {
-		SpreadSheetFieldArray result = getConfiguredFromId(category, id);
+		SpreadSheetFieldArray result = (SpreadSheetFieldArray) Dictionary.get(category, Messages.getString(id));
 		if (result == null)
 			result = (SpreadSheetFieldArray) Dictionary.get(category, id);
 		return result;

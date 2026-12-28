@@ -251,7 +251,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private Map<String, Object> extraFields = null;
 	/** Project-scoped report definitions persisted with native project files. */
 	private Map<String, String> customReportPresets = new LinkedHashMap<>();
-	private transient Map<String, CustomReportPresetIdentity> customReportPresetIdentities;
 	private GanttBarFormatOverrides ganttBarFormatOverrides = new GanttBarFormatOverrides();
 	private double risk = 0.0D;
 	private double netPresentValue = 0.0D;
@@ -2536,44 +2535,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public boolean fieldHideBaselineWork(int numBaseline,FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
 	}
-	public boolean fieldHideAcwp(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideBac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideBcwp(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideBcws(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideCv(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSv(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideEac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideVac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideCpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideCvPercent(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSvPercent(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideTcpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+	@Override
+	public boolean hideEarnedValueFields(FieldContext context) {
+		return isFieldHidden(context);
 	}
 
 	public double getCost(FieldContext fieldContext) {
@@ -2616,48 +2580,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 
-	public double getAcwp(FieldContext fieldContext) {
-		return acwp(FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getBac(FieldContext fieldContext) {
-		return bac(FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getBcwp(FieldContext fieldContext) {
-		return bcwp(FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getBcws(FieldContext fieldContext) {
-		return bcws(FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getCv(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cv(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getSv(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().sv(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getEac(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().eac(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getVac(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().vac(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getCpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cpi(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getSpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().spi(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getCsi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().csi(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getCvPercent(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cvPercent(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getSvPercent(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().svPercent(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-	public double getTcpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().tcpi(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
 	public Collection childrenToRollup() {
 		return tasks;
 	}
@@ -3687,52 +3609,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			: java.util.Collections.unmodifiableMap(new LinkedHashMap<>(customReportPresets)));
 	}
 
-	/** Runtime identity of one saved report, never written to MPO. */
-	public static final class CustomReportPresetIdentity {
-		private volatile boolean active = true;
-		private CustomReportPresetIdentity() { }
-		/** UndoManager queries significance under its own monitor: no model lock here. */
-		public boolean isActive() { return active; }
-	}
-
-	public record CustomReportPresetVersion(CustomReportPresetIdentity identity, String encoded) { }
-
-	private Map<String, CustomReportPresetIdentity> customReportPresetIdentities() {
-		if (customReportPresetIdentities == null) customReportPresetIdentities = new LinkedHashMap<>();
-		return customReportPresetIdentities;
-	}
-
-	public CustomReportPresetVersion customReportPresetVersion(String name) {
-		return ProjectMutationState.coordinated(() -> {
-			String value = getCustomReportPresets().get(name);
-			return value == null ? null : new CustomReportPresetVersion(
-				customReportPresetIdentities().computeIfAbsent(name, key -> new CustomReportPresetIdentity()), value);
-		});
-	}
-
-	/** Edit an existing report, not a later report which happens to have its name. */
-	public boolean replaceCustomReportPreset(String name, CustomReportPresetVersion expected, String encoded) {
-		Objects.requireNonNull(encoded, "encoded");
-		return ProjectMutationState.coordinated(() -> {
-			CustomReportPresetVersion current = customReportPresetVersion(name);
-			if (expected == null || current == null || current.identity() != expected.identity()
-				|| !current.encoded().equals(expected.encoded())) return false;
-			if (!encoded.equals(current.encoded())) {
-				getCustomReportPresets().put(name, encoded);
-				isDirty = true;
-				markGroupDirtyCoordinated();
-			}
-			return true;
-		});
-	}
-
-	private void retireCustomReportPresetIdentity(String name) {
-		if (customReportPresetIdentities == null) return;
-		CustomReportPresetIdentity retired = customReportPresetIdentities.remove(name);
-		if (retired != null) retired.active = false;
-	}
-
-	/** Applies an authored new/replaced report preset. Importers restore the map without dirtying the document. */
+	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
 	public void putCustomReportPreset(String name, String encoded) {
 		Objects.requireNonNull(name, "name");
 		Objects.requireNonNull(encoded, "encoded");
@@ -3740,7 +3617,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			Map<String, String> presets = getCustomReportPresets();
 			if (!encoded.equals(presets.get(name))) {
 				presets.put(name, encoded);
-				retireCustomReportPresetIdentity(name);
 				isDirty = true;
 				markGroupDirtyCoordinated();
 			}
@@ -3752,7 +3628,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			Map<String, String> presets = getCustomReportPresets();
 			if (presets.containsKey(name)) {
 				presets.remove(name);
-				retireCustomReportPresetIdentity(name);
 				isDirty = true;
 				markGroupDirtyCoordinated();
 			}

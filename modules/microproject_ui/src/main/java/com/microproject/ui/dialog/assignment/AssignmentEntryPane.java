@@ -44,6 +44,7 @@ import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.editor.RateEditor;
 import com.microproject.ui.view.spreadsheet.renderer.RateRenderer;
+import com.microproject.configuration.Dictionary;
 import com.microproject.datatype.Rate;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -61,6 +62,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.i18n.Messages;
 
 /**
  *
@@ -229,9 +231,9 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 	}
 	
 	private SpreadSheetFieldArray getFields() {
-		return SpreadSheetFieldArray.getConfiguredFromId(spreadsheetCategory,
+		return (SpreadSheetFieldArray) Dictionary.get(spreadsheetCategory,Messages.getString(
 				replace ? "Spreadsheet.AssignmentEntry.replaceResources"
-						: "Spreadsheet.AssignmentEntry.assignResources");
+						: "Spreadsheet.AssignmentEntry.assignResources"));
 	}
 	public void init() {
 		if (project == null)

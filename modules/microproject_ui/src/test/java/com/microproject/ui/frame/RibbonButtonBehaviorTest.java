@@ -2791,8 +2791,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonLabelTaskName",
 				"RibbonToggleCriticalChain",
 				"RibbonToggleCcpmBuffers",
-			"RibbonPrivacyMask",
-			"RibbonReportTableBandedRows");
+			"RibbonPrivacyMask");
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonTopBarUndo",
 			"RibbonTopBarRedo",
