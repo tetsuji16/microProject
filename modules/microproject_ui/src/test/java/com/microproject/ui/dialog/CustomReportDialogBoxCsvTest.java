@@ -346,6 +346,76 @@ class CustomReportDialogBoxCsvTest {
 		assertFalse(project.needsSaving(), "viewing named reports must not dirty the project");
 	}
 
+	@Test
+	void bandedStyleIsNamedAndSameNameSavePreservesItWithoutBorrowingAnotherStyle() throws Exception {
+		var project = newProject();
+		project.createScriptedTask().setName("One");
+		Map<String, String> original = Map.of("template", "table", "columns", "Field.name",
+			"filterId", "all", "groupId", "none", "futureValue", "preserve exactly");
+		String encoded = CustomReportProjection.encodePreset(original);
+		String styled = CustomReportProjection.withBandedRows(encoded, true);
+		var decoded = CustomReportProjection.decodePreset(styled);
+		assertEquals("true", decoded.remove("bandedRows"));
+		assertEquals(original, decoded);
+		assertEquals(styled, CustomReportProjection.withBandedRows(styled, true));
+		assertNull(CustomReportProjection.withBandedRows(CustomReportProjection.encodePreset(Map.of("template", "chart")), true));
+		var fresh = new LinkedHashMap<>(original);
+		fresh.put("nameContains", "One");
+		CustomReportProjection.preserveNamedTableStyle(styled, fresh);
+		assertEquals("true", fresh.get("bandedRows"));
+		assertEquals("One", fresh.get("nameContains"));
+		var other = CustomReportProjection.preserveNamedTableStyle(encoded, new LinkedHashMap<>(original));
+		assertFalse(other.containsKey("bandedRows"));
+		project.putCustomReportPreset("Styled", CustomReportProjection.encodePreset(fresh));
+		project.putCustomReportPreset("Other", encoded);
+		var selected = CustomReportProjection.namedProjection(project, new CustomReportProjection.NamedTable("Styled"), project.getName());
+		var plain = CustomReportProjection.namedProjection(project, new CustomReportProjection.NamedTable("Other"), project.getName());
+		assertTrue(selected.bandedRows());
+		assertFalse(plain.bandedRows());
+		assertEquals(List.of(List.of("One")), selected.model().rows());
+		assertEquals(plain.model().rows(), selected.model().rows());
+
+		// Persist the exact two authored presets through the real native MPO writer and reader.
+		var expectedPresets = project.snapshotCustomReportPresets();
+		var bytes = new ByteArrayOutputStream();
+		var mpo = new com.microproject.exchange.MpoFileImporter();
+		assertTrue(mpo.saveProject(project, bytes));
+		Project reopened = mpo.loadProject(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+		try {
+			assertEquals(expectedPresets, reopened.snapshotCustomReportPresets());
+			var reopenedStyled = CustomReportProjection.namedProjection(reopened, new CustomReportProjection.NamedTable("Styled"), reopened.getName());
+			var reopenedPlain = CustomReportProjection.namedProjection(reopened, new CustomReportProjection.NamedTable("Other"), reopened.getName());
+			assertTrue(reopenedStyled.bandedRows());
+			assertFalse(reopenedPlain.bandedRows());
+			assertEquals(selected.model().rows(), reopenedStyled.model().rows());
+			assertEquals(plain.model().rows(), reopenedPlain.model().rows());
+		} finally { reopened.dispose(); project.dispose(); }
+	}
+
+	@Test
+	void builderRetainsIdentityOnlyForValidSameTableEdits() {
+		Project project = newProject();
+		try {
+			Map<String, String> table = new LinkedHashMap<>(Map.of("template", "table", "columns", "Field.name",
+				"filterId", "all", "groupId", "none"));
+			CustomReportProjection.saveNamedPreset(project, "Alpha", new LinkedHashMap<>(table));
+			var initial = project.customReportPresetVersion("Alpha");
+			String styled = CustomReportProjection.withBandedRows(initial.encoded(), true);
+			assertTrue(project.replaceCustomReportPreset("Alpha", initial, styled));
+			table.put("nameContains", "Updated filter");
+			CustomReportProjection.saveNamedPreset(project, "Alpha", new LinkedHashMap<>(table));
+			var amended = project.customReportPresetVersion("Alpha");
+			org.junit.jupiter.api.Assertions.assertSame(initial.identity(), amended.identity());
+			assertEquals("true", CustomReportProjection.decodePreset(amended.encoded()).get("bandedRows"));
+			assertEquals("Updated filter", CustomReportProjection.decodePreset(amended.encoded()).get("nameContains"));
+			CustomReportProjection.saveNamedPreset(project, "Alpha", new LinkedHashMap<>(Map.of("template", "chart")));
+			assertFalse(initial.identity().isActive());
+			CustomReportProjection.saveNamedPreset(project, "Alpha", new LinkedHashMap<>(table));
+			org.junit.jupiter.api.Assertions.assertNotSame(initial.identity(), project.customReportPresetVersion("Alpha").identity());
+			assertFalse(CustomReportProjection.namedProjection(project, new CustomReportProjection.NamedTable("Alpha"), project.getName()).bandedRows());
+		} finally { project.dispose(); }
+	}
+
 	private Project newProject() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("report-test", undo), undo);

@@ -251,6 +251,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private Map<String, Object> extraFields = null;
 	/** Project-scoped report definitions persisted with native project files. */
 	private Map<String, String> customReportPresets = new LinkedHashMap<>();
+	private transient Map<String, CustomReportPresetIdentity> customReportPresetIdentities;
 	private GanttBarFormatOverrides ganttBarFormatOverrides = new GanttBarFormatOverrides();
 	private double risk = 0.0D;
 	private double netPresentValue = 0.0D;
@@ -3617,7 +3618,52 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			: java.util.Collections.unmodifiableMap(new LinkedHashMap<>(customReportPresets)));
 	}
 
-	/** Applies an authored report preset edit. Importers restore the map without dirtying the document. */
+	/** Runtime identity of one saved report, never written to MPO. */
+	public static final class CustomReportPresetIdentity {
+		private volatile boolean active = true;
+		private CustomReportPresetIdentity() { }
+		/** UndoManager queries significance under its own monitor: no model lock here. */
+		public boolean isActive() { return active; }
+	}
+
+	public record CustomReportPresetVersion(CustomReportPresetIdentity identity, String encoded) { }
+
+	private Map<String, CustomReportPresetIdentity> customReportPresetIdentities() {
+		if (customReportPresetIdentities == null) customReportPresetIdentities = new LinkedHashMap<>();
+		return customReportPresetIdentities;
+	}
+
+	public CustomReportPresetVersion customReportPresetVersion(String name) {
+		return ProjectMutationState.coordinated(() -> {
+			String value = getCustomReportPresets().get(name);
+			return value == null ? null : new CustomReportPresetVersion(
+				customReportPresetIdentities().computeIfAbsent(name, key -> new CustomReportPresetIdentity()), value);
+		});
+	}
+
+	/** Edit an existing report, not a later report which happens to have its name. */
+	public boolean replaceCustomReportPreset(String name, CustomReportPresetVersion expected, String encoded) {
+		Objects.requireNonNull(encoded, "encoded");
+		return ProjectMutationState.coordinated(() -> {
+			CustomReportPresetVersion current = customReportPresetVersion(name);
+			if (expected == null || current == null || current.identity() != expected.identity()
+				|| !current.encoded().equals(expected.encoded())) return false;
+			if (!encoded.equals(current.encoded())) {
+				getCustomReportPresets().put(name, encoded);
+				isDirty = true;
+				markGroupDirtyCoordinated();
+			}
+			return true;
+		});
+	}
+
+	private void retireCustomReportPresetIdentity(String name) {
+		if (customReportPresetIdentities == null) return;
+		CustomReportPresetIdentity retired = customReportPresetIdentities.remove(name);
+		if (retired != null) retired.active = false;
+	}
+
+	/** Applies an authored new/replaced report preset. Importers restore the map without dirtying the document. */
 	public void putCustomReportPreset(String name, String encoded) {
 		Objects.requireNonNull(name, "name");
 		Objects.requireNonNull(encoded, "encoded");
@@ -3625,6 +3671,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			Map<String, String> presets = getCustomReportPresets();
 			if (!encoded.equals(presets.get(name))) {
 				presets.put(name, encoded);
+				retireCustomReportPresetIdentity(name);
 				isDirty = true;
 				markGroupDirtyCoordinated();
 			}
@@ -3636,6 +3683,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			Map<String, String> presets = getCustomReportPresets();
 			if (presets.containsKey(name)) {
 				presets.remove(name);
+				retireCustomReportPresetIdentity(name);
 				isDirty = true;
 				markGroupDirtyCoordinated();
 			}

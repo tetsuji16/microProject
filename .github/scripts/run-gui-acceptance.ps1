@@ -932,6 +932,7 @@ try {
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
       'com.microproject.ui.report.NamedTableReportGuiAcceptanceTest.savedNamedTablesOpenInReportViewAndExportTheSelectedRows',
+      'com.microproject.ui.report.NamedTableReportGuiAcceptanceTest.physicalNamedTableSelectionBandedRowsUndoAndMpoRoundTrip',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.physicalLowerFormFocusExposesItsFormatContext',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute',

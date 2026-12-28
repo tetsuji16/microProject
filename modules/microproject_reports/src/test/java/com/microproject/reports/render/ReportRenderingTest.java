@@ -5,6 +5,7 @@
 package com.microproject.reports.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
@@ -21,6 +22,46 @@ import com.microproject.reports.text.ReportFontProvider;
 import com.microproject.reports.text.ReportTextLayout;
 
 class ReportRenderingTest {
+	@Test
+	void bandedRowsPaintOnlyAlternatingDataRowsAndKeepExactTableGeometry() throws Exception {
+		var model = new ReportModel("Report", List.of(field("Field.name", "Name")),
+			List.of(List.of("One"), List.of("Two"), List.of("Three")), new int[] { 400 }, -1,
+			java.util.Arrays.asList(null, null, null), "Project", false, false, false);
+		var plain = new ReportPrintable(model);
+		var styled = new ReportPrintable(model, true);
+		assertEquals(plain.getNumberOfPages(), styled.getNumberOfPages());
+		assertEquals(plain.tableBounds(0), styled.tableBounds(0));
+		assertFalse(styled.tableBounds(0).contains(0, 0));
+		var format = styled.getPageFormat(0);
+		var bounds = styled.tableBounds(0);
+		double sx = format.getImageableWidth() / 1008;
+		double sy = format.getImageableHeight() / 612;
+		assertEquals(format.getImageableX() + 20 * sx, bounds.x(), 1e-9);
+		assertEquals(format.getImageableY() + 82 * sy, bounds.y(), 1e-9);
+		assertTrue(bounds.contains(format.getImageableX() + 500 * sx, format.getImageableY() + 138 * sy));
+		assertFalse(bounds.contains(format.getImageableX() + 500 * sx, format.getImageableY() + 60 * sy));
+		assertFalse(bounds.contains(bounds.x() + bounds.width(), bounds.y()), "right edge is outside");
+		assertFalse(bounds.contains(bounds.x(), bounds.y() + bounds.height()), "bottom edge is outside");
+		BufferedImage a = new BufferedImage((int) Math.ceil(format.getWidth()), (int) Math.ceil(format.getHeight()), BufferedImage.TYPE_INT_RGB);
+		BufferedImage b = new BufferedImage(a.getWidth(), a.getHeight(), BufferedImage.TYPE_INT_RGB);
+		for (var item : java.util.List.of(java.util.Map.entry(plain, a), java.util.Map.entry(styled, b))) {
+			var g = item.getValue().createGraphics();
+			try {
+				g.setColor(java.awt.Color.WHITE);
+				g.fillRect(0, 0, a.getWidth(), a.getHeight());
+				item.getKey().print(g, format, 0);
+			} finally { g.dispose(); }
+		}
+		int x = (int) (format.getImageableX() + 500 * format.getImageableWidth() / 1008);
+		int y0 = (int) (format.getImageableY() + 123 * format.getImageableHeight() / 612);
+		int y1 = (int) (format.getImageableY() + 138 * format.getImageableHeight() / 612);
+		int y2 = (int) (format.getImageableY() + 153 * format.getImageableHeight() / 612);
+		assertEquals(java.awt.Color.WHITE.getRGB(), a.getRGB(x, y1));
+		assertEquals(java.awt.Color.WHITE.getRGB(), b.getRGB(x, y0));
+		assertEquals(new java.awt.Color(0xE7, 0xF3, 0xF1).getRGB(), b.getRGB(x, y1));
+		assertEquals(java.awt.Color.WHITE.getRGB(), b.getRGB(x, y2));
+	}
+
 	@Test
 	void reportKeepsTheLocaleChosenForItsProjection() throws Exception {
 		int[] japanese = printWithLocale(java.util.Locale.JAPAN);

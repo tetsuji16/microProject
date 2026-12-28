@@ -5,11 +5,13 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import java.lang.reflect.Method;
 
 import javax.swing.JPanel;
+import javax.swing.Action;
 
 import org.junit.jupiter.api.Test;
 
@@ -36,11 +38,17 @@ class GraphicManagerSaveStatusTest {
 		GraphicManager manager = new GraphicManager(new JPanel()) {
 			@Override public DocumentFrame getCurrentFrame() { return initializingFrame; }
 		};
+		Action reportStyle = manager.getAction(MenuActionConstants.ACTION_REPORT_TABLE_BANDED_ROWS);
+		reportStyle.setEnabled(true);
+		reportStyle.putValue(Action.SELECTED_KEY, true);
 		Method refresh = GraphicManager.class.getDeclaredMethod("syncGanttViewRibbonState");
 		refresh.setAccessible(true);
 
 		assertDoesNotThrow(() -> refresh.invoke(manager),
 			"a transient active frame without a project must not dereference its Gantt view");
+		assertFalse(reportStyle.isEnabled(), "no document owns the report style command");
+		assertEquals(Boolean.FALSE, reportStyle.getValue(Action.SELECTED_KEY),
+			"no stale selected table style when the active frame has no project");
 	}
 
 	private static DocumentFrame allocateUninitializedDocumentFrame() throws Exception {

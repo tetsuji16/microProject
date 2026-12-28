@@ -47,6 +47,14 @@ class GraphicManagerContextualRibbonDescriptorTest {
 	}
 
 	@Test
+	void actualSelectedNamedTableHasItsOwnPartialTableDesignContext() {
+		var context = GraphicManager.contextualRibbonDescriptor("ReportTableDesign");
+		assertTrue(context.implemented());
+		assertEquals("ReportTableDesignRibbonTask", context.tabId());
+		assertFalse(GraphicManager.contextualRibbonDescriptor("Report").implemented());
+	}
+
+	@Test
 	void contextualMatrixDoesNotAdvertiseUnsupportedReportSurfaces() {
 		var expected = java.util.Map.of(
 			"Gantt", "FormatRibbonTask",

@@ -68,6 +68,8 @@ final class RibbonCommandCatalog {
 	private static final String TEAM_PLANNER_FORMAT = "TeamPlannerFormatRibbonTask";
 	private static final String RESOURCE_GRAPH_FORMAT = "ResourceGraphFormatRibbonTask";
 	private static final String TASK_FORM_FORMAT = "TaskFormFormatRibbonTask";
+
+	private static final String REPORT_TABLE_DESIGN = "ReportTableDesignRibbonTask";
 	private static final String TASK_SHEET_FORMAT = "TaskSheetFormatRibbonTask";
 	private static final String TASK_USAGE_FORMAT = "TaskUsageFormatRibbonTask";
 	private static final String RESOURCE_SHEET_FORMAT = "ResourceSheetFormatRibbonTask";
@@ -239,6 +241,7 @@ final class RibbonCommandCatalog {
 			tabs.add(TIMELINE_FORMAT);
 			result.put(id, new Placement(placement.scope(), placement.primaryTab(), Set.copyOf(tabs)));
 		}
+		register(result, CommandScope.FORMAT, REPORT_TABLE_DESIGN, "RibbonReportTableBandedRows");
 		register(result, CommandScope.FORMAT, RESOURCE_GRAPH_FORMAT, Set.of(RESOURCE_GRAPH_FORMAT),
 			"RibbonResourceGraphTextStyles", "RibbonResourceGraphGridlines", "RibbonResourceGraphBarStyles", "RibbonResourceGraphPrevious", "RibbonResourceGraphNext", "RibbonResourceGraphData", "RibbonResourceGraphValues",
 			"RibbonResourceGraphPeakUnits", "RibbonResourceGraphWork", "RibbonResourceGraphCumulativeWork", "RibbonResourceGraphOverallocation", "RibbonResourceGraphPercentAllocation",
@@ -267,7 +270,7 @@ final class RibbonCommandCatalog {
 	static List<String> defaultTabIds() {
 		return List.of(FILE, TASK, RESOURCE, REPORT, PROJECT, VIEW, HELP, FORMAT, NETWORK_FORMAT, CALENDAR_FORMAT,
 			TIMELINE_FORMAT, TEAM_PLANNER_FORMAT, RESOURCE_GRAPH_FORMAT, TASK_SHEET_FORMAT, TASK_USAGE_FORMAT,
-			RESOURCE_SHEET_FORMAT, RESOURCE_USAGE_FORMAT, TASK_FORM_FORMAT);
+			RESOURCE_SHEET_FORMAT, RESOURCE_USAGE_FORMAT, TASK_FORM_FORMAT, REPORT_TABLE_DESIGN);
 	}
 
 	private static final List<String> QUICK_ACCESS_CANDIDATES = PLACEMENTS.keySet().stream().sorted().toList();

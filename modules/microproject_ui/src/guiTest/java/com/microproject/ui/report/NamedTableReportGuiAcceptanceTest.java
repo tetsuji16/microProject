@@ -155,6 +155,257 @@ class NamedTableReportGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void physicalNamedTableSelectionBandedRowsUndoAndMpoRoundTrip(@TempDir Path directory) throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A real desktop is required.");
+		Project project = fixture();
+		for (String name : List.of("Alpha second", "Alpha third")) {
+			var task = project.createScriptedTask();
+			task.setName(name);
+		}
+		project.recalculate();
+		assertEquals(4, project.getTaskList().size(), "the four authored rows are inserted exactly once");
+		project.markSaved();
+		Map<String, String> before = project.snapshotCustomReportPresets();
+		Map<String, String> styled;
+		Path archive = directory.resolve("styled.mpo");
+		try (var opened = GuiProjectWindow.open(project)) {
+			ReportView view = openReport(opened);
+			var robot = opened.robot();
+			GuiAcceptanceSupport.selectComboBoxItem(robot, view.reportChoice, namedIndex(view, "Alpha report"));
+			GuiAcceptanceSupport.await(() -> view.getPrintable() != null && "Alpha report".equals(view.getPrintable().model().title()),
+				"Alpha table not rendered");
+			assertEquals(3, view.getPrintable().model().rows().size());
+			assertFalse(view.hasSelectedNamedTable());
+			assertFalse(view.getPrintable().bandedRows());
+			clickReportPoint(opened, view, 300, 60);
+			assertFalse(view.hasSelectedNamedTable(), "title/blank paper is not the table object");
+			clickReportPoint(opened, view, 300, 91);
+			GuiAcceptanceSupport.await(view::hasSelectedNamedTable, "physical header click did not select the table");
+			String tabTitle = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportTableDesignRibbonTask.title");
+			GuiAcceptanceSupport.await(() -> {
+				try { return GuiAcceptanceSupport.findShowingButtonByText(opened.window(), tabTitle) != null; }
+				catch (Exception error) { throw new AssertionError(error); }
+			}, "Table Design tab missing");
+			var design = GuiAcceptanceSupport.findShowingButtonByText(opened.window(), tabTitle);
+			assertNotNull(design, "only the selected table exposes Table Design");
+			WindowAcceptanceAssertions.clickComponent(robot, design);
+			var band = RibbonGuiSupport.findVisibleOrExpand(robot, opened.window(), "RibbonReportTableBandedRows");
+			assertTrue(band.isEnabled());
+			assertFalse(band.isSelected());
+			int white = reportPixel(opened, view, 500, 138);
+			WindowAcceptanceAssertions.clickComponent(robot, band);
+			GuiAcceptanceSupport.await(() -> view.getPrintable().bandedRows(), "banded rows not rendered");
+			assertEquals(new java.awt.Color(0xE7, 0xF3, 0xF1), new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(white));
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 123)));
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 153)));
+			assertTrue(project.needsSaving());
+			styled = project.snapshotCustomReportPresets();
+			assertNotEquals(before.get("Alpha report"), styled.get("Alpha report"));
+			assertEquals(before.get("Beta report"), styled.get("Beta report"));
+
+			// Global physical Undo/Redo act on the named workspace's document history.
+			int menuModifier = (java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+				& java.awt.event.InputEvent.META_DOWN_MASK) != 0
+				? java.awt.event.KeyEvent.VK_META : java.awt.event.KeyEvent.VK_CONTROL;
+			robot.keyPress(menuModifier); robot.keyPress(java.awt.event.KeyEvent.VK_Z);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_Z); robot.keyRelease(menuModifier);
+			GuiAcceptanceSupport.await(() -> !view.getPrintable().bandedRows(), "Undo did not remove row bands");
+			assertEquals(before, project.snapshotCustomReportPresets(), "Undo restores exact original preset bytes");
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			robot.keyPress(menuModifier); robot.keyPress(java.awt.event.KeyEvent.VK_Y);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_Y); robot.keyRelease(menuModifier);
+			GuiAcceptanceSupport.await(() -> view.getPrintable().bandedRows(), "Redo did not restore row bands");
+			assertEquals(styled, project.snapshotCustomReportPresets());
+
+			var pages = view.createPrintDocument(false, false, new javax.print.PrintService[0], null);
+			SwingUtilities.invokeAndWait(pages::preview);
+			var preview = pages.getPrintPreviewFrame();
+			GuiAcceptanceSupport.await(preview::isShowing, "styled print preview missing");
+			Path pdf = directory.resolve("styled.pdf");
+			String text = GanttPreviewGuiEvidence.saveOnce(robot, preview, pdf);
+			assertTrue(text.contains("Alpha task") && text.contains("Alpha second") && text.contains("Alpha third"));
+			assertFalse(text.contains("Beta task"));
+			try (var reader = new org.openpdf.text.pdf.PdfReader(Files.readAllBytes(pdf))) {
+				String operators = new String(reader.getPageContent(1), StandardCharsets.ISO_8859_1);
+				var colors = java.util.regex.Pattern.compile("([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s+rg\\b").matcher(operators);
+				boolean rowFill = false;
+				while (colors.find()) {
+					if (Math.abs(Double.parseDouble(colors.group(1)) - 0xE7 / 255d) < .005
+						&& Math.abs(Double.parseDouble(colors.group(2)) - 0xF3 / 255d) < .005
+						&& Math.abs(Double.parseDouble(colors.group(3)) - 0xF1 / 255d) < .005) rowFill = true;
+				}
+				assertTrue(rowFill, "actual PDF page lacks the alternating-row fill color operator");
+			}
+			SwingUtilities.invokeAndWait(preview::dispose);
+			opened.activate();
+			clickReportPoint(opened, view, 300, 60);
+			GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedTable(), "outside table click did not clear selection");
+			GuiAcceptanceSupport.selectComboBoxItem(robot, view.reportChoice, namedIndex(view, "Beta report"));
+			GuiAcceptanceSupport.await(() -> "Beta report".equals(view.getPrintable().model().title()), "other table not rendered");
+			assertFalse(view.getPrintable().bandedRows());
+			assertFalse(view.hasSelectedNamedTable());
+			assertFalse(view.toggleSelectedTableBandedRows(), "unselected table must not accept a stale action");
+			assertEquals(styled, project.snapshotCustomReportPresets());
+			clickReportPoint(opened, view, 300, 91);
+			GuiAcceptanceSupport.await(view::hasSelectedNamedTable, "Beta table did not select");
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedTable(), "Escape did not clear Beta table selection");
+			SwingUtilities.invokeAndWait(() -> project.setReadOnly(true));
+			try {
+				clickReportPoint(opened, view, 300, 91);
+				GuiAcceptanceSupport.await(view::hasSelectedNamedTable, "read-only Beta table did not select");
+				var readOnlyDesign = GuiAcceptanceSupport.findShowingButtonByText(opened.window(), tabTitle);
+				assertNotNull(readOnlyDesign);
+				WindowAcceptanceAssertions.clickComponent(robot, readOnlyDesign);
+				var readOnlyBand = RibbonGuiSupport.findVisibleOrExpand(robot, opened.window(), "RibbonReportTableBandedRows");
+				assertFalse(readOnlyBand.isEnabled());
+				WindowAcceptanceAssertions.clickDisabledComponent(robot, readOnlyBand);
+				SwingUtilities.invokeAndWait(() -> assertFalse(view.toggleSelectedTableBandedRows(), "read-only table must reject a stale action"));
+				assertFalse(view.getPrintable().bandedRows());
+			} finally {
+				SwingUtilities.invokeAndWait(() -> project.setReadOnly(false));
+			}
+			assertEquals(styled, project.snapshotCustomReportPresets());
+			var writer = new MpoFileImporter();
+			writer.setProject(project);
+			writer.setFileName(archive.toString());
+			writer.exportFile();
+		}
+		var reader = new MpoFileImporter();
+		reader.setFileName(archive.toString());
+		reader.importFile();
+		Project reopened = reader.getProject();
+		assertEquals(styled, reopened.snapshotCustomReportPresets());
+		try (var opened = GuiProjectWindow.open(reopened)) {
+			ReportView view = openReport(opened);
+			GuiAcceptanceSupport.selectComboBoxItem(opened.robot(), view.reportChoice, namedIndex(view, "Alpha report"));
+			GuiAcceptanceSupport.await(() -> view.getPrintable().bandedRows(), "reopened Alpha lost banding");
+			assertFalse(view.hasSelectedNamedTable(), "opening does not resurrect a stale object selection");
+			assertEquals(new java.awt.Color(0xE7, 0xF3, 0xF1), new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			GuiAcceptanceSupport.selectComboBoxItem(opened.robot(), view.reportChoice, namedIndex(view, "Beta report"));
+			GuiAcceptanceSupport.await(() -> "Beta report".equals(view.getPrintable().model().title()), "Beta not reopened");
+			assertFalse(view.getPrintable().bandedRows());
+
+			// A real narrow window must expose the selected table's context
+			// directly or via its actual tab-overflow menu, never when unselected.
+			GuiAcceptanceSupport.selectComboBoxItem(opened.robot(), view.reportChoice, namedIndex(view, "Alpha report"));
+			GuiAcceptanceSupport.await(() -> "Alpha report".equals(view.getPrintable().model().title())
+				&& view.getPrintable().bandedRows(), "narrow Alpha not rendered");
+			SwingUtilities.invokeAndWait(() -> opened.window().setSize(640, opened.window().getHeight()));
+			opened.robot().waitForIdle();
+			GuiAcceptanceSupport.await(() -> opened.window().getWidth() >= 640 && opened.window().getWidth() <= 680,
+				"the actual window did not reach the narrow tab-strip width");
+			System.out.println("Named report context narrow width=" + opened.window().getWidth()
+				+ " locale=" + java.util.Locale.getDefault());
+			assertFalse(view.hasSelectedNamedTable());
+			assertNull(reportDesignTab(opened, false), "unselected report must not offer Table Design");
+			clickReportPoint(opened, view, 300, 91);
+			GuiAcceptanceSupport.await(view::hasSelectedNamedTable, "physical narrow table selection failed");
+			var narrowDesign = reportDesignTab(opened, true);
+			assertNotNull(narrowDesign, "selected narrow report must offer Table Design");
+			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowDesign);
+			var narrowBand = RibbonGuiSupport.findVisibleOrExpand(opened.robot(), opened.window(), "RibbonReportTableBandedRows");
+			assertTrue(narrowBand.isEnabled() && narrowBand.isSelected());
+			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowBand);
+			GuiAcceptanceSupport.await(() -> !view.getPrintable().bandedRows(), "narrow table style did not change");
+			assertEquals(styled.get("Beta report"), reopened.snapshotCustomReportPresets().get("Beta report"));
+			assertNotEquals(styled.get("Alpha report"), reopened.snapshotCustomReportPresets().get("Alpha report"));
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			clickReportPoint(opened, view, 300, 60);
+			GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedTable(), "narrow outside click did not clear selection");
+			assertNull(reportDesignTab(opened, false), "deselected narrow report retained Table Design");
+		}
+	}
+
+	/** Actual tab or menu-item route; does not call the internal ribbon selection API. */
+	private static javax.swing.AbstractButton reportDesignTab(GuiProjectWindow opened, boolean expected) throws Exception {
+		String tabProperty = com.microproject.ui.ribbon.ModernRibbonPanel.TAB_ID_PROPERTY;
+		String id = "ReportTableDesignRibbonTask";
+		var direct = showingRibbonControl(opened.window(), tabProperty, id);
+		if (direct != null) return direct;
+		var overflow = showingRibbonControl(opened.window(),
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_PROPERTY, Boolean.TRUE);
+		if (overflow == null) return null;
+		WindowAcceptanceAssertions.clickComponent(opened.robot(), overflow);
+		GuiAcceptanceSupport.await(() -> overflow.getClientProperty(
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof javax.swing.JPopupMenu popup
+			&& popup.isShowing(), "narrow tab overflow did not open");
+		var popup = (javax.swing.JPopupMenu) overflow.getClientProperty(
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
+		var item = showingRibbonControl(popup, tabProperty, id);
+		if (item == null || !expected) {
+			opened.robot().keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			opened.robot().keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !popup.isShowing(), "narrow tab overflow did not close");
+		}
+		return item;
+	}
+
+	private static javax.swing.AbstractButton showingRibbonControl(java.awt.Component root, String property, Object value)
+			throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<javax.swing.AbstractButton>();
+		SwingUtilities.invokeAndWait(() -> {
+			for (var component : com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(root)) {
+				if (component instanceof javax.swing.AbstractButton button && button.isShowing()
+					&& value.equals(button.getClientProperty(property))) {
+					result.set(button);
+					return;
+				}
+			}
+		});
+		return result.get();
+	}
+
+	private static ReportView openReport(GuiProjectWindow opened) throws Exception {
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(opened.window(),
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportRibbonTask.title"));
+		assertNotNull(tab);
+		WindowAcceptanceAssertions.clickComponent(opened.robot(), tab);
+		WindowAcceptanceAssertions.clickComponent(opened.robot(),
+			RibbonGuiSupport.findVisibleOrExpand(opened.robot(), opened.window(), "RibbonReport"));
+		var frame = opened.manager().getCurrentFrame();
+		GuiAcceptanceSupport.await(() -> frame.getActiveTopView() instanceof ReportView report
+			&& report.isShowing() && report.getPrintable() != null, "Report view missing");
+		return (ReportView) frame.getActiveTopView();
+	}
+
+	/** Layout-coordinate probe mapped independently through the printable PageFormat and default preview scale. */
+	private static java.awt.Point reportPoint(ReportView view, int x, int y) throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<java.awt.Point>();
+		SwingUtilities.invokeAndWait(() -> {
+			var page = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(view).stream()
+				.filter(c -> c.isShowing() && "reportPage-0".equals(c.getName())).findFirst().orElseThrow();
+			var format = view.getPrintable().getPageFormat(0);
+			double zoom = (page.getPreferredSize().width - 24d) / format.getWidth();
+			int localX = 12 + (int) Math.round(zoom * (format.getImageableX() + x * format.getImageableWidth() / 1008));
+			int localY = 12 + (int) Math.round(zoom * (format.getImageableY() + y * format.getImageableHeight() / 612));
+			var component = (javax.swing.JComponent) page;
+			component.scrollRectToVisible(new java.awt.Rectangle(localX, localY, 2, 2));
+			assertTrue(component.getVisibleRect().contains(localX, localY), "the report point must be physically visible");
+			var point = page.getLocationOnScreen();
+			point.translate(localX, localY);
+			result.set(point);
+		});
+		return result.get();
+	}
+
+	private static void clickReportPoint(GuiProjectWindow opened, ReportView view, int x, int y) throws Exception {
+		var point = reportPoint(view, x, y);
+		opened.robot().mouseMove(point.x, point.y);
+		opened.robot().mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		opened.robot().mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		opened.robot().waitForIdle();
+	}
+
+	private static int reportPixel(GuiProjectWindow opened, ReportView view, int x, int y) throws Exception {
+		var point = reportPoint(view, x, y);
+		opened.robot().waitForIdle();
+		return opened.robot().getPixelColor(point.x, point.y).getRGB();
+	}
+
 	private static int namedIndex(ReportView view, String name) {
 		for (int i = 0; i < view.reportChoice.getItemCount(); i++)
 			if (view.reportChoice.getItemAt(i) instanceof NamedTable table && name.equals(table.name())) return i;
@@ -169,8 +420,6 @@ class NamedTableReportGuiAcceptanceTest {
 		for (String name : List.of("Alpha task", "Beta task")) {
 			var task = project.createScriptedTask();
 			task.setName(name);
-			project.connectTask(task);
-			project.getTaskOutlines().addToAll(task, null);
 		}
 		project.putCustomReportPreset("Alpha report", preset("table", "Alpha"));
 		project.putCustomReportPreset("Beta report", preset("table", "Beta"));

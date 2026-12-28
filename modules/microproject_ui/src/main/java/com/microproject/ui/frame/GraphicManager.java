@@ -1161,6 +1161,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return new ContextualRibbonDescriptor(topViewId, "ResourceGraphFormatRibbonTask", "ResourceGraphFormat.contextualTitle", true);
 		if (ACTION_TASK_FORM.equals(topViewId) || ACTION_TASK_DETAILS_FORM.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "TaskFormFormatRibbonTask", "TaskFormFormat.contextualTitle", true);
+
+		if (ACTION_REPORT_TABLE_DESIGN.equals(topViewId))
+			return new ContextualRibbonDescriptor(topViewId, "ReportTableDesignRibbonTask", "ReportTableDesign.contextualTitle", true);
 		return new ContextualRibbonDescriptor(topViewId == null ? "" : topViewId, "", "", false);
 	}
 
@@ -1180,6 +1183,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (getCurrentFrame() == null)
 			return ACTION_GANTT;
 		return getCurrentFrame().getRibbonContextViewId();
+	}
+
+	com.microproject.ui.report.ReportView getActiveNamedTableReport() {
+		DocumentFrame frame = getCurrentFrame();
+		if (frame == null || frame.getProject() == null
+				|| !ACTION_REPORT_TABLE_DESIGN.equals(frame.getRibbonContextViewId())) return null;
+		return frame.getActiveTopView() instanceof com.microproject.ui.report.ReportView report
+			&& report.hasSelectedNamedTable() ? report : null;
 	}
 
 	/** The Resource Graph while it is the active pane of the current document, otherwise null. */

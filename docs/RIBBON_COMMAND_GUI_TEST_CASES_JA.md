@@ -269,6 +269,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonResourceGraphNext | 次のリソースを選択する | グラフが次のリソースに切り替わる |
 | RibbonResourceGraphData | グラフの種類メニューを開く | 選択した種類のグラフが表示される |
 | RibbonResourceGraphValues | 値の表示を切り替える | 状態または表示が変わる |
+| RibbonReportTableBandedRows | 保存済みの名前付きレポート表を選択して縞模様（行）をオン・オフする | 選択表の交互行の色とチェック状態が一致し、他の表やデータは不変。Undo/Redo と MPO 再読込、PDF に反映。選択解除でコンテキストタブが消える |
 | RibbonSheetGridlines | 表の罫線の表示を選ぶ | 表の罫線が表示／非表示になる |
 | RibbonUsageDetailWork | 作業時間の詳細行を切り替える | 使用状況グリッドに作業時間の行が表示／非表示になる |
 | RibbonUsageDetailActualWork | 実績作業時間の詳細行を切り替える | 使用状況グリッドに実績作業時間の行が表示／非表示になる |

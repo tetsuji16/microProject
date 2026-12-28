@@ -179,6 +179,13 @@ public class FieldVerifier extends InputVerifier {
 		// The shown text can read as another value than the one it stands for, such as "33%" for a third.
 		if ((component instanceof JSpinner || component instanceof ExtDateField) && !unapplied) return true;
 
+		// A nullable plain text value is displayed as an empty string. Leaving that
+		// unchanged presentation must not write the model or add a phantom FieldEdit.
+		// A real clear of a previously nonempty value still reaches the setter.
+		if (value == null && "".equals(newValue) && !unapplied
+				&& component instanceof javax.swing.text.JTextComponent
+				&& !(component instanceof JFormattedTextField)) return true;
+
 		// avoid validating unchanged controls
 		if (newValue == value || (newValue != null && newValue.equals(value))) { //unchanged
 			if (component instanceof JSpinner || component instanceof ExtDateField) { // if a spinner, check for modified text
