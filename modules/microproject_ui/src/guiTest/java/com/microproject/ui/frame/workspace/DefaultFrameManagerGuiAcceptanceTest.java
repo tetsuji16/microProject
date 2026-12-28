@@ -193,6 +193,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(window::isActive,
 			"original primary window did not become active before its physical close route");
 		try {
+			WindowAcceptanceAssertions.physicallyActivateWindowFromCaption(robot, window);
 			WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
 			GuiAcceptanceSupport.await(windowClosingReached::get,
 				"the original primary did not receive WINDOW_CLOSING from the physical close route");
