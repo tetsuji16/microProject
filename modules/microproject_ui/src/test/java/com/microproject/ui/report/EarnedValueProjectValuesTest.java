@@ -2,6 +2,7 @@
 package com.microproject.ui.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -14,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.field.FieldContext;
+import com.microproject.model.costing.EarnedValueFields;
+import com.microproject.schedule.ScheduleInterval;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
@@ -51,6 +55,36 @@ class EarnedValueProjectValuesTest {
 	 */
 	private static final long START = LocalDateTime.of(2026, 11, 16, 8, 0)
 		.atZone(ZoneId.of("Asia/Tokyo")).toInstant().toEpochMilli();
+
+	@Test
+	void statusDateOnlyRestrictsBudgetedWorkWithinTheScheduledRange() {
+		Project project = newProject();
+		NormalTask task = newTask(project, "EVM visibility");
+		task.setDuration(10L * DAY);
+		Assignment assignment = assign(task, 10L * DAY);
+		project.recalculate();
+		project.setStatusDate(task.getStart() + CALENDAR_DAY);
+		long status = project.getStatusDate();
+
+		for (EarnedValueFields fields : new EarnedValueFields[] { task, assignment }) {
+			FieldContext context = new FieldContext();
+			context.setInterval(new ScheduleInterval(status, status + HOUR_MILLIS));
+			assertFalse(fields.fieldHideBcwp(context), () -> fields.getClass().getSimpleName() + " at " + status
+					+ " task " + task.getStart() + ".." + task.getEnd()
+					+ " assignment " + assignment.getStart() + ".." + assignment.getEnd());
+			assertFalse(fields.fieldHideBcws(context));
+
+			context.setInterval(new ScheduleInterval(status + CALENDAR_DAY, status + 2 * CALENDAR_DAY));
+			assertTrue(fields.fieldHideBcwp(context));
+			assertTrue(fields.fieldHideBcws(context));
+			assertFalse(fields.fieldHideAcwp(context));
+			assertFalse(fields.fieldHideCv(context));
+
+			context.setInterval(new ScheduleInterval(task.getEnd() + 1, task.getEnd() + CALENDAR_DAY));
+			assertTrue(fields.fieldHideAcwp(context));
+			assertTrue(fields.fieldHideCv(context));
+		}
+	}
 
 	@Test
 	void indicatorsFollowTheStatusDateAndSurviveAnMpoRoundTrip() throws Exception {

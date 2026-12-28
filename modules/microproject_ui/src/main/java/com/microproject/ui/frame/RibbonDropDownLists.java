@@ -78,7 +78,7 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		Project project = owner == null ? null : owner.getProject();
 		UndoController controller = project == null || !manager.isDocumentActive() ? null : owner.getUndoController();
 		long generation = manager.documentGeneration.current();
-		if (controller == null) return new PopupSnapshot(List.of(), index -> {});
+		if (controller == null || DocumentFrame.hasRetiredHistory(controller)) return new PopupSnapshot(List.of(), index -> {});
 		UndoController.HistorySnapshot history = controller.snapshotHistory(undo, HISTORY_LIST_SIZE);
 		List<String> names = history.names();
 		List<String> entries = new ArrayList<>(names.size());

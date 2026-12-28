@@ -1115,7 +1115,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	boolean replayHistoryStep(DocumentFrame frame, boolean isUndo) {
-		if (frame == null || frame != getCurrentFrame()) return false;
+		if (frame == null || frame != getCurrentFrame() || frame.rejectRetiredHistory()) return false;
 		UndoController undoController = frame.getUndoController();
 		Object[] args=null;
 		if (undoController!=null){
