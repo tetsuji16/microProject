@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.datatype;
 
+import java.text.DecimalFormat;
 import java.text.FieldPosition;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
@@ -179,13 +180,35 @@ public class DurationFormat extends Format {
 		if (durationString.isEmpty() || pos.getIndex() < 0 || pos.getIndex() >= durationString.length())
 			return null;
 		
+		int inputStart = pos.getIndex();
 		if (durationString.charAt(pos.getIndex()) == '+') // if string begins with + sign, ignore it
 			pos.setIndex(pos.getIndex()+1);
 				
 				
-		Number numberResult = decimalFormat().parse(durationString, pos);
+		int numericStart = pos.getIndex();
+		NumberFormat numberFormat = decimalFormat();
+		Number numberResult = numberFormat.parse(durationString, pos);
 		if (numberResult == null)
 			return null;
+		// DecimalFormat's normal parse accepts malformed grouping, e.g. German
+		// 2.5 becomes 25. Validate only a consumed grouping separator, and only
+		// the numeric prefix: strict parsing the whole duration rejects units,
+		// while strict grouping mode also rejects valid ungrouped large values.
+		if (numberFormat instanceof DecimalFormat decimal) {
+			int grouping = durationString.indexOf(decimal.getDecimalFormatSymbols().getGroupingSeparator(), numericStart);
+			if (grouping >= 0 && grouping < pos.getIndex()) {
+				String numericText = durationString.substring(numericStart, pos.getIndex());
+				decimal.setStrict(true);
+				ParsePosition validation = new ParsePosition(0);
+				Number checked = decimal.parse(numericText, validation);
+				if (checked == null || validation.getIndex() != numericText.length()
+					|| Double.compare(checked.doubleValue(), numberResult.doubleValue()) != 0) {
+					pos.setIndex(inputStart);
+					pos.setErrorIndex(numericStart + Math.max(0, validation.getErrorIndex()));
+					return null;
+				}
+			}
+		}
 		String durationPart = durationString.substring(pos.getIndex());
 		durationPart = durationPart.trim();
 		UnitMatch unit = LocalizedUnits.current().match(durationPart);
