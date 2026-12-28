@@ -1,0 +1,8 @@
+// Diagnostic helper only; prints the resolved classpath without changing the build.
+gradle.projectsEvaluated {
+    def core = gradle.rootProject.project(':microproject_core')
+    core.tasks.register('printRollbackProfileClasspath') {
+        dependsOn core.tasks.named('classes')
+        doLast { println core.sourceSets.main.runtimeClasspath.asPath }
+    }
+}
