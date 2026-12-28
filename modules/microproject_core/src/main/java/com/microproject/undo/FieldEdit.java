@@ -40,6 +40,55 @@ import com.microproject.field.ObjectRef;
 public class FieldEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
 	private static final long serialVersionUID = 7075549449877529298L;
 
+	/** Model-owned field history without a dependency on the Swing undo framework.
+	 * Replay must validate ownership again before mutation and return only after it succeeds. */
+	public interface GuardedReplay extends EditSupport.ReplayPreflight, UndoEditTargets.Targeted {
+		String presentationName();
+		void replay(boolean undo) throws FieldParseException;
+	}
+
+	/** The existing undo boundary adapts a typed domain receipt to the current history controller. */
+	public static void postGuardedReplay(EditSupport support, GuardedReplay replay) {
+		support.postEdit(new GuardedFieldEdit(java.util.Objects.requireNonNull(replay)));
+	}
+
+	private static final class GuardedFieldEdit extends AbstractUndoableEdit
+			implements EditSupport.ReplayPreflight, UndoEditTargets.Targeted {
+		private static final long serialVersionUID = 1L;
+		private final GuardedReplay replay;
+
+		private GuardedFieldEdit(GuardedReplay replay) {
+			this.replay = replay;
+		}
+
+		@Override public java.util.Collection<?> editTargets() { return replay.editTargets(); }
+		@Override public String getPresentationName() { return replay.presentationName(); }
+		@Override public String refusalMessageKey() { return replay.refusalMessageKey(); }
+		@Override public boolean permitsReplay(boolean undo) { return replay.permitsReplay(undo); }
+
+		@Override public void undo() {
+			if (!canUndo()) throw new CannotUndoException();
+			try { replay.replay(true); }
+			catch (FieldParseException failure) {
+				var error = new CannotUndoException();
+				error.initCause(failure);
+				throw error;
+			}
+			super.undo();
+		}
+
+		@Override public void redo() {
+			if (!canRedo()) throw new CannotRedoException();
+			try { replay.replay(false); }
+			catch (FieldParseException failure) {
+				var error = new CannotRedoException();
+				error.initCause(failure);
+				throw error;
+			}
+			super.redo();
+		}
+	}
+
 	private static final Logger logger = Logger.getLogger(FieldEdit.class.getName());
 	protected Field field;
 	protected Object object,value,oldValue,source;
