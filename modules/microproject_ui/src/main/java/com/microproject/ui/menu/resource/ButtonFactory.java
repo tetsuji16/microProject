@@ -159,12 +159,8 @@ public class ButtonFactory extends ResourceManager {
 	 */
 	public JButton createJButton(String name) throws MissingResourceException,
 			ResourceFormatException, MissingListenerException {
-		JButton result;
-		try {
-			result = new JButton(getString(name + TEXT_SUFFIX));
-		} catch (MissingResourceException e) {
-			result = new JButton();
-		}
+		String text = getStringOrNull(name + TEXT_SUFFIX);
+		JButton result = text == null ? new JButton() : new JButton(text);
 		initializeButton(result, name);
 		return result;
 	}
@@ -212,10 +208,8 @@ public class ButtonFactory extends ResourceManager {
 		initializeButton(result, name);
 
 		// is the button selected?
-		try {
-			result.setSelected(getBoolean(name + SELECTED_SUFFIX));
-		} catch (MissingResourceException e) {
-		}
+		Boolean selected = getBooleanOrNull(name + SELECTED_SUFFIX);
+		if (selected != null) result.setSelected(selected);
 
 		return result;
 	}
@@ -240,10 +234,8 @@ public class ButtonFactory extends ResourceManager {
 		initializeButton(result, name);
 
 		// is the button selected?
-		try {
-			result.setSelected(getBoolean(name + SELECTED_SUFFIX));
-		} catch (MissingResourceException e) {
-		}
+		Boolean selected = getBooleanOrNull(name + SELECTED_SUFFIX);
+		if (selected != null) result.setSelected(selected);
 
 		return result;
 	}
@@ -262,50 +254,41 @@ public class ButtonFactory extends ResourceManager {
 	 */
 	protected void initializeButton(AbstractButton b, String name)
 			throws ResourceFormatException, MissingListenerException {
-		// Action
-		try {
-			Action a = actions.getAction(getString(name + ACTION_SUFFIX));
-			if (a == null) {
-				throw new MissingListenerException("", "Action", name
-						+ ACTION_SUFFIX);
+		// A missing optional mapping leaves the button unbound, while an explicitly
+		// declared action must still resolve successfully.
+		String actionKey = getStringOrNull(name + ACTION_SUFFIX);
+		if (actionKey != null) {
+			try {
+				Action a = actions.getAction(actionKey);
+				if (a == null) {
+					throw new MissingListenerException("", "Action", name + ACTION_SUFFIX);
+				}
+				b.setAction(UiButtonDiagnostics.wrapAction(name, a));
+				String text = getStringOrNull(name + TEXT_SUFFIX);
+				if (text != null) {
+					b.setText(text);
+					if (a instanceof JComponentModifier modifier) modifier.addJComponent(b);
+				}
+			} catch (MissingResourceException ignored) {
+				// Preserve the legacy action integration fallback, not key absence.
 			}
-			b.setAction(UiButtonDiagnostics.wrapAction(name, a));
-			b.setText(getString(name + TEXT_SUFFIX));
-			if (a instanceof JComponentModifier) {
-				((JComponentModifier) a).addJComponent(b);
-			}
-		} catch (MissingResourceException e) {
 		}
 
-		// Icon
-		try {
-			String s = getString(name + ICON_SUFFIX);
-			URL url = classLoader.getResource(s); //LC MODIF
-			if (url != null) {
-				b.setIcon(new ImageIcon(url));
-			}
-		} catch (MissingResourceException e) {
+		String icon = getStringOrNull(name + ICON_SUFFIX);
+		if (icon != null) {
+			URL url = classLoader.getResource(icon);
+			if (url != null) b.setIcon(new ImageIcon(url));
 		}
 
-		// Mnemonic
-		try {
-			String str = getString(name + MNEMONIC_SUFFIX);
-			if (str.length() == 1) {
-				b.setMnemonic(str.charAt(0));
-			} else {
+		String mnemonic = getStringOrNull(name + MNEMONIC_SUFFIX);
+		if (mnemonic != null) {
+			if (mnemonic.length() != 1)
 				throw new ResourceFormatException("Malformed mnemonic", bundleNames, name + MNEMONIC_SUFFIX);
-			}
-		} catch (MissingResourceException e) {
+			b.setMnemonic(mnemonic.charAt(0));
 		}
 
-		// ToolTip
-		try {
-			String s = getStringOrNull(name + TOOLTIP_SUFFIX);
-			if (s != null) {
-				b.setToolTipText(s);
-			}
-		} catch (MissingResourceException e) {
-		}
+		String tooltip = getStringOrNull(name + TOOLTIP_SUFFIX);
+		if (tooltip != null) b.setToolTipText(tooltip);
 	}
 	
 }

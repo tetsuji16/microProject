@@ -121,13 +121,14 @@ public class ExtToolBarFactory extends ToolBarFactory {
 	}
 
 	private void configureButton(AbstractButton button, String name) {
-		try {
-			String iconName = getString(name + ExtMenuFactory.ICON_SUFFIX);
-			ImageIcon icon = IconManager.getIcon(iconName);
-			if (icon != null)
-				button.setIcon(icon);
-		} catch (MissingResourceException ignored) {
-			// Ribbon styling resolves its explicit SVG icon separately.
+		String iconName = getStringOrNull(name + ExtMenuFactory.ICON_SUFFIX);
+		if (iconName != null) {
+			try {
+				ImageIcon icon = IconManager.getIcon(iconName);
+				if (icon != null) button.setIcon(icon);
+			} catch (MissingResourceException ignored) {
+				// Ribbon styling resolves its explicit SVG icon separately.
+			}
 		}
 		button.setActionCommand(name);
 	}
@@ -178,7 +179,7 @@ public class ExtToolBarFactory extends ToolBarFactory {
 		}
 	}
     public String getActionStringFromId(String id) {
-    	return MenuLookupSupport.getActionStringFromId(this::getString, id, ExtMenuFactory.ACTION_SUFFIX);
+		return MenuLookupSupport.getActionStringFromId(this::getStringOrNull, id, ExtMenuFactory.ACTION_SUFFIX);
    }
 
 }

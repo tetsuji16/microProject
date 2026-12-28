@@ -112,30 +112,42 @@ public class ResourceManager {
      * @param  key a key in the resource bundle
      * @throws MissingResourceException if key is not the name of a resource
      */
-    public String getString(String key)
-	throws MissingResourceException {
-    	MissingResourceException exception=null;
-    	String s=null;
-    	for (ResourceBundle bundle : bundles){
-    		try {
-				s=bundle.getString(key);
-				exception=null;
-			} catch (MissingResourceException e) {
-				exception=e;
-				continue;
-			}
-    		if (s!=null) break;
-    	}
-    	if (exception!=null) throw exception;
-    	return s;
+    public String getString(String key) throws MissingResourceException {
+        return requireString(bundles, key);
     }
-    
+
     public String getStringOrNull(String key) {
-    	try {
-    	   return getString(key);
-    	} catch (MissingResourceException e) {
-    		return null;
-    	}
+        return findString(bundles, key);
+    }
+
+    /**
+     * Looks up optional resource metadata without using exceptions for an absent key.
+     * ResourceBundle.containsKey includes the bundle's own parent chain.
+     */
+    public static String findString(ResourceBundle bundle, String key) {
+        if (!bundle.containsKey(key)) return null;
+        try {
+            return bundle.getString(key);
+        } catch (MissingResourceException disappearance) {
+            // A custom mutable bundle can change after the membership check.
+            return null;
+        }
+    }
+
+    /** First declaration wins, including an explicitly empty value. */
+    public static String findString(ResourceBundle[] bundles, String key) {
+        for (ResourceBundle bundle : bundles) {
+            String value = findString(bundle, key);
+            if (value != null) return value;
+        }
+        return null;
+    }
+
+    /** Mandatory resource: keep the original final bundle's missing-key exception. */
+    public static String requireString(ResourceBundle[] bundles, String key) {
+        String value = findString(bundles, key);
+        if (value != null || bundles.length == 0) return value;
+        return bundles[bundles.length - 1].getString(key);
     }
 
     /**
@@ -186,19 +198,25 @@ public class ResourceManager {
      * @throws MissingResourceException if key is not the name of a resource
      * @throws ResourceFormatException if the resource is malformed
      */
-    public boolean getBoolean(String key)
-	throws MissingResourceException, ResourceFormatException {
-	String b = getString(key);
+    public boolean getBoolean(String key) throws MissingResourceException, ResourceFormatException {
+        return parseBoolean(key, getString(key));
+    }
 
-	if (b.equals("true")) {
-	    return true;
-	} else if (b.equals("false")) {
-	    return false;
-	} else {
-	    throw new ResourceFormatException("Malformed boolean",
-                                              bundleNames,
-                                              key);
-	}
+    /** Optional booleans keep their caller's default but reject malformed declarations. */
+    public boolean getBooleanOrDefault(String key, boolean defaultValue) {
+        Boolean value = getBooleanOrNull(key);
+        return value == null ? defaultValue : value;
+    }
+
+    public Boolean getBooleanOrNull(String key) {
+        String value = getStringOrNull(key);
+        return value == null ? null : parseBoolean(key, value);
+    }
+
+    private boolean parseBoolean(String key, String value) {
+        if (value.equals("true")) return true;
+        if (value.equals("false")) return false;
+        throw new ResourceFormatException("Malformed boolean", bundleNames, key);
     }
 
     /**

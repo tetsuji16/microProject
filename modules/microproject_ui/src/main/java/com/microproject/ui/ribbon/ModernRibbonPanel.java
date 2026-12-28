@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import com.microproject.ui.menu.resource.ResourceManager;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.AWTEvent;
@@ -57,7 +58,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.MissingResourceException;
 import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.function.BiConsumer;
@@ -1489,8 +1489,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	private String localized(String key) {
 		for (int index = bundles.length - 1; index >= 0; index--) {
-			try { return bundles[index].getString(key); }
-			catch (MissingResourceException ignored) { }
+			String value = ResourceManager.findString(bundles[index], key);
+			if (value != null) return value;
 		}
 		return key;
 	}
@@ -2374,13 +2374,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	private String getStringOrNull(String key) {
-		for (ResourceBundle bundle : bundles) {
-			try {
-				return bundle.getString(key);
-			} catch (MissingResourceException ex) {
-			}
-		}
-		return null;
+		return ResourceManager.findString(bundles, key);
 	}
 
 	private void recordBandHeight(String tabId, int height) {
