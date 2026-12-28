@@ -67,11 +67,13 @@ import javax.swing.JToolBar;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.frame.GraphicManagerTestOwners;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ribbon.CustomRibbonBandGenerator;
 import com.microproject.ribbon.RibbonCommandInvocation;
@@ -82,6 +84,8 @@ import com.microproject.ribbon.SwingRibbonModel;
 import com.microproject.ui.ribbon.ModernRibbonPanel;
 
 class RibbonAndToolbarButtonTest {
+	@RegisterExtension final GraphicManagerTestOwners owners = new GraphicManagerTestOwners();
+
 	@Test
 	void standardRibbonButtonsCanBeConstructedInDefaultLocale() throws Exception {
 		ExtToolBarFactory factory = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), ribbonBundles(Locale.ROOT));
@@ -262,7 +266,7 @@ class RibbonAndToolbarButtonTest {
 	@Test
 	void standardRibbonButtonsResolveAgainstLiveActionWiring() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
-			GraphicManager graphicManager = new GraphicManager(new JPanel());
+			GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 			MenuManager menuManager = graphicManager.getMenuManager();
 			JPanel host = menuManager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			com.microproject.ui.menu.testsupport.MenuDefinitionSupport.visitBackstagePages(host, page -> { });
@@ -292,7 +296,7 @@ class RibbonAndToolbarButtonTest {
 	@Test
 	void relatedToolbarButtonsResolveAgainstLiveActionWiring() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
-			GraphicManager graphicManager = new GraphicManager(new JPanel());
+			GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 			MenuManager menuManager = graphicManager.getMenuManager();
 			menuManager.getToolBar(MenuManager.RIBBON_VIEW_BAR);
 
@@ -717,7 +721,7 @@ class RibbonAndToolbarButtonTest {
 	@Test
 	void everyVisibleRibbonGroupButtonUsesTheCanonicalGraphicManagerCommandRoute() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
-			GraphicManager graphicManager = new GraphicManager(new JPanel());
+			GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 			MenuManager manager = graphicManager.getMenuManager();
 			JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);

@@ -44,6 +44,7 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.microproject.configuration.Dictionary;
 import com.microproject.model.task.Project;
@@ -77,6 +78,7 @@ import sun.misc.Unsafe;
  * drives that seam directly so it runs headless.
  */
 class MicrosoftShortcutsRootPaneTest {
+	@RegisterExtension final GraphicManagerTestOwners owners = new GraphicManagerTestOwners();
 	private static final String COMMANDS_PROPERTY = "test.ribbonCommands";
 
 	@Test
@@ -325,13 +327,13 @@ class MicrosoftShortcutsRootPaneTest {
 		Locale previous = Locale.getDefault();
 		Locale.setDefault(Locale.US);
 		try {
-			SwingUtilities.invokeAndWait(MicrosoftShortcutsRootPaneTest::assertSharedKeys);
+			SwingUtilities.invokeAndWait(this::assertSharedKeys);
 		} finally {
 			Locale.setDefault(previous);
 		}
 	}
 
-	private static void assertSharedKeys() {
+	private void assertSharedKeys() {
 		ShortcutHarness harness = new ShortcutHarness();
 		InputMap shortcuts = new InputMap();
 		harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
@@ -366,13 +368,13 @@ class MicrosoftShortcutsRootPaneTest {
 		Locale previous = Locale.getDefault();
 		Locale.setDefault(Locale.JAPAN);
 		try {
-			SwingUtilities.invokeAndWait(MicrosoftShortcutsRootPaneTest::assertJapaneseScreenTips);
+			SwingUtilities.invokeAndWait(this::assertJapaneseScreenTips);
 		} finally {
 			Locale.setDefault(previous);
 		}
 	}
 
-	private static void assertJapaneseScreenTips() {
+	private void assertJapaneseScreenTips() {
 		ShortcutHarness harness = new ShortcutHarness();
 		InputMap shortcuts = new InputMap();
 		harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
@@ -513,12 +515,12 @@ class MicrosoftShortcutsRootPaneTest {
 	}
 
 	/** A plain Swing component supplies the InputMap/ActionMap without a window. */
-	private static final class ShortcutHarness {
+	private final class ShortcutHarness {
 		final DispatchPanel panel = new DispatchPanel();
 		final InputMapCapturingGraphicManager manager;
 
 		ShortcutHarness() {
-			manager = new InputMapCapturingGraphicManager(panel);
+			manager = owners.own(new InputMapCapturingGraphicManager(panel));
 		}
 
 		Object bindingFor(KeyStroke key) {
@@ -871,7 +873,7 @@ class MicrosoftShortcutsRootPaneTest {
 		try {
 			ShortcutTestFrame testFrame = allocate(ShortcutTestFrame.class);
 			testFrame.view = view;
-			F3GraphicManager manager = new F3GraphicManager(testFrame);
+			F3GraphicManager manager = owners.own(new F3GraphicManager(testFrame));
 			DispatchPanel shortcutHost = new DispatchPanel();
 			InputMap inputMap = shortcutHost.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
 			ActionMap actionMap = shortcutHost.getActionMap();
@@ -900,7 +902,7 @@ class MicrosoftShortcutsRootPaneTest {
 	void shiftF5DispatchesTheFindRouteOnce() throws Exception {
 		ShortcutTestFrame frame = allocate(ShortcutTestFrame.class);
 		java.util.List<String> calls = new java.util.ArrayList<>();
-		FindGraphicManager manager = new FindGraphicManager(frame, calls);
+		FindGraphicManager manager = owners.own(new FindGraphicManager(frame, calls));
 		DispatchPanel panel = new DispatchPanel();
 		manager.applyMicrosoftShortcuts(
 			panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW), panel.getActionMap());
