@@ -21,6 +21,7 @@ jobs:
     env:
       CANDIDATE_HEAD: a1c729bdbbe2b5a15f72b6bbcd54b35b5c30342f
       CANDIDATE_TREE: a35d661d3b09e30daee84ede87d87869ed3e00c7
+      WRAPPER_BLOB: 2883dde8287c49a4bc5d404592cdd1850fd4aa3d
       WRAPPER_SHA256: ec9a6e20077e43e12d345effa7431deac5e8a59d7b3a324f313bd6e296f25bfb
       DIAGNOSTIC_LEG: ${{ matrix.leg }}
     steps:
@@ -42,17 +43,34 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $caller = (& git -C diagnostic-caller rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $caller -ne $env:GITHUB_SHA) { throw 'Diagnostic caller SHA mismatch.' }
-          $head = (& git -C candidate rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $head -ne $env:CANDIDATE_HEAD) { throw 'Candidate SHA mismatch.' }
-          $tree = (& git -C candidate rev-parse 'HEAD^{tree}').Trim()
-          if ($LASTEXITCODE -ne 0 -or $tree -ne $env:CANDIDATE_TREE) { throw 'Candidate tree mismatch.' }
-          $script = 'diagnostic-caller/.github/scripts/run-wide-color-diagnostic.ps1'
-          $hash = (Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash.ToLowerInvariant()
+          $caller = (& git -C diagnostic-caller rev-parse HEAD | Out-String).Trim()
+          $callerExit = $LASTEXITCODE
+          $head = (& git -C candidate rev-parse HEAD | Out-String).Trim()
+          $headExit = $LASTEXITCODE
+          $tree = (& git -C candidate rev-parse 'HEAD^{tree}' | Out-String).Trim()
+          $treeExit = $LASTEXITCODE
+          $relativeScript = '.github/scripts/run-wide-color-diagnostic.ps1'
+          $blob = (& git -C diagnostic-caller rev-parse "HEAD:$relativeScript" | Out-String).Trim()
+          $blobExit = $LASTEXITCODE
+          $eol = (& git -C diagnostic-caller check-attr eol -- $relativeScript | Out-String).Trim()
+          $eolExit = $LASTEXITCODE
+          $script = Join-Path diagnostic-caller $relativeScript
+          $hash = if (Test-Path -LiteralPath $script -PathType Leaf) { (Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
+          # Save actual and expected receipts before throwing on any mismatch.
+          [ordered]@{
+            caller=$caller; expectedCaller=$env:GITHUB_SHA; callerExit=$callerExit
+            candidateHead=$head; expectedHead=$env:CANDIDATE_HEAD; headExit=$headExit
+            candidateTree=$tree; expectedTree=$env:CANDIDATE_TREE; treeExit=$treeExit
+            wrapperBlob=$blob; expectedWrapperBlob=$env:WRAPPER_BLOB; blobExit=$blobExit
+            wrapperSha256=$hash; expectedWrapperSha256=$env:WRAPPER_SHA256
+            wrapperEol=$eol; eolExit=$eolExit; leg=$env:DIAGNOSTIC_LEG
+          } | ConvertTo-Json | Set-Content -Encoding utf8 diagnostic-provenance.json
+          if ($callerExit -ne 0 -or $caller -ne $env:GITHUB_SHA) { throw 'Diagnostic caller SHA mismatch.' }
+          if ($headExit -ne 0 -or $head -ne $env:CANDIDATE_HEAD) { throw 'Candidate SHA mismatch.' }
+          if ($treeExit -ne 0 -or $tree -ne $env:CANDIDATE_TREE) { throw 'Candidate tree mismatch.' }
+          if ($blobExit -ne 0 -or $blob -ne $env:WRAPPER_BLOB) { throw 'Diagnostic wrapper Git blob mismatch.' }
+          if ($eolExit -ne 0 -or $eol -ne "${relativeScript}: eol: lf") { throw 'Diagnostic wrapper LF checkout policy mismatch.' }
           if ($hash -ne $env:WRAPPER_SHA256) { throw 'Diagnostic wrapper SHA256 mismatch.' }
-          [ordered]@{ caller=$caller; candidateHead=$head; candidateTree=$tree; wrapperSha256=$hash; leg=$env:DIAGNOSTIC_LEG } |
-            ConvertTo-Json | Set-Content -Encoding utf8 diagnostic-provenance.json
 
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

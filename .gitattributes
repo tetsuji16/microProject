@@ -23,3 +23,6 @@ gradlew text eol=lf
 
 # Pinned third-party fixture: preserve its original bytes and SHA-256 on all checkouts.
 modules/microproject_exchange/testdata/mpxj/mspdisplittask.xml -text
+
+# Dedicated #3811 diagnostic: execute the frozen LF wrapper bytes on Windows.
+.github/scripts/run-wide-color-diagnostic.ps1 text eol=lf
