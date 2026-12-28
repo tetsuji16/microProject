@@ -31,6 +31,10 @@ import java.util.logging.Logger;
 
 import com.microproject.field.Field;
 import com.microproject.model.costing.CostRate;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.Node;
@@ -39,7 +43,7 @@ import com.microproject.node.model.NodeModel;
 /**
  *
  */
-public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
+public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted, ResourceFieldHistoryOwnership {
 	private static final long serialVersionUID = -2232501896415606557L;
 
 	private static final Logger logger = Logger.getLogger(ModelFieldEdit.class.getName());
@@ -50,6 +54,12 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 	protected FieldContext context;
 	protected Object source;
 	private final transient CostRate.LegacyRateRepair legacyRateRepair;
+	private final transient ResourcePool resourcePoolOwner;
+	private final transient ResourceImpl resourceTarget;
+	private transient volatile boolean retiredWhileApplied;
+
+	@Override public void markRetiredWhileApplied() { retiredWhileApplied = true; }
+	@Override public boolean retiredWhileApplied() { return retiredWhileApplied; }
 
 	@Override
 	public java.util.Collection<?> editTargets() {
@@ -81,6 +91,9 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		this.oldValue = oldValue;
 		this.context = context;
 		this.source=source;
+		resourcePoolOwner = model != null && model.getDataFactory() instanceof ResourcePool pool && node != null
+			&& node.getImpl() instanceof ResourceImpl ? pool : null;
+		resourceTarget = resourcePoolOwner == null ? null : (ResourceImpl) node.getImpl();
 	}
 	/** Only the actual legacy repair participates in guarded history; ordinary field edits are unchanged. */
 	public static ModelFieldEdit create(NodeModel model, Field field, Node node, Object source,
@@ -106,6 +119,35 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 
 	}
 
+	private ResourcePool resourceHistoryPool() {
+		if (resourcePoolOwner != null) return resourcePoolOwner;
+		// A legacy deserialized edit has no transient captured identities; its stored
+		// model and row still provide the original pool/row ownership check.
+		return model != null && model.getDataFactory() instanceof ResourcePool pool && node != null
+			&& node.getImpl() instanceof ResourceImpl ? pool : null;
+	}
+
+	@Override public boolean hasResourceFieldHistory() { return resourceHistoryPool() != null; }
+
+	@Override public boolean permitsResourceFieldReplay() {
+		ResourcePool pool = resourceHistoryPool();
+		if (pool == null) return true;
+		return ProjectMutationState.coordinated(() -> {
+			ResourceImpl resource = resourceTarget != null ? resourceTarget
+				: node.getImpl() instanceof ResourceImpl row ? row : null;
+			if (resource == null || node.getImpl() != resource || model.getDataFactory() != pool
+					|| resource.getResourcePool() != pool || model.search(resource) != node
+					|| pool.getResourceList().stream().noneMatch(member -> member == resource)) return false;
+			var history = pool.getUndoController();
+			return history == null || !history.isOwnerRetired()
+				&& (!(history.getDataFactory() instanceof Project owner) || owner.getResourcePool() == pool);
+		});
+	}
+
+	@Override public boolean whollyDetachedFrom(ResourcePool previous) {
+		return previous != null && resourceHistoryPool() == previous && !permitsResourceFieldReplay();
+	}
+
 	public boolean canRedo() {
 		return super.canRedo();
 	}
@@ -118,6 +160,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		
 	}
 	public void redo() throws CannotRedoException {
+		if (!permitsResourceFieldReplay()) throw new CannotRedoException();
 		if (legacyRateRepair != null) {
 			if (!canRedo()) throw new CannotRedoException();
 			try { model.setFieldValue(field,node,source,legacyRateRepair.redoReplay(),context,NodeModel.EVENT); }
@@ -141,6 +184,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		}
 	}
 	public void undo() throws CannotUndoException {
+		if (!permitsResourceFieldReplay()) throw new CannotUndoException();
 		if (legacyRateRepair != null) {
 			if (!canUndo()) throw new CannotUndoException();
 			try { model.setFieldValue(field,node,source,legacyRateRepair.undoReplay(),context,NodeModel.EVENT); }

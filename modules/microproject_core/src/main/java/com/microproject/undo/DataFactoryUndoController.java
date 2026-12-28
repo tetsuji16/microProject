@@ -27,6 +27,7 @@ import javax.swing.undo.UndoableEdit;
 
 import com.microproject.node.model.NodeModelDataFactory;
 import com.microproject.model.task.Project;
+import com.microproject.model.resource.ResourcePool;
 
 /**
  * Undo controller for a node model data factory.
@@ -93,8 +94,13 @@ public class DataFactoryUndoController extends UndoController {
 	private void mutateProjectHistory(boolean undo) {
 		if (ownerRetired) return;
 		if (!(dataFactory instanceof Project project)) {
-			if (undo) super.undo();
-			else super.redo();
+			com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+				synchronized (this) {
+					if (!ResourceFieldHistoryOwnership.permits(undo ? editToBeUndone() : editToBeRedone())) return;
+					if (undo) super.undo();
+					else super.redo();
+				}
+			});
 			return;
 		}
 		// A prepared dependency step needs external leases. Select it without I/O, then
@@ -176,6 +182,12 @@ public class DataFactoryUndoController extends UndoController {
 			if (undo) DataFactoryUndoController.super.undo();
 			else DataFactoryUndoController.super.redo();
 		}
+	}
+
+	/** Prepare a receipt under the model coordinator; apply it only after the transfer commits. */
+	public Runnable prepareDetachedResourceHistoryRetirement(ResourcePool previous) {
+		var receipt = detachedResourceHistory(previous);
+		return () -> retireResourceHistory(receipt);
 	}
 
 	public NodeModelDataFactory getDataFactory() {
