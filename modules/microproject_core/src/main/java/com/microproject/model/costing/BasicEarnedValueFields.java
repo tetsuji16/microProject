@@ -26,23 +26,50 @@ package com.microproject.model.costing;
 import com.microproject.field.FieldContext;
 
 /** Read-only basic earned-value fields exposed by project model objects. */
-public interface BasicEarnedValueFields {
+public interface BasicEarnedValueFields extends EarnedValueValues {
+	/** Common visibility rule. Tasks and assignments override BCWP and BCWS separately. */
+	boolean hideEarnedValueFields(FieldContext context);
+
 	/** Returns actual cost of work performed for the supplied field context. */
-	double getAcwp(FieldContext fieldContext);	
+	default double getAcwp(FieldContext context) {
+		return acwp(FieldContext.start(context), FieldContext.end(context));
+	}
+
 	/** Returns the budget at completion for the supplied field context. */
-	double getBac(FieldContext fieldContext);	
+	default double getBac(FieldContext context) {
+		return bac(FieldContext.start(context), FieldContext.end(context));
+	}
+
 	/** Returns budgeted cost of work performed for the supplied field context. */
-	double getBcwp(FieldContext fieldContext);
+	default double getBcwp(FieldContext context) {
+		return bcwp(FieldContext.start(context), FieldContext.end(context));
+	}
+
 	/** Returns budgeted cost of work scheduled for the supplied field context. */
-	double getBcws(FieldContext fieldContext);
+	default double getBcws(FieldContext context) {
+		return bcws(FieldContext.start(context), FieldContext.end(context));
+	}
+
 	/** Returns whether the ACWP field should be hidden in the supplied context. */
-	boolean fieldHideAcwp(FieldContext fieldContext);
+	default boolean fieldHideAcwp(FieldContext context) {
+		return hideEarnedValueFields(context);
+	}
+
 	/** Returns whether the BAC field should be hidden in the supplied context. */
-	boolean fieldHideBac(FieldContext fieldContext);
+	default boolean fieldHideBac(FieldContext context) {
+		return hideEarnedValueFields(context);
+	}
+
 	/** Returns whether the BCWP field should be hidden in the supplied context. */
-	boolean fieldHideBcwp(FieldContext fieldContext);
+	default boolean fieldHideBcwp(FieldContext context) {
+		return hideEarnedValueFields(context);
+	}
+
 	/** Returns whether the BCWS field should be hidden in the supplied context. */
-	boolean fieldHideBcws(FieldContext fieldContext);
+	default boolean fieldHideBcws(FieldContext context) {
+		return hideEarnedValueFields(context);
+	}
+
 	/** Returns the earned-value calculation interval's start offset. */
 	long getStartOffset();
 	/** Returns the earned-value calculation interval's finish offset. */
