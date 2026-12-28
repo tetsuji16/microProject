@@ -2395,6 +2395,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		// Retire this frame before teardown can trigger another selection notification.
+		if (project != null) project.getObjectSelectionEventManager().removeListener(this);
 		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
