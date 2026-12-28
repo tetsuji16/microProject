@@ -45,7 +45,7 @@ final class GuiMonkeyRun {
 		GuiScenario scenario = new GuiScenario(name, "random GUI run", fixture, steps);
 		GuiRunRecorder.Session recorder = GuiRunRecorder.current();
 		List<JsonNode> effective = new ArrayList<>();
-		GuiScenarioRunner runner = GuiScenarioRunner.open(scenario, true);
+		GuiScenarioRunner runner = GuiScenarioRunner.open(scenario, true, false);
 		try {
 			// Opening the window is not a step: only events after it count.
 			int uncaught = recorder.count("uncaught");

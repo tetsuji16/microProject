@@ -63,6 +63,8 @@ public final class GuiScenarioRunner {
 	private long lastClickNanos;
 	/** Monkey mode: a step that cannot run in the current state is refused instead of failing the run. */
 	private boolean lenient;
+	/** Monkey command lists exclude File actions, so their lookup must not open Backstage as a side effect. */
+	private boolean searchFileTab = true;
 	private List<Map<String, Object>> initialTasks;
 	/** The first ribbon height seen in each display state (see {@link #ribbonHeightDifference}). */
 	private final Map<String, Integer> ribbonHeights = new LinkedHashMap<>();
@@ -125,9 +127,15 @@ public final class GuiScenarioRunner {
 	 * step that cannot run in the current state is refused (see {@link #step}) instead of failing.
 	 */
 	public static GuiScenarioRunner open(GuiScenario scenario, boolean lenient) throws Exception {
+		return open(scenario, lenient, true);
+	}
+
+	/** Opens a scenario runner with explicit control over whether command lookup may navigate through File. */
+	public static GuiScenarioRunner open(GuiScenario scenario, boolean lenient, boolean searchFileTab) throws Exception {
 		Path directory = Files.createTempDirectory("microproject-gui-monkey-");
 		GuiScenarioRunner runner = new GuiScenarioRunner(scenario, directory);
 		runner.lenient = lenient;
+		runner.searchFileTab = searchFileTab;
 		try {
 			runner.openWindow();
 		} catch (Exception | Error failure) {
@@ -412,6 +420,8 @@ public final class GuiScenarioRunner {
 			// try the other tabs below
 		}
 		for (AbstractButton tab : onEdt(this::ribbonTabs)) {
+			// Monkey commands exclude File actions, so do not open Backstage while searching for one.
+			if (!searchFileTab && (RIBBON_TAB_PREFIX + "FileRibbonTask").equals(tab.getName())) continue;
 			WindowAcceptanceAssertions.clickComponent(robot, tab);
 			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "ribbon tab switch");
 			try {

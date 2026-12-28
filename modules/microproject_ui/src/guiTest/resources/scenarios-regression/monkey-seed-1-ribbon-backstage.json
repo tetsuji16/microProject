@@ -1,0 +1,195 @@
+{
+  "name": "monkey-seed-1-ribbon-backstage",
+  "steps": [
+    {
+      "select": {
+        "rows": [
+          1
+        ]
+      }
+    },
+    {
+      "edit": {
+        "row": 2,
+        "field": "Field.duration",
+        "text": "3d"
+      }
+    },
+    {
+      "key": "ctrl Y"
+    },
+    {
+      "select": {
+        "rows": [
+          1
+        ]
+      }
+    },
+    {
+      "scrollGantt": {
+        "date": "2026-01-17"
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          5
+        ]
+      }
+    },
+    {
+      "edit": {
+        "row": 4,
+        "field": "Field.duration",
+        "text": "3d"
+      }
+    },
+    {
+      "command": "RibbonIndent"
+    },
+    {
+      "select": {
+        "rows": [
+          3
+        ]
+      }
+    },
+    {
+      "edit": {
+        "row": 6,
+        "field": "Field.name",
+        "text": "Task 3"
+      }
+    },
+    {
+      "command": "RibbonDelete"
+    },
+    {
+      "edit": {
+        "row": 2,
+        "field": "Field.name",
+        "text": "Task 48"
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          3
+        ]
+      }
+    },
+    {
+      "command": "RibbonInsertSummary"
+    },
+    {
+      "select": {
+        "rows": [
+          3
+        ]
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          1
+        ]
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          3,
+          2
+        ]
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          1
+        ]
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "command": "RibbonCollapse"
+    },
+    {
+      "command": "RibbonCollapse"
+    },
+    {
+      "edit": {
+        "row": 1,
+        "field": "Field.duration",
+        "text": "10d"
+      }
+    },
+    {
+      "select": {
+        "rows": [
+          3
+        ]
+      }
+    }
+  ],
+  "description": "Seed 1 first 23 operations from the GUI monkey run",
+  "fixture": {
+    "tasks": [
+      {
+        "name": "Phase 1",
+        "outlineLevel": 1
+      },
+      {
+        "name": "Design",
+        "durationDays": 2,
+        "outlineLevel": 2
+      },
+      {
+        "name": "Build",
+        "durationDays": 3,
+        "outlineLevel": 2
+      },
+      {
+        "name": "Test",
+        "durationDays": 1,
+        "outlineLevel": 2
+      },
+      {
+        "name": "Phase 2",
+        "outlineLevel": 1
+      },
+      {
+        "name": "Deploy",
+        "durationDays": 2,
+        "outlineLevel": 2
+      },
+      {
+        "name": "Train",
+        "durationDays": 3,
+        "outlineLevel": 2
+      },
+      {
+        "name": "Review",
+        "durationDays": 1,
+        "outlineLevel": 1
+      }
+    ],
+    "links": [
+      {
+        "from": "Design",
+        "to": "Build"
+      },
+      {
+        "from": "Deploy",
+        "to": "Train"
+      }
+    ]
+  }
+}
