@@ -175,58 +175,54 @@ public class TimeIntervals implements Serializable,Cloneable{
 
 
 
-	public static int generateWindows(int scale, long ref,long start,long end,int winCount,LinkedList<TimeWindow> windows) {
-		TimeWindow win,lastWin=null;
-		if (winCount>0){
-			for (int i=0;i<=winCount;i++){
-				win=generateWindow(ref, scale, 1);
-				if (lastWin!=null){
-					lastWin.setE(win.getS());
-					windows.add(lastWin);
+	/**
+	 * Adds the requested number of adjacent windows, appending for forward travel
+	 * and prepending for backward travel. The final generated window supplies the
+	 * exact boundary for the last returned window; its own range is not returned.
+	 * The legacy start/end parameters are retained for source compatibility.
+	 */
+	public static int generateWindows(int scale, long ref, long start, long end,
+			int winCount, LinkedList<TimeWindow> windows) {
+		int direction = winCount > 0 ? 1 : -1;
+		long count = Math.abs((long) winCount);
+		TimeWindow previous = null;
+		for (long i = 0; i <= count; i++) {
+			TimeWindow next = generateWindow(ref, scale, direction);
+			if (previous != null) {
+				if (direction > 0) {
+					previous.setE(next.getS());
+					windows.add(previous);
+				} else {
+					previous.setS(next.getE());
+					windows.addFirst(previous);
 				}
-				ref=win.getE();
-				lastWin=win;
 			}
-		}else{
-			for (int i=0;i>=winCount;i--){
-				win=generateWindow(ref, scale, -1);
-				if (lastWin!=null){
-					lastWin.setS(win.getE());
-					windows.addFirst(lastWin);
-				}
-				ref=win.getS();
-				lastWin=win;
-			}
+			ref = direction > 0 ? next.getE() : next.getS();
+			previous = next;
 		}
 		return winCount;
 	}
 
 	//not idempotent, need history to undo
 	public static TimeWindow generateWindow(long start,int scale,int sign) {
-		int timeType,timeType2=0,number2;
-		int timeIncrement=1,timeIncrement2=1;
+		int timeType;
+		int timeIncrement=1;
 		switch (scale) {
 		case TimeIntervals.DAY:
 			timeType=Calendar.DAY_OF_MONTH;
-			timeType2=Calendar.WEEK_OF_YEAR;
 			break;
 		case TimeIntervals.WEEK:
 			timeType=Calendar.WEEK_OF_YEAR;
-			timeType2=Calendar.MONTH;
 			break;
 		case TimeIntervals.MONTH:
 			timeType=Calendar.MONTH;
-			timeType2=Calendar.MONTH;
-			timeIncrement2=3;
 			break;
 		case TimeIntervals.QUARTER:
 			timeType=Calendar.MONTH;
-			timeType2=Calendar.YEAR;
 			timeIncrement=3;
 			break;
 		case TimeIntervals.YEAR:
 			timeType=Calendar.YEAR;
-			timeType2=Calendar.YEAR;
 			break;
 		default:
 			return null;
