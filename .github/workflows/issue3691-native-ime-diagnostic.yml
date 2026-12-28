@@ -15,14 +15,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 75
     env:
-      CANDIDATE_HEAD: 1aca2205daf1c2c2c57248f3468fe55a0ed2cc95
-      CANDIDATE_TREE: 2aa4c0e76de8d6a6d4ef6eae7cfa6c0e5416c0f6
+      CANDIDATE_HEAD: abd09959b4ed89f5a39348245025f2b35c43eff3
+      CANDIDATE_TREE: 22981fdf12a2ce8c8cf472768f91c654a405272d
       RUNNER_BLOB: 2c595c3e6d36501e1f481d635a557368e0b8576f
     steps:
       - name: Check out exact candidate source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 1aca2205daf1c2c2c57248f3468fe55a0ed2cc95
+          ref: abd09959b4ed89f5a39348245025f2b35c43eff3
           persist-credentials: false
 
       - name: Record actual source and runner provenance
