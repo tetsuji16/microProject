@@ -1,0 +1,119 @@
+name: Windows warm file association diagnostic (#2141)
+
+on:
+  push:
+    branches: [diagnostic/mp2141-warm-association]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-association-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed-launch-smoke:
+    name: Install and launch Windows candidate
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact product parent and diagnostic-only files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '5dab8193d88ca700e1b3de9e5074e1a9ebe4e084'
+          $baseTree = 'b759aba73af7a2e837b6530eec6e5f6f77300cd1'
+          if ((git rev-parse HEAD^) -ne $base) { throw 'Unexpected product parent' }
+          if ((git rev-parse "$($base)^{tree}") -ne $baseTree) { throw 'Unexpected product parent tree' }
+          $expected = @(
+            '.github/scripts/legacy-mpo-probe/LegacyMpoProbe.java',
+            '.github/scripts/legacy-mpo-probe/LegacyMpoProbeTest.java',
+            '.github/scripts/test-windows-candidate-packages.ps1',
+            '.github/scripts/windows-candidate-warm-mpo.ps1',
+            '.github/workflows/mp2141-warm-association-diagnostic.yml'
+          ) | Sort-Object
+          $actual = @(git diff --name-only $base HEAD) | Sort-Object
+          if (@(Compare-Object $expected $actual).Count -ne 0) { throw 'Unexpected diagnostic scope' }
+          git diff --check $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid candidate diff' }
+          Write-Host "Exact product parent=$base, tree=$baseTree, diagnostic=$(git rev-parse HEAD)"
+      - name: Test candidate process ownership checks
+        shell: pwsh
+        run: |
+          .\.github\scripts\test-windows-candidate-msi-identity.ps1
+          .\.github\scripts\test-installed-journey-persistence.ps1
+          .\.github\scripts\test-windows-candidate-window-ownership.ps1
+          .\.github\scripts\test-legacy-mpo-controls.ps1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Install the release WiX toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          "$($env:USERPROFILE)\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          wix --version
+
+      - name: Build candidate using the release packaging tasks
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = (git rev-parse HEAD).Trim()
+          if ($env:CANDIDATE_SHA -notmatch '^[0-9a-f]{40}$' -or $head -cne $env:CANDIDATE_SHA) {
+            throw "Expected candidate source $env:CANDIDATE_SHA, got $head."
+          }
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $head | Set-Content -LiteralPath (Join-Path $evidence 'source-sha.txt')
+          $versionLine = Select-String -Path build.gradle.kts -Pattern '^version = .*"([0-9]+\.[0-9]+\.[0-9]+)"'
+          if (@($versionLine).Count -ne 1) { throw 'Expected one canonical product version.' }
+          $version = "$($versionLine.Matches[0].Groups[1].Value).$env:GITHUB_RUN_NUMBER"
+          .\gradlew.bat clean packageWindowsMsi packageWindowsZip "-PreleaseVersion=$version" "-PreleaseChannel=stable" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Candidate packaging failed ($LASTEXITCODE)." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Verify actual MSI installation and portable ZIP launch
+        shell: pwsh
+        env:
+          CANDIDATE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:CANDIDATE_VERSION
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw "Expected one candidate MSI, found $($msi.Count)." }
+          $testArgs = @{
+            MsiPath = $msi[0].FullName
+            ZipPath = "docs/downloads/microProject-$version-app-image.zip"
+            ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
+            EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+            RequireWarmMpoAssociation = $true
+          }
+          .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
+
+      - name: Upload candidate evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: warm-mpo-association-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-candidate-evidence/
+          if-no-files-found: warn
+          retention-days: 7
