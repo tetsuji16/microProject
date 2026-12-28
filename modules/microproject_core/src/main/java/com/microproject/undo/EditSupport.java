@@ -45,6 +45,8 @@ public final class EditSupport {
 	/** A read-only model condition for a standalone history step, checked before the history cursor moves. */
 	public interface ReplayPreflight {
 		boolean permitsReplay(boolean undo);
+		/** Optional localized explanation for an explicit user replay request. */
+		default String refusalMessageKey() { return null; }
 	}
 
 	/** External leases must be acquired outside the model and history monitors.
@@ -63,6 +65,12 @@ public final class EditSupport {
 	static boolean permitsReplay(UndoableEdit edit, boolean undo) {
 		return !(edit instanceof ReplayPreflight guard) || guard.permitsReplay(undo);
 	}
+
+	/** A history preview owns no mutation: the controller still revalidates under its actual command lock. */
+	public static ReplayPreflight userReplayGuard(UndoableEdit edit) {
+		return edit instanceof ReplayPreflight guard && guard.refusalMessageKey() != null ? guard : null;
+	}
+
 
 	/** One command with several edits; it names its tasks when every edit does (#2450). */
 	private static class CommandEdit extends CompoundEdit implements UndoEditTargets.Targeted {
@@ -116,6 +124,10 @@ public final class EditSupport {
 		private GuardedCommandEdit(List<UndoableEdit> originalChildren) {
 			singleGuard = originalChildren.size() == 1 && originalChildren.getFirst() instanceof ReplayPreflight guard
 				? guard : null;
+		}
+
+		@Override public String refusalMessageKey() {
+			return singleGuard == null ? null : singleGuard.refusalMessageKey();
 		}
 
 		@Override

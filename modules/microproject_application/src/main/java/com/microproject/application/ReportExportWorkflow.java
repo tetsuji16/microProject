@@ -26,7 +26,12 @@ package com.microproject.application;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.Path;
+
+import com.microproject.util.SafeFileReplace;
 
 public final class ReportExportWorkflow {
 	private ReportExportWorkflow() {
@@ -38,8 +43,36 @@ public final class ReportExportWorkflow {
 	}
 
 	public static <T> void exportCsv(Path target, T report, Writer<T> writer) throws IOException {
-		try (OutputStream output = Files.newOutputStream(target)) {
-			writer.write(report, output);
+		Path destination = resolveDestination(target);
+		Path temporary = Files.createTempFile(destination.getParent(), ".report-", ".tmp");
+		try {
+			try (OutputStream output = Files.newOutputStream(temporary)) {
+				writer.write(report, output);
+			}
+			SafeFileReplace.replaceDurably(temporary, destination, true);
+		} catch (IOException | RuntimeException | Error failure) {
+			try {
+				Files.deleteIfExists(temporary);
+			} catch (IOException | RuntimeException cleanupFailure) {
+				failure.addSuppressed(cleanupFailure);
+			}
+			throw failure;
 		}
+	}
+
+	/** Resolve an existing alias to the file the old stream writer would have opened. */
+	private static Path resolveDestination(Path target) throws IOException {
+		Path absolute = target.toAbsolutePath();
+		try {
+			Files.readAttributes(absolute, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		} catch (NoSuchFileException missing) {
+			// A missing new file is supported, but its containing directory must exist.
+			return absolute.getParent().toRealPath().resolve(absolute.getFileName());
+		}
+		// Never replace a directory, special file, or dangling link with a report.
+		Path existing = absolute.toRealPath();
+		if (!Files.isRegularFile(existing) || !Files.isWritable(existing))
+			throw new IOException("Report destination is not a writable file: " + target);
+		return existing;
 	}
 }

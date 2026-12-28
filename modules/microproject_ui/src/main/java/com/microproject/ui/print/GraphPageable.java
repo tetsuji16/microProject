@@ -111,7 +111,19 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 	}
 	public ReportPrintable getReportPrintable() { return reportPrintable; }
 	public ViewPrintable getSafePrintable(){
-		return new ViewPrintable(new ViewPrintableParamsImpl(getTransform(),renderer.createSafePrintCopy(),documentRowCount,documentColCount,getTotalZoomX(),getTotalZoomY()));
+		return PrintRenderThread.call(() -> new ViewPrintable(new ViewPrintableParamsImpl(getTransform(),
+			renderer.createSafePrintCopy(), documentRowCount, documentColCount, getTotalZoomX(), getTotalZoomY())));
+	}
+
+	/** An atomic geometry/renderer snapshot for the background writer; no file or printer I/O here. */
+	public record GraphOutput(ViewPrintable printable, ExtendedPageFormat pageFormat, int pageCount) { }
+
+	public GraphOutput prepareGraphOutput() {
+		return PrintRenderThread.call(() -> {
+			update();
+			int count = getNumberOfPages();
+			return new GraphOutput(count == 0 ? null : getSafePrintable(), getSafePageFormat(), count);
+		});
 	}
 
 	public ExtendedPageFormat getSafePageFormat(){
@@ -205,10 +217,12 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 
 
 				printInBackground(progress -> {
-					ViewPrintable page=getSafePrintable();
+					GraphOutput output = prepareGraphOutput();
+					if (output.pageCount() == 0) return;
+					ViewPrintable page = output.printable();
 					page.setJr(progress);
 					page.setPrinterJob(printerJob);
-					page.setPageFormat(getSafePageFormat());
+					page.setPageFormat(output.pageFormat());
 					page.update();
 					printerJob.setPrintable(page, page.getPageFormat());
 					printerJob.print();

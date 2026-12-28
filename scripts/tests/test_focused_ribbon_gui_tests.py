@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from focused_ribbon_gui_tests import selectors, fixed_selectors, visual_methods, VISUAL_TAB
+from focused_ribbon_gui_tests import (selectors, fixed_selectors, visual_methods, VISUAL_TAB,
+                                     VISUAL_KEYTIP, COLLAPSED_KEYTIP_METHOD)
 
 
 class FocusedRibbonSelectorsTest(unittest.TestCase):
@@ -37,8 +38,12 @@ class FocusedRibbonSelectorsTest(unittest.TestCase):
     def test_visual_scale_selects_exact_methods_without_known_skip(self):
         normal, medium, high = (visual_methods(scale) for scale in ("1.0", "1.25", "1.5"))
         self.assertEqual(medium, high)
-        self.assertEqual(9, sum(map(len, normal.values())))
-        self.assertEqual(9, sum(map(len, high.values())))
+        self.assertEqual(10, sum(map(len, normal.values())))
+        self.assertEqual(10, sum(map(len, high.values())))
+        self.assertEqual((COLLAPSED_KEYTIP_METHOD,), normal[VISUAL_KEYTIP])
+        self.assertEqual(normal[VISUAL_KEYTIP], high[VISUAL_KEYTIP])
+        self.assertNotIn(VISUAL_KEYTIP, visual_methods("1.0", keytips_already_selected=True))
+        self.assertEqual(9, sum(map(len, visual_methods("1.0", keytips_already_selected=True).values())))
         self.assertEqual(normal[VISUAL_TAB][1:], high[VISUAL_TAB][1:])
         self.assertEqual("mouseClickSelectsEveryRibbonTabExactlyOnceAndKeepsTheCommandSurfaceVisible", normal[VISUAL_TAB][0])
         self.assertEqual("highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping", high[VISUAL_TAB][0])

@@ -47,15 +47,18 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 
 	public static List<Resource> getReplacementFromDialog(DocumentFrame documentFrame, Dialog owner, Resource resource) {
 		ReplaceAssignmentDialog dialog = new ReplaceAssignmentDialog(documentFrame, owner, resource);
-		if (!dialog.doModal())
-			return null;
-		return dialog.getSelectedResources();
+		try {
+			if (!dialog.doModal()) return null;
+			return dialog.getSelectedResources();
+		} finally {
+			// Hiding is not disposal. Read the accepted resources before releasing the pane's cache.
+			dialog.dispose();
+		}
 	}
 	private ReplaceAssignmentDialog(DocumentFrame documentFrame, Dialog owner, Resource resource) {
 		super(owner, Messages.getString("Text.ReplaceResource"), Dialog.ModalityType.APPLICATION_MODAL);
 		this.documentFrame= documentFrame;
 		this.resource = resource;
-		createContentPanel();
 		addDocHelp("Assign_Resources#Replacing_one_resource_with_another");
 	}
 
@@ -64,10 +67,13 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 	 * may further bind the components to underlying models.
 	 */
 	protected void initControls() {
-        spreadSheetPane = new AssignmentEntryPane(this,documentFrame.getProject(),null,true,documentFrame.addTransformerInitializationClosure());
-		spreadSheetPane.setProject(documentFrame.getProject());
-		spreadSheetPane.updateTable();
-        resourceName = new JLabel(Messages.format("Text.ReplaceResourceWith", resource.getName()));
+		// AbstractDialog.pack() builds the content. Re-packing must not create another subscribed pane.
+		if (spreadSheetPane == null) {
+			spreadSheetPane = new AssignmentEntryPane(this, documentFrame.getProject(), null, true,
+				documentFrame.addTransformerInitializationClosure());
+			spreadSheetPane.setProject(documentFrame.getProject());
+		}
+		resourceName = new JLabel(Messages.format("Text.ReplaceResourceWith", resource.getName()));
 	}
 
 	
@@ -103,6 +109,15 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 	
 	
 	
+
+	@Override
+	public void dispose() {
+		try {
+			if (spreadSheetPane != null) spreadSheetPane.closeReplacement();
+		} finally {
+			super.dispose();
+		}
+	}
 
     public void setEditorButtonsVisible(boolean visible) {
     }

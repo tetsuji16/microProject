@@ -588,6 +588,11 @@ public class TaskInformationDialog extends InformationDialog {
 	}
 
 
+	@Override public void dispose() {
+		try { super.dispose(); }
+		finally { if (resourcesPanel != null) resourcesPanel.release(); }
+	}
+
 	protected boolean hasHelpButton() {
 		return true;
 	}

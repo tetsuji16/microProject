@@ -467,7 +467,11 @@ public class DocumentFrame extends NamedFrame implements
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
+			Project owner = project;
+			MainView installedView = mainView;
 			SwingUtilities.invokeLater(() -> {
+				// Close and workspace reconstruction may retire this initial view before delivery.
+				if (project == null || project != owner || mainView != installedView) return;
 				if (GraphicManager.getLastWorkspace() == null) {
 					if (isEditingResourcePool()) {
 						activateResourceView();
@@ -872,7 +876,7 @@ public class DocumentFrame extends NamedFrame implements
 		publishTaskCommandResultWithSelectedIds(CommandId.LINK, RibbonCommandResult.Status.REJECTED,
 			selectionReason, selection.stableTaskIds());
 		if (taskNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(taskNodes);
+			rememberUndoRedoSelection(taskNodes);
 		GraphicManager.traceUi("link start selectedTasks=" + taskNodes.size()
 				+ " undo=" + canUndoState() + " redo=" + canRedoState());
 		finishAnyOperations();
@@ -918,7 +922,7 @@ public class DocumentFrame extends NamedFrame implements
 		publishTaskCommandResultWithSelectedIds(CommandId.UNLINK, RibbonCommandResult.Status.REJECTED,
 			selectionReason, selection.stableTaskIds());
 		if (taskNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(taskNodes);
+			rememberUndoRedoSelection(taskNodes);
 		GraphicManager.traceUi("unlink start selectedTasks=" + taskNodes.size()
 				+ " undo=" + canUndoState() + " redo=" + canRedoState());
 		finishAnyOperations();
@@ -991,19 +995,21 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void doUndoRedo(boolean isUndo) {
-		if (!isActive())
+		if (!isActive() || rejectRetiredHistory())
 			return;
 		GraphicManager.traceUi((isUndo ? "undo" : "redo") + " start canUndo=" + canUndoState() + " canRedo=" + canRedoState());
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), undoRedoSelection);
+		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(this, undoRedoSelectionForCurrentSheet());
 		if (selectionSnapshot.selectedNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(selectionSnapshot.selectedNodes);
+			rememberUndoRedoSelection(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
+		if (rejectRetiredHistory()) return;
 		if (undoController!=null && !CollaborationHelper.tryLockHistoryStep(project, undoController, isUndo, this)) {
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " refused: task held by another editor");
 			return;
 		}
 		if (undoController!=null){
+			Project historyOwner = project;
 			if (isUndo)
 				undoController.undo();
 			else
@@ -1013,13 +1019,19 @@ public class DocumentFrame extends NamedFrame implements
 			// Restoring the same row can leave Swing's selection model unchanged,
 			// therefore no SelectionNodeEvent is emitted.  Recompute command
 			// enablement explicitly so hierarchy actions reflect the post-undo model.
-			getGraphicManager().setButtonState(getSelectedImpl(), project);
+			refreshHistorySelectionButtons(historyOwner);
 			// Node-cache projection may finish on the next EDT turn. Refresh once
 			// more after that projection so ribbon state cannot lag the model.
-			SwingUtilities.invokeLater(() -> getGraphicManager().setButtonState(getSelectedImpl(), project));
+			SwingUtilities.invokeLater(() -> refreshHistorySelectionButtons(historyOwner));
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " complete canUndo=" + canUndoState() + " canRedo=" + canRedoState()
 					+ " selectedTasks=" + getSelectedTaskNodes(false, true).size());
 		}
+	}
+
+	private void refreshHistorySelectionButtons(Project owner) {
+		// The shared ribbon must follow the document currently owning it, not a queued prior Undo.
+		if (owner != null && project == owner && ownsSharedViewControls())
+			getGraphicManager().setButtonState(getSelectedImpl(), owner);
 	}
 
 	private boolean canUndoState() {
@@ -1033,6 +1045,11 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	static final class SelectionSnapshot {
+		private final DocumentFrame frame;
+		private final Project project;
+		private final String topViewId;
+		private final long intentRevision;
+		private long restoreRevision = -1;
 		private final CommonSpreadSheet spreadSheet;
 		final List<Node> selectedNodes;
 		private final Node node;
@@ -1043,8 +1060,12 @@ public class DocumentFrame extends NamedFrame implements
 		private final boolean focusInChart = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
 			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
-		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
-				List<Node> selectedNodes) {
+		private SelectionSnapshot(DocumentFrame frame, CommonSpreadSheet spreadSheet, Node node, Object impl,
+				int row, int column, List<Node> selectedNodes) {
+			this.frame = frame;
+			this.project = frame.getProject();
+			this.topViewId = frame.getTopViewId();
+			this.intentRevision = spreadSheet == null ? -1 : spreadSheet.selectionIntentRevision();
 			this.spreadSheet = spreadSheet;
 			this.node = node;
 			this.impl = impl;
@@ -1053,23 +1074,24 @@ public class DocumentFrame extends NamedFrame implements
 			this.selectedNodes = selectedNodes;
 		}
 
-		static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
+		static SelectionSnapshot capture(DocumentFrame frame, List<Node> fallbackSelection) {
+			CommonSpreadSheet spreadSheet = frame.getActiveSpreadSheet();
 			if (spreadSheet == null)
-				return new SelectionSnapshot(null, null, null, -1, -1, Collections.emptyList());
+				return new SelectionSnapshot(frame, null, null, null, -1, -1, Collections.emptyList());
 			int row = spreadSheet.getCurrentRow();
 			if (row < 0)
-				return new SelectionSnapshot(spreadSheet, null, null, -1, -1,
+				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, -1,
 						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 			int column = spreadSheet.getCurrentViewColumn();
 			CommonSpreadSheet.PendingUndoSelection pendingUndoSelection = spreadSheet.consumePendingUndoSelection(row, column);
 			if (pendingUndoSelection != null) {
-				return new SelectionSnapshot(spreadSheet, pendingUndoSelection.node(), pendingUndoSelection.impl(),
+				return new SelectionSnapshot(frame, spreadSheet, pendingUndoSelection.node(), pendingUndoSelection.impl(),
 						pendingUndoSelection.row(), pendingUndoSelection.column(),
 						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 			}
 			Node node = spreadSheet.getCurrentRowNode();
 			Object impl = (node == null) ? null : node.getImpl();
-			return new SelectionSnapshot(spreadSheet, node, impl, row, column,
+			return new SelectionSnapshot(frame, spreadSheet, node, impl, row, column,
 					selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 		}
 
@@ -1077,9 +1099,20 @@ public class DocumentFrame extends NamedFrame implements
 			return selected == null || selected.isEmpty() ? new ArrayList<>(fallback) : selected;
 		}
 
+		private boolean stillOwnsSelection() {
+			return spreadSheet != null && project != null && frame.getProject() == project
+				&& frame.ownsSharedViewControls() && frame.getActiveSpreadSheet() == spreadSheet
+				&& java.util.Objects.equals(topViewId, frame.getTopViewId())
+				&& spreadSheet.selectionIntentRevision() == intentRevision
+				&& (restoreRevision < 0 || spreadSheet.ownsDeferredSelectionRestore(restoreRevision));
+		}
+
 		void restore() {
-			if (spreadSheet == null)
+			if (!stillOwnsSelection())
 				return;
+			// Only an admitted restore supersedes an older one. Capturing a
+			// snapshot for a command that is subsequently refused does not.
+			restoreRevision = spreadSheet.beginDeferredSelectionRestore();
 			if (spreadSheet instanceof SpreadSheet taskSheet && selectedNodes != null && selectedNodes.size() > 1) {
 				restoreMultiSelectionWhenRowsAreReady(taskSheet, 0);
 				return;
@@ -1087,18 +1120,19 @@ public class DocumentFrame extends NamedFrame implements
 			if (column < 0)
 				return;
 			SwingUtilities.invokeLater(() -> {
+				if (!stillOwnsSelection()) return;
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
 				if (!focusInChart)
 					spreadSheet.requestFocusInWindow();
-				spreadSheet.changeSelection(targetRow, column, false, false);
+				spreadSheet.restoreActiveCellSelection(targetRow, column);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
 		}
 
 		private void restoreMultiSelectionWhenRowsAreReady(SpreadSheet taskSheet, int attempt) {
-			if (selectedNodes == null || selectedNodes.isEmpty())
+			if (!stillOwnsSelection() || selectedNodes == null || selectedNodes.isEmpty())
 				return;
 			if (taskSheet.getModel() instanceof SpreadSheetModel model) {
 				List<Integer> rows = new ArrayList<>(selectedNodes.size());
@@ -2142,7 +2176,26 @@ public class DocumentFrame extends NamedFrame implements
 
 	protected UndoController currentUndoController=null;
 	/** Stable task selection carried across the asynchronous undo/redo projection. */
-	private List<Node> undoRedoSelection = Collections.emptyList();
+	private record HistorySelection(Project project, CommonSpreadSheet sheet, String viewId,
+			long intentRevision, List<Node> nodes) { }
+	private HistorySelection undoRedoSelection;
+
+	private void rememberUndoRedoSelection(List<Node> nodes) {
+		CommonSpreadSheet sheet = getActiveSpreadSheet();
+		undoRedoSelection = sheet == null ? null : new HistorySelection(project, sheet, getTopViewId(),
+			sheet.selectionIntentRevision(), List.copyOf(nodes));
+	}
+
+	private List<Node> undoRedoSelectionForCurrentSheet() {
+		HistorySelection remembered = undoRedoSelection;
+		CommonSpreadSheet sheet = getActiveSpreadSheet();
+		if (remembered != null && remembered.project() == project && remembered.sheet() == sheet
+				&& java.util.Objects.equals(remembered.viewId(), getTopViewId())
+				&& sheet.selectionIntentRevision() == remembered.intentRevision())
+			return remembered.nodes();
+		undoRedoSelection = null;
+		return List.of();
+	}
 	public UndoController getUndoController(){
 		return currentUndoController;
 	}
@@ -2176,7 +2229,29 @@ public class DocumentFrame extends NamedFrame implements
 		if (supportsReportDetailGantt() && activeBottomView == ganttView
 				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
 			return activeBottomView.getUndoController();
-		return activeTopView == null ? null : activeTopView.getUndoController();
+		UndoController selected = activeTopView == null ? null : activeTopView.getUndoController();
+		// A retired shared pool cannot own new user history. Resource views still display
+		// that pool, but Undo is the current document's history, not the selected row's.
+		// Do not transplant old edits or rebind the shared model/controller.
+		if (project != null && hasRetiredHistory(selected) && project.getResourcePool() != null
+				&& project.getResourcePool().getUndoController() == selected) {
+			var local = project.getUndoController();
+			// The accepted-close path retires the exact project controller. Checking
+			// its identity/retirement here avoids acquiring the model lock during UI history listeners.
+			if (local != null && local != selected && local.getDataFactory() == project && !local.isOwnerRetired())
+				return local;
+		}
+		return selected;
+	}
+
+	static boolean hasRetiredHistory(UndoController controller) {
+		return controller instanceof com.microproject.undo.DataFactoryUndoController data && data.isOwnerRetired();
+	}
+
+	boolean rejectRetiredHistory() {
+		if (!hasRetiredHistory(getUndoController())) return false;
+		refreshUndoButtons();
+		return true;
 	}
 
 	public void refreshUndoButtons() {
@@ -2202,6 +2277,10 @@ public class DocumentFrame extends NamedFrame implements
 		}
 		menuManager.setActionEnabled(ACTION_UNDO,canUndo);
 		menuManager.setActionEnabled(ACTION_REDO,canRedo);
+		String retiredNotice = Messages.getString("Message.sharedHistoryOwnerClosed");
+		if (hasRetiredHistory(undoController))
+			statusBar.setMessage(retiredNotice);
+		else statusBar.clearMessageIfEquals(retiredNotice);
 		getGraphicManager().refreshStatusDateControl();
 		syncTaskStateToggles();
 
@@ -2384,6 +2463,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void onClose() {
+		undoRedoSelection = null;
 		project = null; // get rid of reference
 	}
 
@@ -2417,6 +2497,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		// Retire this frame before teardown can trigger another selection notification.
+		if (project != null) project.getObjectSelectionEventManager().removeListener(this);
 		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
@@ -2481,6 +2563,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void resetViews() {
+		undoRedoSelection = null;
 		for (HostedViewSlot slot : hostedViewSlots())
 			slot.clear().run();
 		activeTopView = null;
@@ -2588,8 +2671,24 @@ public class DocumentFrame extends NamedFrame implements
 
 	WorkspaceSetting restoreWorkspaceFor(BaseView view) {
 		WorkspaceSetting ws = getWorkspaceFor(view);
-		if (ws != null)
-			view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+        if (view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache cache) {
+            Project owner = getProject();
+            if (owner != null) cache.bindFilterWorkspaceFrame(owner.getUniqueId());
+            if (ws != null) {
+                // A foreign outer snapshot may still restore legacy layout. Its filter is never
+                // adopted, including a sheet whose resource pool happens to be shared.
+                boolean ownerMatches = owner != null && workspace.projectId == owner.getUniqueId();
+                cache.withWorkspaceFilterRestoreAllowed(ownerMatches, () -> {
+                    // Sheets restore their own filter before stable row/viewport identity.
+                    // Non-sheet projections use the same cache contract before geometry.
+                    if (view.getSpreadSheet() == null && workspace.viewFilters != null)
+                        cache.restoreUserFilterState(workspace.viewFilters.get(view.getViewName()));
+                    view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+                });
+            }
+        } else if (ws != null) {
+            view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+        }
 		return ws;
 	}
 	private WorkspaceSetting getWorkspaceFor(BaseView view) {
@@ -2609,6 +2708,8 @@ public class DocumentFrame extends NamedFrame implements
 		} else if (workspace != null && workspace.views != null
 				&& workspace.views.get(id) instanceof WorkspaceSetting prior) {
 			next.views.put(id, prior);
+            if (workspace.viewFilters != null && workspace.viewFilters.get(id) != null)
+                next.viewFilters.put(id, workspace.viewFilters.get(id).clone());
 		}
 	}
 
@@ -2620,16 +2721,16 @@ public class DocumentFrame extends NamedFrame implements
 		ws.bottomViewName = lastBottomButton;
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
-		ws.saveViewWorkspace(ACTION_GANTT,ganttView);
+		saveDeferredViewWorkspace(ws, ACTION_GANTT, ganttView);
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE_DETAIL, taskUsageDetailView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE_DETAIL, resourceUsageDetailView);
-		ws.saveViewWorkspace(ACTION_NETWORK,pertView);
-		ws.saveViewWorkspace(ACTION_WBS,wbsView);
-		ws.saveViewWorkspace(ACTION_RBS,rbsView);
-		ws.saveViewWorkspace(ACTION_CHARTS,chartView);
-		ws.saveViewWorkspace(ACTION_HISTOGRAM,histogramView);
-		ws.saveViewWorkspace(ACTION_RESOURCES,resourceView);
-		ws.saveViewWorkspace(ACTION_PROJECTS,projectView);
+		saveDeferredViewWorkspace(ws, ACTION_NETWORK, pertView);
+		saveDeferredViewWorkspace(ws, ACTION_WBS, wbsView);
+		saveDeferredViewWorkspace(ws, ACTION_RBS, rbsView);
+		saveDeferredViewWorkspace(ws, ACTION_CHARTS, chartView);
+		saveDeferredViewWorkspace(ws, ACTION_HISTOGRAM, histogramView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCES, resourceView);
+		saveDeferredViewWorkspace(ws, ACTION_PROJECTS, projectView);
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
@@ -2651,11 +2752,21 @@ public class DocumentFrame extends NamedFrame implements
 		WorkspaceSetting coord;
 		WorkspaceSetting mainView;
 		HashMap<String, WorkspaceSetting> views = new HashMap<>(20);
+        HashMap<String, String[]> viewFilters = new HashMap<>();
 		public void saveViewWorkspace(String name, BaseView view) {
 			if (views  == null)
 				views = new HashMap<>(20);
-			if (view != null)
+			if (view != null) {
+                var cache = view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache value ? value : null;
+                if (cache != null) cache.bindFilterWorkspaceFrame(projectId);
 				views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
+                if (view.getSpreadSheet() == null && cache != null) {
+                    if (viewFilters == null) viewFilters = new HashMap<>();
+                    String[] filter = cache.captureUserFilterState();
+                    if (filter != null) viewFilters.put(name, filter);
+                    else viewFilters.remove(name);
+                }
+            }
 		}
 		public final String getBottomViewName() {
 			return bottomViewName;

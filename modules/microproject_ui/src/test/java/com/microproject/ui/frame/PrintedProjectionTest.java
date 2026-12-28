@@ -5,6 +5,9 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +15,8 @@ import javax.print.PrintService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.model.assignment.Assignment;
@@ -25,6 +30,9 @@ import com.microproject.node.transform.TransformParameterDialogServices;
 import com.microproject.node.transform.filtering.ColumnValueFilter;
 import com.microproject.ui.print.PrintDocumentFactory;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.view.model.cache.NodeCache;
+import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
+import com.microproject.ui.view.model.cache.VisibleNodes;
 
 /** A printout shows the rows of the view it was made from, in the same order. */
 class PrintedProjectionTest {
@@ -40,9 +48,111 @@ class PrintedProjectionTest {
 				fx.frame.getResourceView().applySortOrder("Field.name", true);
 				assertEquals(List.of("Alpha", "Bravo"), names(fx.frame.getResourceView().getCache()));
 				var document = PrintDocumentFactory.getInstance().createDocument(fx.frame, false, true, new PrintService[0], null);
-				assertEquals(List.of("Alpha", "Bravo"), names(document.getRenderer().getParams().getCache()), "printed order");
+				try {
+					assertEquals(List.of("Alpha", "Bravo"), names(document.getRenderer().getParams().getCache()), "printed order");
+				} finally {
+					document.cleanUp();
+				}
 			});
 		}
+	}
+
+	/** #3697: temporary output views must detach without closing the normal view. */
+	@ParameterizedTest
+	@ValueSource(strings = { "Resources", "Projects", "Gantt", "Network" })
+	void repeatedPrintingReleasesOnlyTheOwnedProjection(String view) throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Print task")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.getResourcePool().createScriptedResource().setName("Print resource");
+				assertTrue(fx.frame.activateView(view));
+				var normal = fx.frame.getActiveTopView().getCache();
+				var normalReference = normal.getReference();
+				var normalBindings = boundViews(normalReference);
+				for (int i = 0; i < 2; i++) {
+					var document = PrintDocumentFactory.getInstance().createDocument(fx.frame, false, true, new PrintService[0], null);
+					var projection = document.getRenderer().getParams().getCache();
+					var reference = projection.getReference();
+					assertTrue(boundViews(reference).contains(projection.getVisibleNodes()));
+					assertSame(normal, fx.frame.getActiveTopView().getCache());
+					boolean ownsReference = "Projects".equals(view);
+					if (ownsReference) {
+						assertTrue(java.util.Arrays.stream(reference.getModel().getHierarchy().getHierarchyListeners())
+							.anyMatch(listener -> listener == reference));
+					} else {
+						assertSame(normalReference, reference);
+						assertEquals(normalBindings.size() + 1, boundViews(reference).size());
+					}
+					document.cleanUp();
+					document.cleanUp(); // release is idempotent
+					assertFalse(boundViews(reference).contains(projection.getVisibleNodes()), "closed print view remains bound: " + view);
+					if (ownsReference) {
+						assertFalse(java.util.Arrays.stream(reference.getModel().getHierarchy().getHierarchyListeners())
+							.anyMatch(listener -> listener == reference), "temporary portfolio reference still listens");
+					}
+					assertEquals(normalBindings, boundViews(normalReference), "normal view bindings remain");
+					assertSame(normal, fx.frame.getActiveTopView().getCache());
+				}
+			});
+		}
+	}
+
+	@Test
+	void resourceOutputStillOwnsItsProjectionUntilTheQueuedJobFinishes() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Task")) {
+			var admitted = new java.util.concurrent.atomic.AtomicReference<com.microproject.job.Job>();
+			var queue = new com.microproject.job.JobQueue("controlled resource print", false) {
+				@Override public boolean trySchedule(com.microproject.job.Job job) {
+					admitted.set(job);
+					return true;
+				}
+			};
+			var document = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.print.GraphPageable>();
+			var painted = new java.util.concurrent.atomic.AtomicInteger(-1);
+			var done = new java.util.concurrent.CountDownLatch(1);
+			try {
+				HeadlessDocumentFixture.onEdt(() -> {
+					fx.project.getResourcePool().createScriptedResource().setName("Queued resource");
+					assertTrue(fx.frame.activateView("Resources"));
+					var output = PrintDocumentFactory.getInstance().createDocument(fx.frame, false, true, new PrintService[0], null);
+					document.set(output);
+					var projection = output.getRenderer().getParams().getCache();
+					var job = new com.microproject.job.Job(queue, "resource print", "resource print", false, null);
+					job.addRunnable(new com.microproject.job.JobRunnable("paint", 1) {
+						@Override public Object run() throws Exception {
+							var image = new java.awt.image.BufferedImage(900, 1100, java.awt.image.BufferedImage.TYPE_INT_RGB);
+							var graphics = image.createGraphics();
+							try {
+								assertEquals(List.of("Queued resource"), names(projection));
+								painted.set(output.getPrintable(0).print(graphics, output.getPageFormat(0), 0));
+							} finally { graphics.dispose(); }
+							return null;
+						}
+					});
+					output.scheduleRetainedOutput(job, queue);
+					output.cleanUp(); // the preview has no owner; the queued output still does
+					assertTrue(boundViews(projection.getReference()).contains(projection.getVisibleNodes()));
+				});
+				admitted.get().addCompletionRunnable(done::countDown);
+				admitted.get().execute();
+				assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS), "print job did not complete");
+				assertEquals(java.awt.print.Printable.PAGE_EXISTS, painted.get(), "real queued output was not painted");
+				HeadlessDocumentFixture.onEdt(() -> {
+					var projection = document.get().getRenderer().getParams().getCache();
+					assertFalse(boundViews(projection.getReference()).contains(projection.getVisibleNodes()));
+					assertTrue(boundViews(fx.frame.getReferenceCache(false)).contains(fx.frame.getActiveTopView().getCache().getVisibleNodes()));
+				});
+			} finally {
+				queue.cancel();
+				if (document.get() != null) document.get().cleanUp();
+			}
+		}
+	}
+
+	private static List<VisibleNodes> boundViews(ReferenceNodeModelCache reference) throws Exception {
+		// Observe the strong owner list, not a nondeterministic weak-reference/GC timing.
+		var field = ReferenceNodeModelCache.class.getDeclaredField("nodeCache");
+		field.setAccessible(true);
+		return List.copyOf(((NodeCache) field.get(reference)).getVisibleElements());
 	}
 
 	@Test

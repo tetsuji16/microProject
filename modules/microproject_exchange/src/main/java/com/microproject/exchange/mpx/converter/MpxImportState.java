@@ -326,6 +326,15 @@ public class MpxImportState {
 	public Resource getResource(org.mpxj.Resource mpxResource){
 		return resourceMap.get(mpxResource);
 	}
+	private Map<Long, com.microproject.model.resource.ResourceType.Kind> nativeResourceKinds = Map.of();
+
+	/** The kinds an MPO file keeps outside its MSPDI content, by resource UID. */
+	public void setNativeResourceKinds(Map<Long, com.microproject.model.resource.ResourceType.Kind> kinds) {
+		nativeResourceKinds = Map.copyOf(kinds);
+	}
+	public com.microproject.model.resource.ResourceType.Kind getNativeResourceKind(Integer resourceUid) {
+		return resourceUid == null ? null : nativeResourceKinds.get(Long.valueOf(resourceUid.longValue()));
+	}
 	public boolean isNativeMpoSnapshot() {
 		return nativeMpoSnapshot;
 	}

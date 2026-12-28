@@ -807,6 +807,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public void selectAll() {
 		if (isEditing() && !getCellEditor().stopCellEditing())
 			return;
+		selectionIntentChanged();
 		int rowCount = getRowSorter() == null ? getRowCount() : getRowSorter().getViewRowCount();
 		int columnCount = getColumnCount();
 		var rows = getSelectionModel();
@@ -853,6 +854,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return null;
 	}
 
+	/** Unsupported pool-owned commands must refuse before any deleted/created row or clipboard side effect. */
+	public boolean refuseRetiredPoolMutation() {
+		var model = getSpreadSheetModel();
+		if (model == null || !(model.getCache().getModel().getDataFactory()
+				instanceof com.microproject.model.resource.ResourcePool pool) || !pool.hasRetiredHistoryOwner()) return false;
+		Alert.warn(Messages.getString("Message.sharedResourceEditUnavailable"), this);
+		return true;
+	}
+
 	/** Copies each selected column's first selected value into the remaining selected rows. */
 	public void fillDownSelection() {
 		fillSelection(FillCommand.FillDirection.DOWN);
@@ -860,6 +870,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	/** Fills the selected block in {@code direction}, skipping cells that are not editable. */
 	public void fillSelection(FillCommand.FillDirection direction) {
+		if (refuseRetiredPoolMutation()) return;
 		finishCurrentOperations();
 		CellBlock block = cellCommandBlock();
 		int[] rows = block.rows();
@@ -900,6 +911,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	boolean pasteClipboardAsValues(Transferable transferable) {
+		if (refuseRetiredPoolMutation()) return false;
 		if (transferable == null) {
 			return false;
 		}
@@ -949,6 +961,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	private boolean pasteClipboardContents(Transferable transferable, boolean pasteInsert) {
+		if (refuseRetiredPoolMutation()) return false;
 		if (transferable == null) {
 			return false;
 		}
@@ -967,6 +980,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	private boolean pasteInsertedClipboardContents(Transferable transferable) {
+		if (refuseRetiredPoolMutation()) return false;
 		if (transferable == null) {
 			return false;
 		}
@@ -1163,6 +1177,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	public boolean clearSelectedCellValues(int[] rows, int[] columns) {
+		if (refuseRetiredPoolMutation()) return false;
 		if (rows == null || columns == null || rows.length == 0 || columns.length == 0 || isClipboardTargetReadOnly()) {
 			return false;
 		}
@@ -1514,6 +1529,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int nameColumn = findNameColumn();
 		if (row < 0 || row >= getRowCount() || nameColumn < 0)
 			return;
+		selectionIntentChanged();
 		getSelectionModel().setSelectionInterval(row, row);
 		getColumnModel().getSelectionModel().setSelectionInterval(nameColumn, nameColumn);
 	}
@@ -2152,15 +2168,16 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	@Override
 	public void editingStopped(javax.swing.event.ChangeEvent event) {
 		var capture = activeDependencyCellEdit;
-		if (capture == null) {
-			super.editingStopped(event);
-			return;
-		}
 		var model = getSpreadSheetModel();
 		var editor = getCellEditor();
 		Object source = event == null ? null : event.getSource();
 		boolean fromCurrentEditor = editor != null && (source == editor
 			|| (editor instanceof SpreadSheetCellEditorAdapter adapter && source == adapter.getDelegate()));
+		if (capture == null) {
+			if (model != null && fromCurrentEditor) model.withResourceNameEditorCommit(() -> super.editingStopped(event));
+			else super.editingStopped(event);
+			return;
+		}
 		// JTable ignores the event source and writes the current widget's value. A late
 		// notification from an old editor must not trigger that write without its capture.
 		if (model == null || !fromCurrentEditor)
@@ -2712,6 +2729,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			boolean rowHeaderSelection, boolean keepExisting, int explicitAnchor, int activeColumn) {
 		if (row < 0 || row >= getRowCount() || getColumnCount() == 0 || getSelection() == null)
 			return;
+		selectionIntentChanged();
 		setHeaderColumnSelectionActive(false);
 		if (extend) {
 			int anchor = explicitAnchor >= 0 ? explicitAnchor : getSelectionModel().getAnchorSelectionIndex();
@@ -3086,6 +3104,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	protected SpreadSheetAction newAction=new SpreadSheetAction("Spreadsheet.Action.new",this){
 		public void execute(){
+			if (refuseRetiredPoolMutation()) return;
 			// Capture the node identity before finishing an editor.  Finishing the
 			// editor and inserting a row can shift JTable row indices; using the
 			// post-insert selected row makes repeated Insert commands drift.
@@ -3114,6 +3133,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		private static final long serialVersionUID = 1561847977122331970L;
 
 		public void execute() {
+			if (refuseRetiredPoolMutation()) return;
 			finishCurrentOperations();
 			List<Node> l = getSelectedDeletableRows();
 			if (l.isEmpty())

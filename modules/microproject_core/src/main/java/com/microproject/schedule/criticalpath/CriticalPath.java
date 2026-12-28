@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.schedule.criticalpath;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -97,9 +98,10 @@ public class CriticalPath implements SchedulingAlgorithm {
 	private Task lateDateEndSentinel;
 	private Task lateDateStartTask;
 	private TaskSchedule.Kind lateDateAssignedScheduleType;
-	private static Task traceTask;
+	// Diagnostic context must not own a task or a project, including linked documents.
+	@CommandState private volatile WeakReference<Task> traceTask = new WeakReference<>(null);
 	TaskSchedule.CalculationContext context;
-	private static CriticalPath lastInstance;
+	private static volatile WeakReference<CriticalPath> lastInstance = new WeakReference<>(null);
 	private static Field constraintTypeField = null;
 	private static Field getConstraintTypeField() {
 		if (constraintTypeField == null)
@@ -208,7 +210,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	}
 
 	private void fastCalcInAddCacheScope(Task startTask) {
-		lastInstance =this;
+		lastInstance = new WeakReference<>(this);
 		if (!isForward())
 			lateDatesDirty = false;
 		Task beginSentinel = getBeginSentinel(isForward());
@@ -474,6 +476,9 @@ public class CriticalPath implements SchedulingAlgorithm {
 
 	/** Caller holds this monitor while traversing the mutable predecessor task order. */
 	private void doPass(Task startTask, TaskSchedule.CalculationContext context) {
+		// Deferred late dates and restored schedule recomputation reach this pass
+		// without fastCalc. The diagnostic owner must be the engine actually traversing tasks.
+		lastInstance = new WeakReference<>(this);
 		if (context.refreshFinish && context.forward && context.pass <= 1)
 			finishSentinel.setCalculationStateCount(context.stateCount);
 		if (startTask != null) {
@@ -490,7 +495,8 @@ public class CriticalPath implements SchedulingAlgorithm {
 		boolean projectForward = project.isForward();
 		while (forward ? i.hasNext() : i.hasPrevious()) {
 			taskReference = forward ? i.next() : i.previous();
-			traceTask = task = taskReference.getTask();
+			task = taskReference.getTask();
+			traceTask = new WeakReference<>(task);
 			// #2443: a task of another document is read like an external task.
 			context.otherDocument = ownedByAnotherDocument(task);
 			context.taskReferenceKind = taskReference.getKind();
@@ -1053,13 +1059,15 @@ public class CriticalPath implements SchedulingAlgorithm {
 	}
 	
 	public static String getTrace() {
-		CriticalPath instance = lastInstance;
+		CriticalPath instance = lastInstance.get();
 		if (instance == null)
 			return "CriticalPath trace unavailable: no scheduling calculation has run.";
+		if (instance.project.getSchedulingAlgorithm() != instance)
+			return "CriticalPath trace unavailable: calculation context is no longer active.";
 
 		StringBuilder buf = new StringBuilder();
 		buf.append(ToStringBuilder.reflectionToString(instance));
-		Task task = traceTask;
+		Task task = instance.traceTask.get();
 		buf.append("\nProject: ").append(instance.project).append(" Task: ").append(task);
 		if (task == null)
 			buf.append(" (no task is being traced)");

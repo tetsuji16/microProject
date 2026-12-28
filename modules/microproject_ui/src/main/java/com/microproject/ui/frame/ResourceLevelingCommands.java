@@ -95,7 +95,7 @@ final class ResourceLevelingCommands {
 		if (chosen == null || chosen.isEmpty())
 			return RibbonCommandResult.noChange(command.actionId(), frame.getSelectedTaskIds()).withActiveView(frame.getTopViewId());
 		List<Long> selectedIds = frame.getSelectedTaskIds();
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(frame.getActiveSpreadSheet(), List.of());
+		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(frame, List.of());
 		ResourceLevelingService.Plan plan;
 		try {
 			plan = new ResourceLevelingService().preview(project(), chosen, ResourceLevelingService.Options.defaults());
@@ -130,7 +130,7 @@ final class ResourceLevelingCommands {
 		if (rejection != null) return rejection;
 
 		frame.finishAnyOperations();
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(frame.getActiveSpreadSheet(), List.of());
+		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(frame, List.of());
 		ResourceLevelingService.Plan plan;
 		try {
 			plan = new ResourceLevelingService().preview(project(), null, ResourceLevelingService.Options.defaults());
@@ -231,7 +231,7 @@ final class ResourceLevelingCommands {
 		if (!CollaborationHelper.tryLockNodes(project(), changedTasks, frame,
 			selectedOnly ? "clear leveling for selected tasks" : "clear leveling for all tasks"))
 			return RibbonCommandResult.rejected(command.actionId(), "collaboration-lock-denied").withSelectedTaskIds(selectedIds);
-		SelectionSnapshot viewSelection = SelectionSnapshot.capture(frame.getActiveSpreadSheet(), List.of());
+		SelectionSnapshot viewSelection = SelectionSnapshot.capture(frame, List.of());
 		try {
 			List<Task> affected = service.clear(project(), targets, edits);
 			viewSelection.restore();

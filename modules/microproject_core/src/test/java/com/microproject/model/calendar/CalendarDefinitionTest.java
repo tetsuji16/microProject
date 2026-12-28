@@ -47,6 +47,134 @@ import com.microproject.util.DateTime;
 
 class CalendarDefinitionTest {
 	@Test
+	void epochBoundaryIsAWorkingDayNotAnIteratorSentinel() throws Exception {
+		var calendar = standardWeekCalendar();
+		long hour = 3_600_000L;
+		long thursdayStart = 8 * hour; // 1970-01-01, a Thursday
+		long thursdayFinish = 17 * hour;
+		long fridayFinish = 24 * hour + thursdayFinish;
+		var warnings = new java.util.ArrayList<String>();
+		var logger = java.util.logging.Logger.getLogger(CalendarDefinition.class.getName());
+		var guard = new java.util.logging.Handler() {
+			@Override public void publish(java.util.logging.LogRecord record) {
+				if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue())
+					warnings.add(record.getMessage());
+			}
+			@Override public void flush() {}
+			@Override public void close() {}
+		};
+		logger.addHandler(guard);
+		try {
+			long normalized = calendar.adjustInsideCalendar(24 * hour - 1, true);
+			org.junit.jupiter.api.Assertions.assertAll(
+				() -> assertEquals(thursdayFinish, normalized, "end of first supported workday"),
+				() -> assertEquals(eightHours(), calendar.getWorkDay(0).getDuration()),
+				() -> assertEquals(fridayFinish, calendar.add(thursdayStart, 2 * eightHours(), true)),
+				() -> assertEquals(thursdayStart, calendar.add(fridayFinish, -2 * eightHours(), false)),
+				() -> assertEquals(2 * eightHours(), calendar.compare(fridayFinish, thursdayStart, false)),
+				() -> assertEquals(thursdayFinish, calendar.clone().adjustInsideCalendar(24 * hour - 1, true)),
+				() -> assertEquals(thursdayFinish, calendar.intersectWith(standardWeekCalendar()).adjustInsideCalendar(24 * hour - 1, true)),
+				() -> assertTrue(warnings.stream().noneMatch(message -> message.contains("invalid calendar iterator")), warnings.toString()));
+		} finally { logger.removeHandler(guard); }
+	}
+
+	@Test
+	void actualEpochExceptionAndNormalExceptionsAreNotDiscardedAsSentinels() throws Exception {
+		var calendar = standardWeekCalendar();
+		long hour = 3_600_000L;
+		long thursdayStart = 8 * hour;
+		long fridayFinish = 41 * hour;
+		long mondayFinish = 4 * 24 * hour + 17 * hour;
+		calendar.addOrReplaceException(nonWorkingDay(0L));
+		assertEquals(0L, calendar.getWorkDay(0).getDuration());
+		assertEquals(fridayFinish, calendar.add(thursdayStart, eightHours(), true));
+		assertEquals(mondayFinish, calendar.add(thursdayStart, 2 * eightHours(), true));
+		assertEquals(fridayFinish, calendar.clone().add(thursdayStart, eightHours(), true));
+		assertEquals(fridayFinish, calendar.intersectWith(standardWeekCalendar()).add(thursdayStart, eightHours(), true));
+		// Ordinary future exception and both directions around the 1970 boundary.
+		var other = standardWeekCalendar();
+		other.addOrReplaceException(nonWorkingDay(24 * hour));
+		assertEquals(mondayFinish, other.add(thursdayStart, 2 * eightHours(), true));
+		assertEquals(thursdayStart, other.add(mondayFinish, -2 * eightHours(), false));
+		assertEquals(2 * eightHours(), other.compare(mondayFinish, thursdayStart, false));
+	}
+
+	@Test
+	void rangedEpochExceptionAndWeekSkippingKeepRealEndPointHours() {
+		long hour = 3_600_000L;
+		var ranged = standardWeekCalendar();
+		ranged.addOrReplaceException(nonWorkingRange(0L, 24 * hour));
+		assertEquals(0L, ranged.getWorkDay(0L).getDuration());
+		assertEquals(0L, ranged.getWorkDay(24 * hour).getDuration());
+		long mondayFinish = 4 * 24 * hour + 17 * hour;
+		assertEquals(mondayFinish, ranged.add(8 * hour, eightHours(), true));
+		assertEquals(eightHours(), ranged.compare(mondayFinish, 8 * hour, false));
+
+		var calendar = standardWeekCalendar();
+		long weekWork = 5 * eightHours();
+		long wednesdayFinish = 6 * 24 * hour + 17 * hour;
+		assertEquals(wednesdayFinish, calendar.add(8 * hour, weekWork, true));
+		assertEquals(8 * hour, calendar.add(wednesdayFinish, -weekWork, false));
+		calendar.addOrReplaceException(nonWorkingDay(24 * hour));
+		calendar.invalidate();
+		long nextThursdayFinish = 7 * 24 * hour + 17 * hour;
+		assertEquals(nextThursdayFinish, calendar.add(8 * hour, weekWork, true));
+		assertEquals(8 * hour, calendar.add(nextThursdayFinish, -weekWork, false));
+	}
+
+	@Test
+	void syntheticMarkersNeverOverrideInheritedOrRecurringEpochExceptions() {
+		long hour = 3_600_000L;
+		var recurringCalendar = standardWeekCalendar();
+		var recurring = CalendarRecurrence.daily(0L, 1, false,
+			CalendarRecurrence.EndMode.AFTER_OCCURRENCES, 0L, 1);
+		recurringCalendar.addOrReplaceRecurringException(
+			new RecurringCalendarException(nonWorkingDay(0L), recurring));
+		recurringCalendar.addSentinelsAndMakeArray();
+		var base = standardWeekCalendar();
+		base.addOrReplaceException(nonWorkingDay(0L));
+		var inherited = new CalendarDefinition(base, standardWeekCalendar());
+		var override = standardWeekCalendar();
+		var working = new WorkDay(0L, 0L);
+		working.setWorkingHours(WorkingHours.getDefault());
+		override.addOrReplaceException(working);
+		var overridden = new CalendarDefinition(base, override);
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(0L, recurringCalendar.getWorkDay(0L).getDuration()),
+			() -> assertEquals(41 * hour, recurringCalendar.add(8 * hour, eightHours(), true)),
+			() -> assertEquals(0L, inherited.getWorkDay(0L).getDuration()),
+			() -> assertEquals(41 * hour, inherited.add(8 * hour, eightHours(), true)),
+			() -> assertEquals(eightHours(), overridden.getWorkDay(0L).getDuration()));
+	}
+
+	@Test
+	void baselineSnapshotRoundTripPreservesOrdinaryAndAuthoredEpochDays() throws Exception {
+		long hour = 3_600_000L;
+		var ordinary = WorkingCalendar.getStandardBasedInstance();
+		var ordinaryCopy = ordinary.copyForBaselineSnapshot();
+		assertEquals(0, ordinaryCopy.getExceptionDays().length);
+		var restored = roundTrip(ordinaryCopy);
+		assertEquals(0, restored.getExceptionDays().length);
+		assertEquals(eightHours(), restored.getConcreteInstance().getWorkDay(0L).getDuration());
+		assertEquals(17 * hour, restored.adjustInsideCalendar(24 * hour - 1, true));
+		var holiday = WorkingCalendar.getStandardBasedInstance();
+		holiday.setDayNonWorking(0L);
+		var restoredHoliday = roundTrip(holiday.copyForBaselineSnapshot());
+		assertEquals(1, restoredHoliday.getExceptionDays().length);
+		assertEquals(0L, restoredHoliday.getExceptionDays()[0].getStart());
+		assertEquals(0L, restoredHoliday.getConcreteInstance().getWorkDay(0L).getDuration());
+		assertEquals(41 * hour, restoredHoliday.add(8 * hour, eightHours(), true));
+	}
+
+	private static WorkingCalendar roundTrip(WorkingCalendar calendar) throws Exception {
+		var bytes = new java.io.ByteArrayOutputStream();
+		try (var output = new java.io.ObjectOutputStream(bytes)) { output.writeObject(calendar); }
+		try (var input = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+			return (WorkingCalendar) input.readObject();
+		}
+	}
+
+	@Test
 	void fractionalWorkingDayBoundariesAreNotDifferentCalendarDays() {
 		CalendarDefinition calendar = standardWeekCalendar();
 		long monday = timestamp(2030, Calendar.JUNE, 3, 8);

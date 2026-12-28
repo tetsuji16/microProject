@@ -13,13 +13,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.jupiter.api.io.TempDir;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
@@ -306,6 +307,8 @@ class InformationPaneTransitionTest {
 				assertNotNull(input);
 				assertEquals("First Second", input.getText(), "JTextField's displayed single-line representation");
 				assertFalse(frame.hasInformationDraft(), "opening an imported multiline name is not typing");
+				assertFalse(paneButton(frame, "apply").isEnabled());
+				assertFalse(paneButton(frame, "discard").isEnabled());
 				assertTrue(frame.mayCloseWithDrafts());
 				assertEquals(0, gm.prompts, "read-only visit must not ask to settle a draft");
 				state.set(new MultilinePane(imported, frame, target, other, firstRow, otherRow, input, dirty, revision));
@@ -340,8 +343,12 @@ class InformationPaneTransitionTest {
 				frame.restoreDrafts(draft);
 				assertEquals("Deliberate rename", input.getText());
 				assertTrue(frame.hasInformationDraft());
+				assertTrue(paneButton(frame, "apply").isEnabled());
+				assertTrue(paneButton(frame, "discard").isEnabled());
 				input.setText("First Second");
 				assertFalse(frame.hasInformationDraft(), "returning to the initial display cancels the edit");
+				assertFalse(paneButton(frame, "apply").isEnabled());
+				assertFalse(paneButton(frame, "discard").isEnabled());
 				assertEquals(original, objectName(p.target()));
 				input.setText("Deliberate rename");
 				gm.choice = InformationPane.APPLY;
@@ -422,6 +429,17 @@ class InformationPaneTransitionTest {
 		project.setName(name);
 		project.recalculate();
 		return project;
+	}
+
+	private static JButton paneButton(Component root, String key) {
+		if (root instanceof JButton button && ("informationPane." + key).equals(button.getName())) return button;
+		if (root instanceof Container container) {
+			for (Component child : container.getComponents()) {
+				JButton found = paneButton(child, key);
+				if (found != null) return found;
+			}
+		}
+		return null;
 	}
 
 	private static JTextField paneInput(Component root) {

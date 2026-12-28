@@ -32,6 +32,11 @@ final class CommandRollback {
 	private final Set<Project> covered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final Set<Project> scheduleCovered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final List<Runnable> restores = new ArrayList<>();
+	private final Map<Project, List<Runnable>> settledCallbacks = new IdentityHashMap<>();
+	/** Persisted owners of successfully written, projected task fields, by exact identity. */
+	private final Set<Project> projectedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+	/** Owners that already advanced their revision in a completed nested command of this transaction. */
+	private final Set<Project> committedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
 	private int depth;
 	private Throwable unrepairedFailure;
@@ -100,10 +105,50 @@ final class CommandRollback {
 			|| object instanceof com.microproject.schedule.criticalpath.CriticalPath);
 	}
 
+	/** Delays the additional document's dirty/revision update until the enclosing command has succeeded. */
+	static boolean noteProjectedOwner(Project owner) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null) return false;
+		if (rollback.projectedOwners.add(owner) && rollback.hasCaptures())
+			rollback.restores.add(() -> rollback.projectedOwners.remove(owner));
+		return true;
+	}
+
+	void noteCommittedOwner(Project owner) {
+		if (committedOwners.add(owner) && hasCaptures())
+			restores.add(() -> committedOwners.remove(owner));
+	}
+
+	boolean commitProjectedOwners(Project commandOwner) {
+		for (Project owner : projectedOwners)
+			owner.commitProjectedTaskFields(owner == commandOwner || committedOwners.contains(owner));
+		return projectedOwners.contains(commandOwner);
+	}
+
 	/** Runs the action when the running command fails, before the state from its start is put back. */
 	static void beforeRestore(Runnable action) {
 		CommandRollback rollback = CURRENT.get();
 		if (rollback != null && rollback.hasCaptures()) rollback.restores.add(action);
+	}
+
+	/** Captures a history receipt after the owning scheduler has consumed this command's facts. */
+	static boolean afterSettlement(Project project, Runnable callback) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null || !rollback.hasCaptures()) return false;
+		List<Runnable> callbacks = rollback.settledCallbacks.computeIfAbsent(project, ignored -> new ArrayList<>());
+		callbacks.add(callback);
+		rollback.restores.add(() -> {
+			callbacks.remove(callback);
+			if (callbacks.isEmpty() && rollback.settledCallbacks.get(project) == callbacks)
+				rollback.settledCallbacks.remove(project);
+		});
+		return true;
+	}
+
+	void finishSettlement(Project project) {
+		List<Runnable> callbacks = settledCallbacks.remove(project);
+		if (callbacks != null)
+			for (Runnable callback : List.copyOf(callbacks)) callback.run();
 	}
 
 	/** An inner command failed after a write that only the outermost command can take back. */
@@ -115,16 +160,27 @@ final class CommandRollback {
 
 	/** Restores the captures made since the position, newest first. */
 	void restoreSince(int position) {
-		RuntimeException failure = null;
+		Throwable failure = null;
 		while (restores.size() > position) {
 			try {
 				restores.removeLast().run();
-			} catch (RuntimeException current) {
+			} catch (Throwable current) {
+				// Fatal JVM termination is not an independent recoverable restore failure.
+				if (isFatalRestorationFailure(current)) throw (Error) current;
 				if (failure == null) failure = current;
-				else failure.addSuppressed(current);
+				else if (failure != current) failure.addSuppressed(current);
 			}
 		}
-		if (failure != null) throw failure;
+		if (failure != null) {
+			if (failure instanceof RuntimeException runtimeException) throw runtimeException;
+			if (failure instanceof Error error) throw error;
+			throw new RuntimeException(failure);
+		}
+	}
+
+	@SuppressWarnings("removal")
+	private static boolean isFatalRestorationFailure(Throwable failure) {
+		return failure instanceof VirtualMachineError || failure instanceof ThreadDeath;
 	}
 
 	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */
@@ -138,6 +194,9 @@ final class CommandRollback {
 		documents.add(owner);
 		documents.addAll(covered);
 		documents.addAll(scheduleCovered);
+		// Targeted row captures do not traverse into the persisted owner Project.
+		// It must nevertheless be protected if restoration or withdrawal proves uncertain.
+		documents.addAll(projectedOwners);
 		return documents;
 	}
 }

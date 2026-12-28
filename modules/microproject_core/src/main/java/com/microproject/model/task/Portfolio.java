@@ -102,13 +102,47 @@ public class Portfolio implements Document, NodeModelDataFactory {
 
 	/** @return false when an open project of the same name stays and {@code project} was therefore not added */
 	boolean addProject(final Project project,boolean createJob,boolean verify) {
+		return addProject(project, createJob, verify, java.util.Set.of());
+	}
+
+	/** A loaded child cannot replace a document that is displaying its enclosing linked branch. */
+	boolean addLinkedProject(Project child, Project parent) {
+		return addProject(child, false, true, linkedOwners(parent));
+	}
+
+	/** Exact owner identities, not Project.equals (which compares names). */
+	private static java.util.Set<Project> linkedOwners(Project parent) {
+		var owners = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Project, Boolean>());
+		var pending = new java.util.ArrayDeque<Project>();
+		if (parent != null) pending.add(parent);
+		while (!pending.isEmpty()) {
+			Project project = pending.removeFirst();
+			if (!owners.add(project)) continue;
+			for (Object value : project.getReferringSubprojectTasks()) {
+				if (!(value instanceof Task task) || !(value instanceof SubProj reference)
+						|| reference.getSubproject() != project) continue;
+				Project displayed = task.getProject();
+				Node attached = displayed == null ? null : displayed.getTaskOutline().search(task);
+				if (attached == null || attached.getImpl() != task) continue;
+				Project owner = task.getOwningProject();
+				if (owner != null && !owners.contains(owner)) pending.add(owner);
+				if (!owners.contains(displayed)) pending.add(displayed);
+			}
+		}
+		return owners;
+	}
+
+	private boolean addProject(final Project project, boolean createJob, boolean verify,
+			java.util.Set<Project> excludedOwners) {
 		if (!verify){
 			_addProject(project);
 			return true;
 		}
 		if (creating)
 			return true;
-		Node oldNode=nodeModel.search(project,sameDocument);
+		Node oldNode=nodeModel.search(project, (node, candidate) -> node instanceof Node existing
+				&& existing.getImpl() instanceof Project owner && excludedOwners.contains(owner)
+				? 1 : sameDocument.compare(node, candidate));
 		if (oldNode!=null){
 			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
 					|| !mayReplace((Project)oldNode.getImpl())){
