@@ -245,7 +245,11 @@ class TimeSpreadSheetWorkEditingTest {
 				org.junit.jupiter.api.Assertions.assertNotSame(f.project(), reopened);
 				long taskId = f.assignment().getTask().getUniqueId();
 				long resourceId = f.assignment().getResource().getUniqueId();
-				var reloadedTask = (NormalTask) reopened.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst().orElseThrow();
+				var reloadedTask = (NormalTask) reopened.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst()
+					.orElseThrow(() -> new AssertionError("MPO re-open omitted task UID " + taskId + "; live tasks="
+						+ f.project().getTaskList().stream().map(t -> t.getUniqueId() + ":" + t.getName()).toList()
+						+ "; reloaded tasks=" + reopened.getTaskList().stream()
+							.map(t -> t.getUniqueId() + ":" + t.getName()).toList()));
 				assertEquals(f.assignment().getTask().getName(), reloadedTask.getName());
 				// MSPDI exports a per-file assignment UID; the persisted task/resource pair owns this single assignment.
 				var reloadedAssignments = reloadedTask.getAssignments().stream().map(a -> (Assignment) a)
