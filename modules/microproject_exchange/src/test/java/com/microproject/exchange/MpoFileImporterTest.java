@@ -1252,7 +1252,7 @@ class MpoFileImporterTest {
 		verifyDatedExternalLinkResave(fileRoute, temporary, null);
 	}
 
-	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC, org.junit.jupiter.api.condition.OS.WINDOWS})
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
 	void redirectedExtractionResaveKeepsDatedExternalAndNestedSharedPoolLinks(boolean fileRoute,
@@ -1302,6 +1302,8 @@ class MpoFileImporterTest {
 		assertFalse(raw.isMaster());
 		var initialChild = findSubprojectForId(raw, 9201);
 		var initialPeer = findSubprojectForId(raw, 9202);
+		var diagnostic = redirect == null ? redirectedLocalAppDataProof(
+			List.of(initialChild.getSubprojectFile(), initialPeer.getSubprojectFile())) : List.<RedirectedLocalAppDataProof>of();
 		byte[] saved;
 		if (fileRoute) {
 			Path resaved = dir.resolve("resaved.mpo");
@@ -1313,6 +1315,7 @@ class MpoFileImporterTest {
 			List.of(initialChild.getSubprojectFile(), initialPeer.getSubprojectFile()));
 		Files.delete(peerFile); Files.delete(childFile);
 		assertTrue(MpoExtractionOwnershipRegistry.close(raw));
+		for (var proof : diagnostic) proof.assertClosed();
 		if (redirect != null) redirect.disappear();
 		Project reopened = loadFromBytes(saved);
 		assertEquals(initialChild.getReferenceId(), findSubprojectForId(reopened, 9201).getReferenceId());
@@ -6216,7 +6219,7 @@ class MpoFileImporterTest {
 		verifyPortableMasterResave(desktop, fileRoute, dir, null);
 	}
 
-	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC, org.junit.jupiter.api.condition.OS.WINDOWS})
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
 	void redirectedExtractionResavePreservesOwnedEmbeddedArchives(boolean desktop, boolean fileRoute,
@@ -6254,6 +6257,9 @@ class MpoFileImporterTest {
 			extracted.put(id, Files.readAllBytes(Path.of(reference.getSubprojectFile())));
 			assertArrayEquals(expected.get("child-" + id + ".mpo"), extracted.get(id));
 		}
+		var diagnostic = redirect == null ? redirectedLocalAppDataProof(List.of(
+			findSubprojectForId(loaded, 9501).getSubprojectFile(),
+			findSubprojectForId(loaded, 9502).getSubprojectFile())) : List.<RedirectedLocalAppDataProof>of();
 		Path output = dir.resolve("resaved.mpo");
 		byte[] saved;
 		if (fileRoute) {
@@ -6276,6 +6282,7 @@ class MpoFileImporterTest {
 		if (redirect != null) redirect.assertArchiveKeys(saved,
 			List.of(findSubprojectForId(loaded, 9501).getSubprojectFile(), findSubprojectForId(loaded, 9502).getSubprojectFile()));
 		assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+		for (var proof : diagnostic) proof.assertClosed();
 		if (redirect != null) redirect.disappear();
 		Project reopened = loadFromBytes(saved);
 		for (long id : new long[] {9501L, 9502L}) {
@@ -6288,19 +6295,94 @@ class MpoFileImporterTest {
 		}
 	}
 
+	/** Evidence from the diagnostic-only actual LOCALAPPDATA junction. */
+	private record RedirectedLocalAppDataProof(String reference, File liveCanonical) {
+		void assertClosed() throws IOException {
+			assertFalse(Files.exists(Path.of(reference)), "the actual owner removed the extraction");
+			assertFalse(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reference));
+			File missingCanonical = new File(reference).getCanonicalFile();
+			System.out.printf("LOCALAPPDATA redirect reference=%s liveCanonical=%s missingCanonical=%s%n",
+				reference, liveCanonical, missingCanonical);
+			assertNotEquals(liveCanonical, missingCanonical,
+				"the Windows runner must exhibit the actual canonical-path change after owner close");
+		}
+	}
+	private static List<RedirectedLocalAppDataProof> redirectedLocalAppDataProof(List<String> references) throws IOException {
+		String physicalPath = System.getenv("MP_DIAG_LOCALAPPDATA_PHYSICAL");
+		if (physicalPath == null) return List.of();
+		assertEquals('\\', File.separatorChar, "this environment receipt is Windows-only");
+		assertNull(MpoFileImporter.extractionWorkspaceRoot, "the named route must use the platform default");
+		Path alias = Path.of(System.getenv("LOCALAPPDATA")).toAbsolutePath().normalize();
+		Path physical = Path.of(physicalPath).toRealPath();
+		assertTrue(Files.isSameFile(alias, physical));
+		assertNotEquals(alias, physical);
+		Path expectedRoot = alias.resolve("microProject").resolve("temp");
+		assertEquals(expectedRoot, MpoExtractionSession.defaultWorkspaceRoot().toAbsolutePath().normalize());
+		var proofs = new java.util.ArrayList<RedirectedLocalAppDataProof>();
+		for (String reference : references) {
+			Path path = Path.of(reference);
+			assertTrue(path.startsWith(expectedRoot), "the actual named route extracted beneath redirected LOCALAPPDATA");
+			assertTrue(Files.isRegularFile(path));
+			assertTrue(Files.isSameFile(path, physical.resolve(alias.relativize(path))));
+			File canonical = path.toFile().getCanonicalFile();
+			assertNotEquals(path.toFile(), canonical, "canonicalization followed the junction");
+			assertTrue(canonical.toPath().startsWith(physical));
+			proofs.add(new RedirectedLocalAppDataProof(reference, canonical));
+		}
+		return proofs;
+	}
+
 	/** A local, deterministic model of a filesystem alias whose canonical result is lost after close.
-	 * This is not a native Windows/MSIX redirection test. The actual extracted files and MPO archives
+	 * On Windows the diagnostic uses an owned directory junction, not MSIX virtualization. Actual files and MPO archives
 	 * are used, and the original owner closes its own session before the alias disappears. */
 	private static final class DisappearingExtractionAlias implements AutoCloseable {
 		private final Path previousRoot = MpoFileImporter.extractionWorkspaceRoot;
-		private final Path alias, nextRoot;
+		private final Path alias, nextRoot, real, marker;
 		private final java.util.List<String> observedReferences = new java.util.ArrayList<>();
 
-		DisappearingExtractionAlias(Path directory) throws IOException {
-			Path real = Files.createDirectory(directory.resolve("physical-workspace"));
-			alias = Files.createSymbolicLink(directory.resolve("redirected-localappdata"), real);
+		DisappearingExtractionAlias(Path inputDirectory) throws IOException {
+			Path directory = inputDirectory.toRealPath();
+			real = Files.createDirectory(directory.resolve("physical-workspace"));
+			marker = Files.writeString(real.resolve("owned-target-marker"), "diagnostic");
+			alias = directory.resolve("redirected-localappdata");
 			nextRoot = directory.resolve("next-workspace");
-			MpoFileImporter.setExtractionWorkspaceRoot(alias);
+			assertFalse(Files.exists(alias, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+			try {
+				if (File.separatorChar == '\\') {
+					// Fresh fixture paths are passed as environment data, never shell syntax.
+					Path log = directory.resolve("junction-creation.log");
+					var builder = new ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+						"-Command", "$ErrorActionPreference = 'Stop'; "
+						+ "New-Item -ItemType Junction -Path $env:MP_TEST_ALIAS -Target $env:MP_TEST_REAL | Out-Null; "
+						+ "$item = Get-Item -LiteralPath $env:MP_TEST_ALIAS; "
+						+ "if ($item.LinkType -ne 'Junction' -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) "
+						+ "{ throw 'Expected an ordinary directory junction' }");
+					builder.environment().put("MP_TEST_ALIAS", alias.toString());
+					builder.environment().put("MP_TEST_REAL", real.toString());
+					Process process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+					try {
+						if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+							process.destroyForcibly();
+							throw new IOException("Timed out creating an owned Windows junction");
+						}
+					} catch (InterruptedException exception) {
+						process.destroyForcibly();
+						Thread.currentThread().interrupt();
+						throw new IOException("Interrupted while creating an owned Windows junction", exception);
+					}
+					System.out.println(Files.readString(log));
+					assertEquals(0, process.exitValue(), "Junction creation failed");
+				} else {
+					Files.createSymbolicLink(alias, real);
+				}
+				assertTrue(Files.isSameFile(alias, real), "alias must point to the exact owned target");
+				assertTrue(Files.isSameFile(alias.resolve(marker.getFileName()), marker));
+				MpoFileImporter.setExtractionWorkspaceRoot(alias);
+			} catch (IOException | RuntimeException | Error failure) {
+				// Exact owned path only; never traverse the target.
+				try { Files.deleteIfExists(alias); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+				throw failure;
+			}
 		}
 
 		void assertArchiveKeys(byte[] saved, List<String> references) throws Exception {
@@ -6310,7 +6392,10 @@ class MpoFileImporterTest {
 			var archived = manifest.embeddedProjects().stream().map(EmbeddedProjectReference::sourcePath).toList();
 			for (String reference : references) {
 				assertTrue(Path.of(reference).startsWith(alias), "the extracted reference uses the actual alias");
-				assertNotEquals(reference, new File(reference).getCanonicalPath(), "the live canonical path differs");
+				File canonical = new File(reference).getCanonicalFile();
+				assertNotEquals(new File(reference), canonical, "the live canonical path differs");
+				assertTrue(canonical.toPath().startsWith(real));
+				System.out.printf("Owned alias reference=%s liveCanonical=%s%n", reference, canonical);
 				assertTrue(Files.isRegularFile(Path.of(reference)));
 				assertTrue(archived.contains(reference), "the archive must retain the captured reference, not its transient alias target");
 				assertTrue(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reference));
@@ -6324,12 +6409,20 @@ class MpoFileImporterTest {
 				assertFalse(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reference), "and retires trust");
 			}
 			Files.delete(alias);
-			for (String reference : observedReferences)
-				assertEquals(reference, new File(reference).getCanonicalPath(), "the canonical result changed when the alias vanished");
+			assertEquals("diagnostic", Files.readString(marker), "only the alias was removed, never the target");
+			for (String reference : observedReferences) {
+				String missing = new File(reference).getCanonicalPath();
+				System.out.printf("Owned alias reference=%s missingCanonical=%s%n", reference, missing);
+				assertEquals(reference, missing, "the canonical result changed when the alias vanished");
+			}
 			MpoFileImporter.setExtractionWorkspaceRoot(nextRoot);
 		}
 
-		@Override public void close() { MpoFileImporter.setExtractionWorkspaceRoot(previousRoot); }
+		@Override public void close() throws IOException {
+			MpoFileImporter.setExtractionWorkspaceRoot(previousRoot);
+			Files.deleteIfExists(alias); // exact alias only, even on failed assertion
+			assertEquals("diagnostic", Files.readString(marker));
+		}
 	}
 
 	@Test

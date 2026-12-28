@@ -1,0 +1,156 @@
+name: MPO Windows redirected LOCALAPPDATA diagnostic
+on:
+  push:
+    branches: [diagnostic/mp3729-windows-redirect]
+permissions:
+  contents: read
+jobs:
+  redirect:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact candidate and test-only diagnostic scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'cde43ca6299ed08e96b9710bb62759a09534384d'
+          $test = 'modules/microproject_exchange/src/test/java/com/microproject/exchange/MpoFileImporterTest.java'
+          $product = 'modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoEmbeddedProjects.java'
+          $workflow = '.github/workflows/mp3729-windows-redirect-diagnostic.yml'
+          if ((git rev-parse HEAD^) -ne $base) { throw 'Unexpected diagnostic parent' }
+          if ((git rev-parse "HEAD:$test") -ne '3f4d48246e8a0274964f898245c09b25747cad32') { throw 'Unexpected diagnostic test blob' }
+          if ((git rev-parse "HEAD:$product") -ne 'ea3db44f4714f658fdd4ebcbc756a83e73bd18a1') { throw 'Unexpected product blob' }
+          $expected = @($workflow, $test) | Sort-Object
+          $actual = @(git diff --name-only $base HEAD) | Sort-Object
+          if (@(Compare-Object $expected $actual).Count -ne 0) { throw 'Diagnostic must only change its test and workflow' }
+          Write-Host "Exact candidate parent $base, diagnostic commit $(git rev-parse HEAD)"
+          git diff --check $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid diagnostic diff' }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Resolve dependencies normally
+        run: python scripts/resolve_dependencies.py
+      - name: Run original named routes and owned-junction routes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $evidence = Join-Path $PWD 'build/audit/mp3729-redirect'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          $fixture = Join-Path $env:RUNNER_TEMP ('mp3729-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $physical = Join-Path $fixture 'physical-localappdata'
+          $alias = Join-Path $fixture 'redirected-localappdata'
+          New-Item -ItemType Directory -Path $physical | Out-Null
+          $marker = Join-Path $physical 'target-marker.txt'
+          Set-Content -LiteralPath $marker -Value 'owned junction target' -NoNewline
+          $original = $env:LOCALAPPDATA
+          $reportDir = 'modules/microproject_exchange/build/test-results/test'
+          $class = 'com.microproject.exchange.MpoFileImporterTest'
+          $cases = @(
+            @{ Name = 'rawResavePortableMasterKeepsDatedExternalLink'; Count = 2; Receipt = 'LOCALAPPDATA redirect reference=' },
+            @{ Name = 'resavingPortableMasterPreservesOwnedEmbeddedArchivesWithoutDesktopFlags'; Count = 4; Receipt = 'LOCALAPPDATA redirect reference=' },
+            @{ Name = 'redirectedExtractionResaveKeepsDatedExternalAndNestedSharedPoolLinks'; Count = 2; Receipt = 'Owned alias reference=.*missingCanonical=' },
+            @{ Name = 'redirectedExtractionResavePreservesOwnedEmbeddedArchives'; Count = 4; Receipt = 'Owned alias reference=.*missingCanonical=' }
+          )
+          function Save-Reports([string]$tag) {
+            $out = Join-Path $evidence $tag
+            New-Item -ItemType Directory -Path $out -Force | Out-Null
+            if (Test-Path -LiteralPath $reportDir) {
+              Get-ChildItem -LiteralPath $reportDir -Filter 'TEST-*.xml' -File | Copy-Item -Destination $out
+            }
+            return $out
+          }
+          function Clear-Tests {
+            & .\gradlew.bat :microproject_exchange:cleanTest --console=plain
+            if ($LASTEXITCODE -ne 0) { throw 'cleanTest failed' }
+          }
+          try {
+            if (Test-Path -LiteralPath $alias) { throw 'Unexpected existing alias' }
+            New-Item -ItemType Junction -Path $alias -Target $physical | Out-Null
+            $item = Get-Item -LiteralPath $alias
+            if ($item.LinkType -ne 'Junction' -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Expected ordinary native Windows directory junction'
+            }
+            if ((Get-Content -LiteralPath (Join-Path $alias 'target-marker.txt') -Raw) -ne 'owned junction target') {
+              throw 'Junction target identity check failed'
+            }
+            $env:LOCALAPPDATA = $alias
+            $env:MP_DIAG_LOCALAPPDATA_PHYSICAL = $physical
+            Write-Host "Process-only LOCALAPPDATA=$alias -> $physical"
+            Write-Host 'This is a directory-junction diagnostic, not a packaged MSIX virtualization test.'
+            foreach ($case in $cases) {
+              Clear-Tests
+              $name = $case.Name
+              $log = Join-Path $evidence "$name.log"
+              & .\gradlew.bat :microproject_exchange:test --tests "$class.$name" --console=plain --no-build-cache --info --no-daemon "-PtestTimeZone=Asia/Tokyo" 2>&1 | Tee-Object -FilePath $log | Out-Host
+              $status = $LASTEXITCODE
+              $out = Save-Reports $name
+              if ($status -ne 0) { throw "$name failed, exit $status" }
+              $reports = @(Get-ChildItem -LiteralPath $out -Filter 'TEST-*.xml' -File)
+              if ($reports.Count -ne 1) { throw "$name has an unexpected report count" }
+              [xml]$xml = Get-Content -LiteralPath $reports[0].FullName -Raw
+              $suite = $xml.testsuite
+              $tests = @($xml.SelectNodes('/testsuite/testcase'))
+              if ($suite.name -ne $class -or [int]$suite.tests -ne $case.Count -or
+                  $tests.Count -ne $case.Count -or [int]$suite.failures -ne 0 -or
+                  [int]$suite.errors -ne 0 -or [int]$suite.skipped -ne 0 -or
+                  $xml.SelectNodes('/testsuite/testcase/failure | /testsuite/testcase/error | /testsuite/testcase/skipped').Count -ne 0) {
+                throw "$name failed exact non-skipped test count"
+              }
+              $output = $xml.SelectSingleNode('/testsuite/system-out').InnerText
+              if ([regex]::Matches($output, $case.Receipt).Count -ne 2 * $case.Count) {
+                throw "$name is missing actual canonical-path evidence"
+              }
+              Write-Host "$name : $($case.Count) passing cases and both reference receipts per case"
+            }
+            # The issue's second prescribed command, with the exact ordinary heap, test module,
+            # exclusions and locale. This diagnostic only changes the process environment and two test routes.
+            Clear-Tests
+            & .\gradlew.bat :microproject_exchange:test --console=plain --no-build-cache --info --no-daemon "-PtestTimeZone=Asia/Tokyo" 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'full-exchange.log') | Out-Host
+            $status = $LASTEXITCODE
+            $out = Save-Reports 'full-exchange'
+            if ($status -ne 0) { throw "Full exchange suite failed, exit $status" }
+            $total = 0
+            $skipped = 0
+            $reports = @(Get-ChildItem -LiteralPath $out -Filter 'TEST-*.xml' -File)
+            foreach ($report in $reports) {
+              [xml]$xml = Get-Content -LiteralPath $report.FullName -Raw
+              $suite = $xml.testsuite
+              $tests = @($xml.SelectNodes('/testsuite/testcase'))
+              if ($tests.Count -ne [int]$suite.tests -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0) {
+                throw "Incomplete or failing full-exchange report: $($report.Name)"
+              }
+              $total += [int]$suite.tests
+              $skipped += [int]$suite.skipped
+            }
+            if ($total -le 12 -or $total -le $skipped) { throw 'Full exchange suite did not run' }
+            Write-Host "Full exchange: $total tests, $skipped skipped (reports retained), no failures/errors"
+          } finally {
+            $env:LOCALAPPDATA = $original
+            Remove-Item Env:MP_DIAG_LOCALAPPDATA_PHYSICAL -ErrorAction SilentlyContinue
+            # Never recurse through a junction. Only delete the exact newly owned alias.
+            if (Test-Path -LiteralPath $alias) {
+              $item = Get-Item -LiteralPath $alias
+              if ($item.LinkType -ne 'Junction' -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Refusing cleanup: owned alias is no longer a junction'
+              }
+              [IO.Directory]::Delete($alias, $false)
+            }
+            if ((Get-Content -LiteralPath $marker -Raw) -ne 'owned junction target') {
+              throw 'The owned target marker did not survive removal of the alias'
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: mp3729-native-junction-${{ github.run_id }}
+          if-no-files-found: error
+          path: build/audit/mp3729-redirect
