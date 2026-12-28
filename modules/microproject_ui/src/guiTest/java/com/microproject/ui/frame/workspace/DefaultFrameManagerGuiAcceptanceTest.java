@@ -355,8 +355,10 @@ class DefaultFrameManagerGuiAcceptanceTest {
 	void robotSwitchesBetweenTwoOpenProjectsWithoutMixingFrames() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		DefaultFrameManager[] manager = new DefaultFrameManager[1];
-		TestNamedFrame first = new TestNamedFrame("first", "Project Alpha");
-		TestNamedFrame second = new TestNamedFrame("second", "Project Beta");
+		TestNamedFrame first = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+			() -> new TestNamedFrame("first", "Project Alpha"));
+		TestNamedFrame second = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+			() -> new TestNamedFrame("second", "Project Beta"));
 		JComboBox<?>[] selector = new JComboBox<?>[1];
 		JPanel[] container = new JPanel[1];
 		SwingUtilities.invokeAndWait(() -> {
