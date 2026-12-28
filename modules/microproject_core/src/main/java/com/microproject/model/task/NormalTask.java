@@ -2958,7 +2958,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		List<Assignment> workAssignments = new ArrayList<>();
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
-			if (assignment.getResource().getResourceTypeKind() == ResourceType.Kind.WORK)
+			if (assignment.isLabor())
 				workAssignments.add(assignment);
 		}
 		return workAssignments;
