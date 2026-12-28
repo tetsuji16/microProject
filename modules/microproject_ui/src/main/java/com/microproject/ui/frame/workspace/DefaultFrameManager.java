@@ -56,6 +56,7 @@ import javax.swing.RootPaneContainer;
 import javax.swing.ListCellRenderer;
 
 import com.microproject.ui.frame.DocumentFrame;
+import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.frame.DocumentTitles;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
@@ -101,6 +102,7 @@ public class DefaultFrameManager implements FrameManager {
 	public void cleanUp() {
 		for (Object frame : getAllFrames()) {
 			((DocumentFrame)frame).cleanUp();
+			DocumentSelectedEvent.forgetClosedFrame((DocumentFrame) frame);
 		}
 		projectComboBox.removeAll();
 		for (Map.Entry<Window, WindowFocusListener> entry : documentWindowFocusListeners.entrySet())
@@ -732,6 +734,7 @@ public class DefaultFrameManager implements FrameManager {
 		}
 		else container.remove(frame);
 		((DocumentFrame)frame).cleanUp();
+		DocumentSelectedEvent.forgetClosedFrame((DocumentFrame) frame);
 		if (wasPrevious)
 			previous = null;
 		if (frame == primaryFrame && documentWindows.isEmpty()) {

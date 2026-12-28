@@ -73,9 +73,8 @@
 
 package com.microproject.ui.menu.resource;
 
-import java.awt.Event;
-import java.awt.event.KeyEvent;
 import java.net.URL;
+import java.util.Locale;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
@@ -236,130 +235,36 @@ public class MenuFactory extends ResourceManager {
      * @param str a string
      */
     protected KeyStroke toKeyStroke(String str) {
-        int    state = 0;
-        int    code  = 0;
-        int    modif = 0;
-        int    i     = 0;
-
-        while (state != 100 && i < str.length()) {
-            char curr = Character.toUpperCase(str.charAt(i));
-            
-            switch (state) {
-            case 0 :
-                code = curr;
-                state = switch (curr) {
-					case 'C' -> 1;
-					case 'A' -> 5;
-					case 'M' -> 8;
-					case 'S' -> 12;
-					default -> 100;
-                };
-                break;
-
-            case 1 : state = (curr == 'T') ? 2 : 100; break;
-            case 2 : state = (curr == 'R') ? 3 : 100; break;
-            case 3 : state = (curr == 'L') ? 4 : 100; break;
-            case 4 : state = (curr == '+') ? 0 : 100;
-                if (state == 0) {
-                    modif |= Event.CTRL_MASK;
-                }
-                break;
-            case 5 : state = (curr == 'L') ? 6 : 100; break;
-            case 6 : state = (curr == 'T') ? 7 : 100; break;
-            case 7 : state = (curr == '+') ? 0 : 100;
-                if (state == 0) {
-                    modif |= Event.ALT_MASK;
-                }
-                break;
-            case 8 : state = (curr == 'E') ? 9 : 100; break;
-            case 9 : state = (curr == 'T') ? 10: 100; break;
-            case 10: state = (curr == 'A') ? 11: 100; break;
-            case 11: state = (curr == '+') ? 0 : 100;
-                if (state == 0) {
-                    modif |= Event.META_MASK;
-                }
-                break;
-            case 12: state = (curr == 'H') ? 13: 100; break;
-            case 13: state = (curr == 'I') ? 14: 100; break;
-            case 14: state = (curr == 'F') ? 15: 100; break;
-            case 15: state = (curr == 'T') ? 16: 100; break;
-            case 16: state = (curr == '+') ? 0 : 100;
-                if (state == 0) {
-                    modif |= Event.SHIFT_MASK;
-                }
-                break;
+        // Resource syntax requires one or more modifier words and exactly one key.
+        // Java's own KeyStroke parser owns the final key-code/modifier conversion.
+        String[] parts = str.split("\\+", -1);
+        if (parts.length < 2) return null;
+        StringBuilder swing = new StringBuilder();
+        for (int i = 0; i < parts.length - 1; i++) {
+            String modifier = parts[i].toLowerCase(Locale.ROOT);
+            switch (modifier) {
+                case "ctrl", "alt", "meta", "shift" -> swing.append(modifier).append(' ');
+                default -> { return null; }
             }
-            i++;
         }
-        if (code > 0 && modif > 0) {
-        	
-        	String rest = str.substring(i-1);
-        	if (rest.equals("F1"))
-        		code = KeyEvent.VK_F1;
-        	else if (rest.equals("F2"))
-        		code = KeyEvent.VK_F2;
-        	else if (rest.equals("F3"))
-        		code = KeyEvent.VK_F3;
-        	else if (rest.equals("F4"))
-        		code = KeyEvent.VK_F4;
-        	else if (rest.equals("F5"))
-        		code = KeyEvent.VK_F5;
-        	else if (rest.equals("F6"))
-        		code = KeyEvent.VK_F6;
-        	else if (rest.equals("F7"))
-        		code = KeyEvent.VK_F7;
-        	else if (rest.equals("F8"))
-        		code = KeyEvent.VK_F8;
-        	else if (rest.equals("F9"))
-        		code = KeyEvent.VK_F9;
-        	else if (rest.equals("F10"))
-        		code = KeyEvent.VK_F10;
-        	else if (rest.equals("F11"))
-        		code = KeyEvent.VK_F11;
-        	else if (rest.equals("F12"))
-        		code = KeyEvent.VK_F12;
-        	else {
-	            if (i < str.length()) {
-	                char curr = Character.toUpperCase(str.charAt(i));
-	                switch (code) {
-	                case 'U':
-	                    if (str.length() - i != 1 || curr != 'P') {
-	                        break;
-	                    }
-	                    code = KeyEvent.VK_UP;
-	                    break;
-	                case 'L':
-	                    if (str.length() - i != 3 ||
-	                        curr != 'E' ||
-	                        Character.toUpperCase(str.charAt(i + 1)) != 'F' ||
-	                        Character.toUpperCase(str.charAt(i + 2)) != 'T') {
-	                        break;
-	                    }
-	                    code = KeyEvent.VK_LEFT;
-	                    break;
-	                case 'D':
-	                    if (str.length() - i != 3 ||
-	                        curr != 'O' ||
-	                        Character.toUpperCase(str.charAt(i + 1)) != 'W' ||
-	                        Character.toUpperCase(str.charAt(i + 2)) != 'N') {
-	                        break;
-	                    }
-	                    code = KeyEvent.VK_DOWN;
-	                    break;
-	                case 'R':
-	                    if (str.length() - i != 4 ||
-	                        curr != 'I' ||
-	                        Character.toUpperCase(str.charAt(i + 1)) != 'G' ||
-	                        Character.toUpperCase(str.charAt(i + 2)) != 'H' ||
-	                        Character.toUpperCase(str.charAt(i + 3)) != 'T') {
-	                        break;
-	                    }
-	                    code = KeyEvent.VK_RIGHT;
-	                }
-	            }
-        	}
-            return KeyStroke.getKeyStroke(code, modif);
-        }
-        return null;
+
+        String key = parts[parts.length - 1].toUpperCase(Locale.ROOT);
+        // Retain single-character keys whose historical character codes are
+        // the corresponding Java virtual keys, plus documented function/arrows.
+        key = switch (key) {
+            case " " -> "SPACE";
+            case "," -> "COMMA";
+            case "-" -> "MINUS";
+            case "." -> "PERIOD";
+            case "/" -> "SLASH";
+            case ";" -> "SEMICOLON";
+            case "=" -> "EQUALS";
+            case "[" -> "OPEN_BRACKET";
+            case "\\" -> "BACK_SLASH";
+            case "]" -> "CLOSE_BRACKET";
+            default -> key.matches("[A-Z0-9]|F([1-9]|1[0-2])|UP|DOWN|LEFT|RIGHT") ? key : null;
+        };
+        if (key == null) return null;
+        return KeyStroke.getKeyStroke(swing.append("pressed ").append(key).toString());
     }
 }
