@@ -204,6 +204,9 @@ final class DocumentCloseCommands {
 			}
 			frame.onClose();
 			manager.forgetFocusAfterQuestion(frame);
+			DocumentFrame survivor = manager.getCurrentFrame();
+			if (survivor != null && survivor != frame && survivor.getProject().getResourcePool() == project.getResourcePool())
+				survivor.refreshUndoButtonsSafely();
 
 
 		}

@@ -99,6 +99,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private final UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
 	private final ProjectFactory previousFactory = ProjectFactory.getInstance();
 	private Field factoryField;
+	private ProjectFactory fixtureFactory;
 	private final AtomicReference<Path> saveTarget = new AtomicReference<>();
 	private final Alerts alerts = new Alerts();
 	private MainRibbonFrame window;
@@ -110,16 +111,34 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		// factory; do not include any models installed by a separate GUI test.
 		factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
 		factoryField.setAccessible(true);
-		factoryField.set(null, ProjectFactory.createInstance());
+		fixtureFactory = ProjectFactory.createInstance();
+		factoryField.set(null, fixtureFactory);
 	}
 
 	@AfterEach
 	void cleanUp() throws Exception {
-		if (window != null) SwingUtilities.invokeAndWait(() -> {
-			for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox) open.dispose();
-			if (window.getGraphicManager() != null) window.getGraphicManager().cleanUp();
-			window.dispose();
-		});
+		LocaleFixtureCollaborationCleanup collaboration = new LocaleFixtureCollaborationCleanup();
+		assertAll("locale fixture cleanup",
+			() -> SwingUtilities.invokeAndWait(() -> {
+				// Workspace rebuild carries the same model/session to the new window.
+				// Capture exact fixture-owned sessions before destroying its frames.
+				if (fixtureFactory != null) fixtureFactory.getPortfolio().forProjects(collaboration::capture);
+				if (window != null) {
+					GraphicManager manager = window.getGraphicManager();
+					if (manager != null && manager.getProjectFactory() == fixtureFactory)
+						manager.getOpenDocumentFrames().forEach(frame -> collaboration.capture(frame.getProject()));
+					for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox) open.dispose();
+					if (manager != null) manager.cleanUp();
+					window.dispose();
+				}
+			}),
+			// A frame disposal is not a document close. Stop and join only those
+			// sessions before JUnit removes the temporary files, off the EDT.
+			collaboration::stopAndAwait,
+			this::restoreFixtureState);
+	}
+
+	private void restoreFixtureState() throws Exception {
 		SessionFactory.getInstance().setJobQueue(previousQueue);
 		UiServices.setFileChooserProvider(previousChooser);
 		Alert.setPresenter(new SwingAlertPresenter());

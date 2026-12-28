@@ -336,13 +336,7 @@ public class LocalSession extends AbstractSession{
     	}
     	opt.setFileName(resolvedFileName);
     	if (opt.getImporter() == null) {
-			if (FileHelper.isPodFile(resolvedFileName)) {
-				opt.setImporter(LOCAL_PROJECT_IMPORTER);
-			} else if (FileHelper.isMpoFile(resolvedFileName)) {
-				opt.setImporter(MPO_PROJECT_IMPORTER);
-    		} else {
-    			opt.setImporter(MICROSOFT_PROJECT_IMPORTER);
-    		}
+			opt.setImporter(resolveLoadImporter(resolvedFileName));
     	}
 		final String selectedFile = resolvedFileName;
 		final boolean fileBacked = opt.getFileInputStream() == null;
@@ -801,6 +795,17 @@ public class LocalSession extends AbstractSession{
 		return com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(save, selectedFileName, getJobQueue().getComponent());
     }
     
+	/**
+	 * Default importer for a selected local file. Unknown extensions retain the
+	 * historical external-reader fallback; explicit importer selections bypass
+	 * this resolver. Save/recovery selection has its own separate contract.
+	 */
+	public static String resolveLoadImporter(String fileName) {
+		if (FileHelper.isPodFile(fileName)) return LOCAL_PROJECT_IMPORTER;
+		if (FileHelper.isMpoFile(fileName)) return MPO_PROJECT_IMPORTER;
+		return MICROSOFT_PROJECT_IMPORTER;
+	}
+
 	/** Selects the exporter for an ordinary user save; POD is read-only. */
 	public static String resolveUserSaveImporter(String fileName) {
 		if (FileHelper.isPodFile(fileName))

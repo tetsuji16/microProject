@@ -102,6 +102,27 @@ class ManualActualWorkUsageTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"task-parent", "task-assignment", "resource-assignment"})
+    void editorOpenedBeforeManualModeCannotCommitAfterModeChanges(String rowKind) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try (Fixture f = fixture(rowKind, false, "Field.actualWork")) {
+                assertTrue(type(f, "1"));
+                assertEquals(HOUR, Duration.millis(f.assignment.getActualWork(null)));
+                assertTrue(f.sheet.editCellAt(f.row, f.sheet.convertColumnIndexToView(f.column),
+                    new MouseEvent(f.sheet, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 0, 0, 2, false)));
+                ((JTextField) f.sheet.getEditorComponent()).setText("3");
+                f.task.setManuallyScheduled(true);
+                f.project.markSaved();
+                f.undo.clear();
+                var before = snapshot(f);
+                assertFalse(f.model().isCellEditable(f.row, f.column));
+                if (f.sheet.isEditing()) f.sheet.getCellEditor().stopCellEditing();
+                assertEquals(before, snapshot(f), "commit after mode change cannot change recorded actuals or history");
+            }
+        });
+    }
+
     private static boolean type(Fixture f, String text) {
         boolean opened = f.sheet.editCellAt(f.row, f.sheet.convertColumnIndexToView(f.column),
             new MouseEvent(f.sheet, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 0, 0, 2, false));
@@ -117,12 +138,15 @@ class ManualActualWorkUsageTest {
             Duration.millis(f.task.getWork(null)), Duration.millis(f.assignment.getWork(null)),
             f.task.getStart(), f.task.getEnd(), f.task.getActualStart(), f.task.getActualFinish(),
             f.task.getPercentComplete(), f.project.getMutationState().revision(), f.project.isDirty(),
+            f.project.isGroupDirty(), f.assignment.getStart(), f.assignment.getEnd(),
+            f.assignment.getActualStart(), millis(f.model().getValueAt(f.row, f.column)),
             List.copyOf(f.undo.getEditNames()));
     }
 
     private record Snapshot(long taskActual, long assignmentActual, long taskWork, long assignmentWork,
             long start, long finish, long actualStart, long actualFinish, double percent,
-            long revision, boolean dirty, List<String> history) { }
+            long revision, boolean dirty, boolean groupDirty, long assignmentStart, long assignmentFinish,
+            long assignmentActualStart, long bucketActual, List<String> history) { }
 
     private static long millis(Object value) {
         return value == null ? 0L : Duration.millis(((Duration) value).getEncodedMillis());

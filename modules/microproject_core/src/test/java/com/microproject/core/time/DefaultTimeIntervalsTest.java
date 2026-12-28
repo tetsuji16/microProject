@@ -25,6 +25,8 @@ package com.microproject.core.time;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class DefaultTimeIntervalsTest {
@@ -61,5 +63,33 @@ class DefaultTimeIntervalsTest {
 		assertEquals(12, intervals.getStart());
 		assertEquals(34, intervals.getEnd());
 		assertEquals(new DefaultTimeInterval(12, 34), intervals.getIntervals().iterator().next());
+	}
+
+	@Test
+	void unionCoalescesOverlappingAndTouchingIntervals() {
+		DefaultTimeIntervals intervals = new DefaultTimeIntervals();
+		intervals.addInterval(new DefaultTimeInterval(0, 10));
+		intervals.addInterval(new DefaultTimeInterval(20, 30));
+
+		intervals.union(10, 20);
+
+		assertEquals(1, intervals.size());
+		assertEquals(List.of(new DefaultTimeInterval(0, 30)), List.copyOf(intervals.getIntervals()));
+	}
+
+	@Test
+	void unionKeepsSeparatedIntervalsAndExpandsAcrossEveryOverlap() {
+		DefaultTimeIntervals intervals = new DefaultTimeIntervals();
+		intervals.addInterval(new DefaultTimeInterval(0, 10));
+		intervals.addInterval(new DefaultTimeInterval(20, 30));
+		intervals.addInterval(new DefaultTimeInterval(40, 50));
+
+		intervals.union(5, 45);
+
+		assertEquals(List.of(new DefaultTimeInterval(0, 50)), List.copyOf(intervals.getIntervals()));
+
+		intervals.union(60, 70);
+		assertEquals(List.of(new DefaultTimeInterval(0, 50), new DefaultTimeInterval(60, 70)),
+				List.copyOf(intervals.getIntervals()));
 	}
 }

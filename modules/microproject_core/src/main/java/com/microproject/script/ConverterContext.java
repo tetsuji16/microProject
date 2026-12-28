@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.script;
 
+import java.util.function.Function;
+
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.transform.TransformList;
 import com.microproject.node.transform.filtering.NodeFilter;
@@ -190,8 +192,7 @@ public class  ConverterContext implements Cloneable{
 	public SpreadSheetFieldArray retrieveFieldArray(){ //to "retrieve" avoid "get"
 		if (fieldArrayInitialized) return fieldArray;
 		fieldArrayInitialized=true;
-		if (fieldArrayId==null) return null;
-		fieldArray=FieldArrayUtil.getFieldArray(type, fieldArrayId);
+		fieldArray=retrieve(fieldArrayId, id -> FieldArrayUtil.getFieldArray(type, id));
 		return fieldArray;
 	}
 
@@ -200,8 +201,7 @@ public class  ConverterContext implements Cloneable{
 	public SpreadSheetFieldArray retrieveHiddenFieldArray(){ //to "retrieve" avoid "get"
 		if (hiddenFieldArrayInitialized) return hiddenFieldArray;
 		hiddenFieldArrayInitialized=true;
-		if (hiddenFieldArrayId==null) return null;
-		hiddenFieldArray=FieldArrayUtil.getHiddenFieldArray(type, hiddenFieldArrayId);
+		hiddenFieldArray=retrieve(hiddenFieldArrayId, id -> FieldArrayUtil.getHiddenFieldArray(type, id));
 		return hiddenFieldArray;
 	}
 
@@ -210,11 +210,19 @@ public class  ConverterContext implements Cloneable{
 	public NodeFilter retrieveFilter(){ //to "retrieve" avoid "get"
 		if (filterInitialized) return filter;
 		filterInitialized=true;
-		if (filterId==null) return null;
-		filter=(NodeFilter)TransformList.getInstance("report_filters").getTransform(filterId);
-		if (filter==null) filter=(NodeFilter)TransformList.getInstance("user_filters").getTransform(filterId);
-		if (filter==null) filter=(NodeFilter)TransformList.getInstance("hidden_filters").getTransform(filterId);
+		filter=retrieve(filterId, this::findFilter);
 		return filter;
+	}
+
+	private static <T> T retrieve(String id, Function<String, T> lookup) {
+		return id == null ? null : lookup.apply(id);
+	}
+
+	private NodeFilter findFilter(String id) {
+		NodeFilter result=(NodeFilter)TransformList.getInstance("report_filters").getTransform(id);
+		if (result==null) result=(NodeFilter)TransformList.getInstance("user_filters").getTransform(id);
+		if (result==null) result=(NodeFilter)TransformList.getInstance("hidden_filters").getTransform(id);
+		return result;
 	}
 
 	public String toString(){

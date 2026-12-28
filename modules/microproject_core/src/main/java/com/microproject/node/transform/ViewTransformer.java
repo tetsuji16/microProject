@@ -273,8 +273,11 @@ public class ViewTransformer{
     private CommonTransform getTransform(String listName,String id){
     	TransformList list=TransformList.getInstance(listName);
     	if (list==null) return null;
-		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> list.newTransform(id));
-    	if (transform!=null) transform.askForParameters();
+		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> {
+			CommonTransform created = list.newTransform(id);
+			if (created != null) created.askForParameters();
+			return created;
+		});
     	return transform;
     }
 
@@ -330,6 +333,34 @@ public class ViewTransformer{
     private String committedUserFilterId = FILTER_NONE_ID;
     private Object userFilterRequestOwner = new Object();
 
+    /** Resolves a user filter without changing the committed instance or cache during a modal callback. */
+    private NodeFilter resolveUserFilter(String id) {
+        TransformList list = TransformList.getInstance("user_filters");
+        if (list == null) return null;
+        NodeFilter previous = java.util.Objects.equals(committedUserFilterId, id)
+            ? userFilter : (NodeFilter) ownTransforms.get("user_filters/" + id);
+        if (previous != null && previous.getParameters() == null) return previous;
+        NodeFilter draft = (NodeFilter) list.newTransform(id);
+        if (draft == null || draft.getParameters() == null) return draft;
+        if (previous != null) {
+            for (TransformParameter parameter : draft.getParameters()) {
+                Object value = previous.getParameter(parameter.getId());
+                if (value != null) {
+                    parameter.setValue(value);
+                    draft.setParameter(parameter);
+                }
+            }
+        }
+        // The provider binds into this private draft; it may run a nested EDT loop.
+        // A print projection can adopt the old instance during that loop, so neither
+        // the committed filter nor the per-view cache may be mutated here.
+        draft.askForParameters();
+        // Cancel does not bind any new values. Keep the old instance in that case
+        // (or if the answer made no change).
+        return previous != null && java.util.Objects.equals(previous.getParametersMap(), draft.getParametersMap())
+            ? previous : draft;
+    }
+
     public NodeFilter getUserFilter() {
         // Asking for parameters opens a modal dialog and runs a nested EDT loop. A
         // repaint/projection in that loop must read the last committed filter, not
@@ -342,12 +373,13 @@ public class ViewTransformer{
                 Object requestOwner = userFilterRequestOwner;
                 userFilterIdDirty = false;
                 try {
-                    NodeFilter selected = (NodeFilter) getTransform("user_filters", requestedId);
+                    NodeFilter selected = resolveUserFilter(requestedId);
                     // A new choice, including a committed projection adopted by showLike,
                     // must not be replaced by the old dialog when it finally returns.
                     if (userFilterRequestOwner == requestOwner) {
                         committedUserFilterId = requestedId;
                         userFilter = selected;
+                        if (selected != null) ownTransforms.put("user_filters/" + requestedId, selected);
                     }
                 } catch (RuntimeException | Error failure) {
                     if (userFilterRequestOwner == requestOwner) userFilterIdDirty = true;
@@ -359,6 +391,66 @@ public class ViewTransformer{
             resolvingUserFilter = false;
         }
     }
+    /** A view-only workspace value. No runtime filter, callback or unfinished modal input is retained. */
+    public String[] captureUserFilterState() {
+        String id = getUserFilterId();
+        if (id == null || FILTER_NONE_ID.equals(id)) return new String[] { FILTER_NONE_ID };
+        if (filters == null || !filters.contains(id)) return null;
+        TransformList list = TransformList.getInstance("user_filters");
+        CommonTransformFactory factory = list == null ? null : list.getFactory(id);
+        if (factory == null) return null;
+        if (factory.getParameters() == null) return new String[] { id };
+        if (!id.equals(committedUserFilterId) || userFilter == null || userFilter.getParameters() == null) return null;
+        List<String> state = new ArrayList<>();
+        state.add(id);
+        for (TransformParameter parameter : userFilter.getParameters()) {
+            Object value = userFilter.getParameter(parameter.getId());
+            if (!(value instanceof Long number)) return null;
+            state.add(parameter.getId());
+            state.add(number.toString());
+        }
+        return state.toArray(String[]::new);
+    }
+
+    /** Recreates a configured filter from validated values, without a parameter dialog. */
+    public boolean restoreUserFilterState(String[] state) {
+        if (state == null || state.length == 0 || state.length % 2 == 0 || state[0] == null) return false;
+        String id = state[0];
+        if (filters == null || !filters.contains(id)) return false;
+        if (FILTER_NONE_ID.equals(id)) {
+            if (state.length != 1) return false;
+            userFilterId = committedUserFilterId = id;
+            userFilter = null;
+            userFilterRequestOwner = new Object();
+            userFilterIdDirty = false;
+            fireTransformerChanged(this);
+            return true;
+        }
+        TransformList list = TransformList.getInstance("user_filters");
+        if (list == null || !(list.newTransform(id) instanceof NodeFilter restored)) return false;
+        List<TransformParameter> parameters = restored.getParameters();
+        if (state.length != 1 + 2 * (parameters == null ? 0 : parameters.size())) return false;
+        if (parameters != null) {
+            for (int index = 0; index < parameters.size(); index++) {
+                TransformParameter parameter = parameters.get(index);
+                if (!parameter.getId().equals(state[2 * index + 1])) return false;
+                try {
+                    parameter.setValue(Long.valueOf(state[2 * index + 2]));
+                } catch (NumberFormatException invalid) {
+                    return false;
+                }
+                restored.setParameter(parameter);
+            }
+        }
+        ownTransforms.put("user_filters/" + id, restored);
+        userFilterId = committedUserFilterId = id;
+        userFilter = restored;
+        userFilterRequestOwner = new Object();
+        userFilterIdDirty = false;
+        fireTransformerChanged(this);
+        return true;
+    }
+
     public void setUserFilter(NodeFilter userFilter) {
         this.userFilter = userFilter;
     }
@@ -405,6 +497,7 @@ public class ViewTransformer{
         // Copy only the last committed ID and its matching resolved filter.
         userFilterId = committedUserFilterId = other.committedUserFilterId;
         userFilter = otherFilter;
+        if (otherFilter != null) ownTransforms.put("user_filters/" + userFilterId, otherFilter);
         userFilterRequestOwner = new Object();
         userFilterIdDirty = false;
         setCanonicalTaskSortSpec(other.taskSortSpec);

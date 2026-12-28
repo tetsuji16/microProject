@@ -23,101 +23,32 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.calendar;
 
-import java.util.Calendar;
-import java.util.Collection;
-import java.util.Iterator;
-import java.util.TreeSet;
+import java.util.List;
 
-import org.jdesktop.swing.calendar.DateSpan;
-
+import com.microproject.contrib.calendar.CalendarRanges;
 import com.microproject.contrib.calendar.ContribIntervals;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.util.DateTime;
 
-/**
- *
- */
-public class Intervals extends TreeSet<HasStartAndEnd> implements HasStartAndEnd{
+public class Intervals extends CalendarRanges<HasStartAndEnd> implements HasStartAndEnd {
 	private static final long serialVersionUID = 8034271239891113511L;
 
-	/**
-	 *
-	 */
-	public Intervals(ContribIntervals c) {
-		super((d1, d2) -> {
-			if (d1.getStart() < d2.getStart() || (d1.getStart() == d2.getStart() && d1.getEnd() < d2.getEnd())) return -1;
-			else if (d1.getStart() > d2.getStart() || (d1.getStart() == d2.getStart() && d1.getEnd() > d2.getEnd())) return 1;
-			else return 0;
-		});
-		if (c!=null)
-			for (Object interval : c) {
-				DateSpan d=(DateSpan)interval;
-				super.add(new CalendarInterval(d.getStart(),d.getEnd()));
-			}
+	public Intervals(ContribIntervals source) {
+		super(HasStartAndEnd::getStart, HasStartAndEnd::getEnd);
+		if (source != null)
+			addAll(snapshot(source));
 	}
 
-
-	protected HasStartAndEnd createInterval(long start,long end) {
-		return new CalendarInterval(start,end);
-	}
-	protected HasStartAndEnd mergeIntervals(HasStartAndEnd i1,HasStartAndEnd i2) {
-		return new CalendarInterval(Math.min(i1.getStart(),i2.getStart()),Math.max(i1.getEnd(),i2.getEnd()));
+	static List<CalendarInterval> snapshot(ContribIntervals source) {
+		return source.stream().map(span -> new CalendarInterval(span.getStart(), span.getEnd())).toList();
 	}
 
-
-	public boolean add(HasStartAndEnd o) {
-		HasStartAndEnd toAdd=o;
-		for (Iterator<HasStartAndEnd> i=iterator(); i.hasNext();) {
-			HasStartAndEnd interval=i.next();
-			if (interval.getEnd()<toAdd.getStart()) {
-				continue;
-			}
-			if (interval.getStart()>toAdd.getEnd()) {
-				break;
-			}
-			toAdd = mergeIntervals(toAdd, interval);
-			i.remove();
-		}
-		return super.add(toAdd);
+	@Override
+	protected HasStartAndEnd createInterval(long start, long end) {
+		return new CalendarInterval(start, end);
 	}
 
-	public boolean addAll(Collection<? extends HasStartAndEnd> c) {
-		if (c==null) return false;
-		boolean added=false;
-		for (HasStartAndEnd interval : c) {
-			if (super.add(interval)) added=true;
-		}
-		return added;
+	void eliminateWeekdayDuplicates(boolean[] weekdays) {
+		removeSelectedWeekdays(weekdays, DateTime.calendarInstance());
 	}
-
-	public long getEnd() {
-		return (size()==0)?-1:last().getEnd();
-	}
-	public long getStart() {
-		return (size()==0)?-1:first().getStart();
-	}
-
-	public boolean containsDate(long date){
-		for (HasStartAndEnd interval : this) { //a more optimized version can be found
-			if (interval.getStart()<=date&&date<=interval.getEnd()) return true;
-		}
-		return false;
-	}
-
-	void eliminateWeekdayDuplicates(boolean weekDays[]) {
-		Calendar cal = DateTime.calendarInstance();
-		for (Iterator<HasStartAndEnd> i=iterator();i.hasNext();){ //a more optimized version can be found
-			HasStartAndEnd interval=i.next();
-			cal.setTimeInMillis(interval.getStart());
-			int dayOfWeek = cal.get(Calendar.DAY_OF_WEEK) -1;
-
-			// remove any days which correspond to a selected week day
-			for (int d = 0; d < 7; d++) {
-				if (weekDays[d] && d == dayOfWeek) {
-					i.remove();
-				}
-			}
-		}
-	}
-
 }

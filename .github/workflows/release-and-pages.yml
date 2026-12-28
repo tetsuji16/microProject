@@ -492,7 +492,7 @@ jobs:
           "run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$env:GITHUB_SHA" |
             Out-File -FilePath (Join-Path $logs 'japanese-ime-candidate.txt') -Encoding utf8
 
-      - name: Run all physical Japanese IME journeys
+      - name: Run both physical Japanese IME journeys
         shell: pwsh
         timeout-minutes: 55
         run: >-

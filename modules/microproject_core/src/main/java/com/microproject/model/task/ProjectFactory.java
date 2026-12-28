@@ -1950,10 +1950,15 @@ public class ProjectFactory {
 			Project p = (Project) node.getImpl();
 			if (resolveExternalPathsHere) portfolio.handleExternalTasks(p, false, false);
 			p.getResourcePool().removeProject(p);
+			DirectSharedPoolClose.retireAssignments(p);
 			p.disconnect();
+			if (p.getUndoController() != null) p.getUndoController().retireOwner(p);
+			if (p.getResourcePool().getUndoController() != null) p.getResourcePool().getUndoController().retireOwner(p);
 			closing.add(p);
 		}
 		removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
+		for (Project p : closing)
+			com.microproject.model.resource.ResourcePoolFactory.getInstance().retireClosedPool(p.getResourcePool());
 		for (Project p : closing)
 			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
 				() -> portfolio.getObjectEventManager().fireDeleteEvent(this, p));

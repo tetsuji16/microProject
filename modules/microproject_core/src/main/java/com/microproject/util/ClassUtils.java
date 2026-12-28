@@ -30,7 +30,7 @@ import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.HashMap;
+import java.util.Set;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -60,38 +60,6 @@ public class ClassUtils {
 	public static final Rate defaultRate = new Rate(1.0D);
 	public static final Rate defaultUnitlessRate = new Rate(1, TimeUnit.NON_TEMPORAL);
 
-
-	/**
-	 * Given a type, return its default value.  If type is unknown, a new one is constructed
-	 * @param clazz
-	 * @return
-	 */
-	public static Object getDefaultValueForType(Class<?> clazz) {
-		if (clazz == String.class)
-			return defaultString;
-		else if (clazz == Double.class || clazz == Double.TYPE)
-			return defaultDouble;
-		else if (clazz == Integer.class || clazz == Integer.TYPE)
-			return defaultInteger;
-		else if (clazz == Long.class || clazz == Long.TYPE)
-			return defaultLong;
-		else if (clazz == Float.class || clazz == Float.TYPE)
-			return defaultFloat;
-		else if (clazz == Boolean.class)
-			return defaultBoolean;
-		else if (clazz == Rate.class)
-			return defaultRate;
-		else {
-			try {
-				logger.info("making default for class " + clazz);
-				return clazz.getDeclaredConstructor().newInstance();
-			} catch (ReflectiveOperationException e) {
-				logger.log(Level.WARNING, "Failed to instantiate default value for " + clazz, e);
-			}
-			return null;
-		}
-	}
-	
 	public static boolean isDefaultValue(Object value) {
 		return (value == defaultLong
 			|| value == defaultDouble
@@ -111,35 +79,48 @@ public class ClassUtils {
 	public static final String STRING_MULTIPLE_VALUES = "";
 	public static final Double PERCENT_MULTIPLE_VALUES = Double.valueOf(-9876543.21); // a never used value used as flag to indicate multiple values
 	public static final Rate RATE_MULTIPLE_VALUES = new Rate();
-	/**
-	 * Given a type, return a value that signifies that there are multiple values.  This can occur in a dialog which works on multile objects at once.  If type is unknown, a new one is constructed
-	 * @param clazz
-	 * @return
-	 */
-	public static Object getMultipleValueForType(Class<?> clazz) {
-		if (clazz == String.class)
-			return STRING_MULTIPLE_VALUES;
-		else if (clazz == Double.class || clazz == Double.TYPE)
-			return DOUBLE_MULTIPLE_VALUES;
-		else if (clazz == Integer.class || clazz == Integer.TYPE)
-			return INTEGER_MULTIPLE_VALUES;
-		else if (clazz == Long.class || clazz == Long.TYPE)
-			return LONG_MULTIPLE_VALUES;
-		else if (clazz == Float.class || clazz == Float.TYPE)
-			return FLOAT_MULTIPLE_VALUES;
-		else if (clazz == Boolean.class)
-			return BOOLEAN_MULTIPLE_VALUES;
-		else if (clazz == Rate.class)
-			return RATE_MULTIPLE_VALUES;
-		else {
-			try {
-				return clazz.getDeclaredConstructor().newInstance();
-			} catch (ReflectiveOperationException e) {
-			}
+	// Selection markers are compared by identity, even when their numeric values coincide.
+	private record FieldValues(Object initial, Object multiple) {}
+
+	private static final Map<Class<?>, FieldValues> FIELD_VALUES = Map.of(
+			String.class, new FieldValues(defaultString, STRING_MULTIPLE_VALUES),
+			Double.class, new FieldValues(defaultDouble, DOUBLE_MULTIPLE_VALUES),
+			Integer.class, new FieldValues(defaultInteger, INTEGER_MULTIPLE_VALUES),
+			Long.class, new FieldValues(defaultLong, LONG_MULTIPLE_VALUES),
+			Float.class, new FieldValues(defaultFloat, FLOAT_MULTIPLE_VALUES),
+			Boolean.class, new FieldValues(defaultBoolean, BOOLEAN_MULTIPLE_VALUES),
+			Rate.class, new FieldValues(defaultRate, RATE_MULTIPLE_VALUES));
+
+	private static FieldValues fieldValues(Class<?> type) {
+		// Only numeric field primitives have predefined values.
+		if (type == double.class || type == int.class || type == long.class || type == float.class)
+			type = primitiveToObjectClass(type);
+		return FIELD_VALUES.get(type);
+	}
+
+	public static Object getDefaultValueForType(Class<?> type) {
+		FieldValues values = fieldValues(type);
+		if (values != null)
+			return values.initial();
+		logger.info("making default for class " + type);
+		return instantiate(type, true);
+	}
+
+	public static Object getMultipleValueForType(Class<?> type) {
+		FieldValues values = fieldValues(type);
+		return values == null ? instantiate(type, false) : values.multiple();
+	}
+
+	private static Object instantiate(Class<?> type, boolean reportFailure) {
+		try {
+			return type.getDeclaredConstructor().newInstance();
+		} catch (ReflectiveOperationException e) {
+			if (reportFailure)
+				logger.log(Level.WARNING, "Failed to instantiate default value for " + type, e);
 			return null;
 		}
 	}
-	
+
 	public static boolean isMultipleValue(Object value) {
 		if (value == null)
 			return false;
@@ -153,155 +134,90 @@ public class ClassUtils {
 			|| value == Duration.ZERO
 			|| value == DateTime.getZeroDate());
 	}
-	
-	
-	
-	/**
-	 * Get the corresponding object class from a primitive class
-	 * @param clazz primitive class
-	 * @return Object class.
-	 * @throws ClassCastException if class is unknown primitive
-	 */
-	public static Class<?> primitiveToObjectClass(Class<?> clazz) {
-		if (clazz == Boolean.TYPE)
-			return Boolean.class;
-		else if (clazz == Character.TYPE)
-			return Character.class;
-		else if (clazz == Byte.TYPE)
-			return Byte.class;
-		else if (clazz == Short.TYPE)
-			return Short.class;
-		else if (clazz == Integer.TYPE)
-			return Integer.class;
-		else if (clazz == Long.TYPE)
-			return Long.class;
-		else if (clazz == Float.TYPE)
-			return Float.class;
-		else if (clazz == Double.TYPE)
-			return Double.class;
-		throw new ClassCastException("Cannot convert class" + clazz + " to an object class");
-	}
-	
-/**
- * Convert a Double to an Object of a given class
- * @param value Double value to convert
- * @param clazz Class the class to convert to
- * @return an object of the given class
- * @throws IllegalArgumentException if the value is not convertible to the class
- */	public static Object doubleToObject(Double value, Class<?> clazz) {
-		if (clazz == Boolean.class)
-			return Boolean.valueOf(value.doubleValue() != 0.0);
-		else if (clazz == Byte.class)
-			return Byte.valueOf(value.byteValue());
-		else if (clazz == Short.class)
-			return Short.valueOf(value.shortValue());
-		else if (clazz == Integer.class)
-			return Integer.valueOf(value.intValue());
-		else if (clazz == Long.class)
-			return Long.valueOf(value.longValue());
-		else if (clazz == Float.class)
-			return Float.valueOf(value.floatValue());			
-		else if (clazz == Double.class)
-			return value;
-		else if (clazz == Money.class)
-			return Money.getInstance(value.doubleValue());
-		else if (clazz == Duration.class)
-			return Duration.getInstanceFromDouble(value);
-		else if (clazz == Work.class)
-			return Work.getWorkInstanceFromDouble(value);
-		
 
-		
-		throw new IllegalArgumentException("Class " + clazz + " cannot be converted from a Double");
+	private static final Map<Class<?>, Class<?>> BOXED_TYPES = Map.of(
+			boolean.class, Boolean.class, char.class, Character.class, byte.class, Byte.class,
+			short.class, Short.class, int.class, Integer.class, long.class, Long.class,
+			float.class, Float.class, double.class, Double.class);
+
+	public static Class<?> primitiveToObjectClass(Class<?> type) {
+		Class<?> boxed = type == null ? null : BOXED_TYPES.get(type);
+		if (boxed == null)
+			throw new ClassCastException("Cannot convert class" + type + " to an object class");
+		return boxed;
 	}
- 
-	public static java.lang.reflect.Field staticFieldFromFullName(String nameAndField) {
-		java.lang.reflect.Field cached = STATIC_FIELDS.get(nameAndField);
+
+	private record MemberName(String owner, String name) {
+		static MemberName parse(String qualifiedName) {
+			int dot = qualifiedName.lastIndexOf('.');
+			return new MemberName(qualifiedName.substring(0, dot), qualifiedName.substring(dot + 1));
+		}
+
+		Class<?> declaringClass() throws ClassNotFoundException {
+			return ClassUtils.forName(owner);
+		}
+	}
+
+	public static java.lang.reflect.Field staticFieldFromFullName(String qualifiedName) {
+		var cached = STATIC_FIELDS.get(qualifiedName);
 		if (cached != null)
 			return cached;
-		int lastDot = nameAndField.lastIndexOf(".");
-		String className = nameAndField.substring(0,lastDot);
-		String fieldName = nameAndField.substring(lastDot+1);
+		MemberName member = MemberName.parse(qualifiedName);
 		try {
-			java.lang.reflect.Field field = ClassUtils.forName(className).getDeclaredField(fieldName);
-			STATIC_FIELDS.putIfAbsent(nameAndField, field);
+			var field = member.declaringClass().getDeclaredField(member.name());
+			STATIC_FIELDS.putIfAbsent(qualifiedName, field);
 			return field;
-		} catch (SecurityException e) {
-			logger.log(Level.WARNING, "Failed to resolve static field " + nameAndField, e);
-		} catch (NoSuchFieldException e) {
-			logger.log(Level.WARNING, "Failed to resolve static field " + nameAndField, e);
-		} catch (ClassNotFoundException e) {
-			logger.log(Level.WARNING, "Failed to resolve static field " + nameAndField, e);
+		} catch (ReflectiveOperationException | SecurityException e) {
+			logger.log(Level.WARNING, "Failed to resolve static field " + qualifiedName, e);
+			return null;
 		}
-		return null;
 	}
-	
-	public static Method staticVoidMethodFromFullName(String nameAndField) {
-		return staticMethodFromFullName(nameAndField,null);
+
+	public static Method staticVoidMethodFromFullName(String qualifiedName) {
+		return staticMethodFromFullName(qualifiedName, null);
 	}
-	
-	public static Method staticMethodFromFullName(String nameAndField, Class<?>[] args) {
-		String cacheKey = nameAndField + Arrays.toString(args == null ? new Class<?>[0] : args);
-		Method cached = STATIC_METHODS.get(cacheKey);
+
+	public static Method staticMethodFromFullName(String qualifiedName, Class<?>[] args) {
+		Class<?>[] parameters = args == null ? new Class<?>[0] : args;
+		String key = qualifiedName + Arrays.toString(parameters);
+		Method cached = STATIC_METHODS.get(key);
 		if (cached != null)
 			return cached;
-		int lastDot = nameAndField.lastIndexOf(".");
-		String className = nameAndField.substring(0,lastDot);
-		String methodName = nameAndField.substring(lastDot+1);
+		MemberName member = MemberName.parse(qualifiedName);
 		try {
-			Method method = ClassUtils.forName(className).getDeclaredMethod(methodName, args);
-			STATIC_METHODS.putIfAbsent(cacheKey, method);
+			Method method = member.declaringClass().getDeclaredMethod(member.name(), parameters);
+			STATIC_METHODS.putIfAbsent(key, method);
 			return method;
-		} catch (SecurityException e) {
-			logger.log(Level.WARNING, "Failed to resolve static method " + nameAndField, e);
-		} catch (ClassNotFoundException e) {
-			logger.log(Level.WARNING, "Failed to resolve static method " + nameAndField, e);
-		} catch (NoSuchMethodException e) {
-			logger.log(Level.WARNING, "Failed to resolve static method " + nameAndField, e);
+		} catch (ReflectiveOperationException | SecurityException e) {
+			logger.log(Level.WARNING, "Failed to resolve static method " + qualifiedName, e);
+			return null;
 		}
-		return null;
-	}	
-	/**
-	 * Set the array size of the custom field this applies to
-	 * @param boundsField
-	 */	
-		public static void setStaticField(String field, int value) {
-			try {
-				staticFieldFromFullName(field).setInt(null,value);
-			} catch (IllegalArgumentException e) {
-				logger.log(Level.WARNING, "Failed to set static int field " + field, e);
-			} catch (IllegalAccessException e) {
-				logger.log(Level.WARNING, "Failed to set static int field " + field, e);
-			}
-		}
-		
-		public static void setStaticField(String field, String value) {
-			try {
-				staticFieldFromFullName(field).set(null,value);
-			} catch (IllegalArgumentException e) {
-				logger.log(Level.WARNING, "Failed to set static field " + field, e);
-			} catch (IllegalAccessException e) {
-				logger.log(Level.WARNING, "Failed to set static field " + field, e);
-			}
-		}		
+	}
 
-		/**
-		 * Safe Class.forName.  See http://radio.weblogs.com/0112098/stories/2003/02/12/classfornameIsEvil.html
-		 * @param className
-		 * @return
-		 * @throws ClassNotFoundException
-		 */
-		public static Class<?> forName(String className) throws ClassNotFoundException {
-			Class<?> theClass = null;
-			try {
-			    theClass = Class.forName( className, true, Thread.currentThread().getContextClassLoader() );
-			}
-			catch (ClassNotFoundException e) {
-			    theClass = Class.forName( className );
-			}
-			return theClass;
+	public static void setStaticField(String field, int value) {
+		try {
+			staticFieldFromFullName(field).setInt(null, value);
+		} catch (IllegalArgumentException | IllegalAccessException e) {
+			logger.log(Level.WARNING, "Failed to set static int field " + field, e);
 		}
-		
+	}
+
+	public static void setStaticField(String field, String value) {
+		try {
+			staticFieldFromFullName(field).set(null, value);
+		} catch (IllegalArgumentException | IllegalAccessException e) {
+			logger.log(Level.WARNING, "Failed to set static field " + field, e);
+		}
+	}
+
+	public static Class<?> forName(String className) throws ClassNotFoundException {
+		try {
+			return Class.forName(className, true, Thread.currentThread().getContextClassLoader());
+		} catch (ClassNotFoundException e) {
+			return Class.forName(className);
+		}
+	}
+
 		public static boolean setSimpleProperty(Object bean, String name, Object value) {
 			try {
 				if (bean == null || name == null || name.isEmpty())
@@ -375,49 +291,22 @@ public class ClassUtils {
 			}
 		}
 		
-		private static Map<Class<?>, Comparator<Object>> comparatorMap = null;
-		private static final Comparator<Object> defaultTextComparator =
-				(o1, o2) -> ("" + o1).compareTo("" + o2);
+	private static final Set<Class<?>> NULLABLE_TYPES = Set.of(
+			String.class, Date.class, Integer.class, Long.class, Short.class, Float.class, Double.class,
+			Byte.class, Boolean.class, Money.class, Duration.class, Work.class, Rate.class);
+	private static final Comparator<Object> NULLABLE_ORDER = Comparator.nullsFirst(naturalComparator());
+	private static final Comparator<Object> TEXT_ORDER = Comparator.comparing(String::valueOf);
 
-		private static Comparator<Object> nullSafeNaturalComparator() {
-			return Comparator.nullsFirst(naturalComparator());
-		}
+	@SuppressWarnings("unchecked")
+	public static Comparator<Object> naturalComparator() {
+		return (Comparator<Object>) (Comparator<?>) Comparator.naturalOrder();
+	}
 
-		@SuppressWarnings("unchecked")
-		public static Comparator<Object> naturalComparator() {
-			return (Comparator<Object>) (Comparator<?>) Comparator.naturalOrder();
-		}
-
-		private static void registerComparator(Class<?> type, Comparator<Object> comparator) {
-			comparatorMap.put(type, comparator);
-		}
-
-		@SuppressWarnings("unchecked")
-		public static Comparator<Object> getComparator(Class<?> clazz) {
-			if (comparatorMap == null) {
-				comparatorMap = HashMap.newHashMap(13);
-				registerComparator(String.class, nullSafeNaturalComparator());
-				registerComparator(Date.class, nullSafeNaturalComparator());
-				registerComparator(Integer.class, nullSafeNaturalComparator());
-				registerComparator(Long.class, nullSafeNaturalComparator());
-				registerComparator(Short.class, nullSafeNaturalComparator());
-				registerComparator(Float.class, nullSafeNaturalComparator());
-				registerComparator(Double.class, nullSafeNaturalComparator());
-				registerComparator(Byte.class, nullSafeNaturalComparator());
-				registerComparator(Boolean.class, nullSafeNaturalComparator());
-				registerComparator(Money.class, nullSafeNaturalComparator());
-				registerComparator(Duration.class, nullSafeNaturalComparator());
-				registerComparator(Work.class, nullSafeNaturalComparator());
-				registerComparator(Rate.class, nullSafeNaturalComparator());
-			}
-			Comparator<Object> result = comparatorMap.get(clazz);
-			if (result == null) {
-				if (clazz != null && Comparable.class.isAssignableFrom(clazz))
-					return naturalComparator();
-				return defaultTextComparator;
-			}
-			return result;
-		}
-
-
+	public static Comparator<Object> getComparator(Class<?> type) {
+		if (type != null && NULLABLE_TYPES.contains(type))
+			return NULLABLE_ORDER;
+		if (type != null && Comparable.class.isAssignableFrom(type))
+			return naturalComparator();
+		return TEXT_ORDER;
+	}
 }
