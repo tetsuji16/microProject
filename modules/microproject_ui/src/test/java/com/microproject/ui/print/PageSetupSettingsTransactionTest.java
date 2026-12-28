@@ -6,6 +6,7 @@
 package com.microproject.ui.print;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -58,6 +59,238 @@ import com.microproject.util.Environment;
 import com.microproject.workspace.SavableToWorkspace;
 
 class PageSetupSettingsTransactionTest {
+
+	@Test
+	void customPaperAndPrinterResizeStayResponsiveInAnIsolatedJvm(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+		String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+		var javaExecutable = java.nio.file.Path.of(System.getProperty("java.home"), "bin", executable);
+		var home = java.nio.file.Files.createDirectory(root.resolve("home"));
+		var log = root.resolve("paper-resize.log");
+		var command = new ProcessBuilder(javaExecutable.toString(), "-Xmx512m", "-Djava.awt.headless=true",
+				"-Duser.home=" + home, "-Djava.io.tmpdir=" + home,
+				"-Djava.util.prefs.userRoot=" + home,
+				"-Duser.language=" + Locale.getDefault().getLanguage(),
+				"-Duser.country=" + Locale.getDefault().getCountry(),
+				"-Duser.timezone=" + java.util.TimeZone.getDefault().getID(),
+				"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+				"-cp", isolatedClassPath(), PageSetupSettingsTransactionTest.class.getName())
+				.redirectErrorStream(true).redirectOutput(log.toFile());
+		for (String key : List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"))
+			command.environment().remove(key);
+		for (String key : List.of("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+				"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"))
+			command.environment().put(key, home.toString());
+		var child = command.start();
+		try {
+			assertTrue(child.waitFor(60, java.util.concurrent.TimeUnit.SECONDS),
+					() -> "Paper-resize child hung: " + readChildLog(log));
+			assertEquals(0, child.exitValue(), () -> readChildLog(log));
+			assertTrue(readChildLog(log).lines().anyMatch(("PAGE_RESIZE_OK " + child.pid())::equals), () -> readChildLog(log));
+		} finally {
+			if (child.isAlive()) {
+				child.destroyForcibly();
+				assertTrue(child.waitFor(5, java.util.concurrent.TimeUnit.SECONDS), "Paper-resize child did not terminate");
+			}
+		}
+	}
+
+	private static String isolatedClassPath() throws Exception {
+		var paths = new java.util.LinkedHashSet<String>();
+		for (ClassLoader loader = PageSetupSettingsTransactionTest.class.getClassLoader();
+				loader != null; loader = loader.getParent()) {
+			if (loader instanceof java.net.URLClassLoader urls)
+				for (var url : urls.getURLs())
+					if ("file".equals(url.getProtocol())) paths.add(java.nio.file.Path.of(url.toURI()).toString());
+		}
+		for (String entry : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
+			paths.add(java.nio.file.Path.of(entry).toAbsolutePath().toString());
+		return String.join(java.io.File.pathSeparator, paths);
+	}
+
+	private static String readChildLog(java.nio.file.Path log) {
+		try (var input = java.nio.file.Files.newInputStream(log)) {
+			input.skipNBytes(Math.max(0, java.nio.file.Files.size(log) - 32768));
+			return new String(input.readNBytes(32768), java.nio.charset.StandardCharsets.UTF_8);
+		} catch (java.io.IOException failure) { return failure.toString(); }
+	}
+
+	public static void main(String[] args) {
+		try {
+			verifyCustomPaperDimensions();
+			verifyPrinterAdaptation();
+			System.out.println("PAGE_RESIZE_OK " + ProcessHandle.current().pid());
+			System.exit(0);
+		} catch (Throwable failure) {
+			failure.printStackTrace();
+			System.exit(1);
+		}
+	}
+
+	private static void verifyCustomPaperDimensions() throws Exception {
+		SwingUtilities.invokeAndWait(() -> withLocalSettings(settings(1, 3, letterLandscape()), () -> {
+			GraphPageable document = document();
+			PageSetup setup = PageSetup.getInstance(document);
+			setup.createContentPanel(false);
+			var original = document.getPageFormat().getSize();
+			for (int i = 0; i < setup.paperSize.getItemCount(); i++) {
+				Object item = setup.paperSize.getItemAt(i);
+				if (PageSizes.getInstance().isCustomPageSize(item)) {
+					setup.paperSize.setSelectedItem(item);
+					break;
+				}
+			}
+			assertTrue(setup.paperWidth.isEnabled());
+			assertTrue(setup.paperHeight.isEnabled());
+			var format = document.getPageFormat();
+			var size = format.getSize();
+			var area = format.getPrintableArea();
+			double w = size.getX(javax.print.attribute.standard.MediaSize.MM);
+			double h = size.getY(javax.print.attribute.standard.MediaSize.MM);
+			for (var editor : List.of(setup.paperWidth, setup.paperHeight)) {
+				double expected = editor == setup.paperWidth ? w : h;
+				String priorText = editor.getText();
+				for (String invalid : List.of("0", "-1", "0.0001", "0.1", "0.4", "3000000")) {
+					editor.setText(invalid);
+					try {
+						editor.commitEdit();
+					} catch (java.text.ParseException reject) {
+						// Formatter may reject before the model listener.
+					}
+					assertSame(size, format.getSize(), invalid);
+					assertEquals(area, format.getPrintableArea(), invalid);
+					assertEquals(expected, ((Number) editor.getValue()).doubleValue(), 1e-6, invalid);
+					assertEquals(priorText, editor.getText(), invalid);
+				}
+				for (Number invalid : List.of(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+					editor.setValue(invalid);
+					assertSame(size, format.getSize());
+					assertEquals(area, format.getPrintableArea());
+					assertEquals(expected, ((Number) editor.getValue()).doubleValue(), 1e-6);
+					assertEquals(priorText, editor.getText());
+				}
+			}
+			setup.paperWidth.setText("160");
+			setup.paperHeight.setText("90");
+			try {
+				setup.paperWidth.commitEdit();
+				setup.paperHeight.commitEdit();
+			} catch (java.text.ParseException unexpected) {
+				throw new AssertionError(unexpected);
+			}
+			assertEquals(160.0, format.getSize().getX(javax.print.attribute.standard.MediaSize.MM), 0.001);
+			assertEquals(90.0, format.getSize().getY(javax.print.attribute.standard.MediaSize.MM), 0.001);
+			assertTrue(format.getPrintableArea().getWidth(javax.print.attribute.standard.MediaSize.MM) > 0);
+			assertTrue(format.getPrintableArea().getHeight(javax.print.attribute.standard.MediaSize.MM) > 0);
+			// A tiny positive remainder may ceil to one printer point, then become
+			// zero in the actual pageable renderer (which subtracts one point).
+			setup.paperWidth.setValue(20.1);
+			setup.paperHeight.setValue(20.1);
+			assertTrue(format.getImageableWidth() > 1.0);
+			assertTrue(format.getImageableHeight() > 1.0);
+			assertTrue(document.getRenderer().getParams().getPrintBounds().width > 0);
+			assertTrue(document.getRenderer().getParams().getPrintBounds().height > 0);
+			assertTrue(document.getDocumentColCount() > 0 && document.getDocumentColCount() < 10000);
+			assertTrue(document.getDocumentRowCount() > 0 && document.getDocumentRowCount() < 10000);
+			// Shrinking below the previous margins takes the shared fixed-margin fallback.
+			setup.paperWidth.setValue(8.0);
+			setup.paperHeight.setValue(8.0);
+			assertArrayEquals(new double[]{2, 2, 2, 2}, format.getMargins(false), 0.002);
+			assertEquals(4.0, format.getPrintableArea().getWidth(javax.print.attribute.standard.MediaSize.MM), 0.002);
+			assertEquals(4.0, format.getPrintableArea().getHeight(javax.print.attribute.standard.MediaSize.MM), 0.002);
+			// Unlike resize, editing margins must first restore the prior margins,
+			// not choose a new quarter-paper margin if the previous area is usable.
+			setup.marginTop.setValue(3.9);
+			var beforeMarginEdit = format.getPrintableArea();
+			setup.marginBottom.setValue(4.0);
+			assertEquals(beforeMarginEdit, format.getPrintableArea());
+			assertTrue(format.getImageableWidth() > 1.0 && format.getImageableHeight() > 1.0);
+			setup.cancelDialogChanges();
+			assertEquals(original, document.getPageFormat().getSize());
+			assertEquals(MediaSizeName.NA_LETTER, PrintSettingsManager.getSettings().getPageFormat().getSizeName());
+		}));
+	}
+
+	private static void verifyPrinterAdaptation() throws Exception {
+		SwingUtilities.invokeAndWait(() -> withLocalSettings(settings(1, 3, letterLandscape()), () -> {
+			GraphPageable document = document();
+			PageSetup setup = PageSetup.getInstance(document);
+			setup.createContentPanel(false);
+			var format = document.getPageFormat();
+			// A5 standard margins leave x=10..138. The synthetic printer allows
+			// x=137.9..148, so adapting once gives just 0.1 mm of printable width.
+			var limit = new javax.print.attribute.standard.MediaPrintableArea(137.9f, 0, 10.1f, 210,
+					javax.print.attribute.standard.MediaSize.MM);
+			document.setPrintService(printServiceWithArea(limit), false);
+			selectPreset(setup, MediaSizeName.ISO_A5);
+			assertEquals(MediaSizeName.ISO_A5, format.getSizeName());
+			assertEquals(10.1, format.getPrintableArea().getWidth(javax.print.attribute.standard.MediaSize.MM), 0.002);
+			assertTrue(format.getImageableWidth() > 1.0 && format.getImageableHeight() > 1.0);
+			assertTrue(document.getRenderer().getParams().getPrintBounds().width > 0);
+			assertTrue(document.getRenderer().getParams().getPrintBounds().height > 0);
+
+			var before = format.getPrintableArea();
+			var beforeSize = format.getSize();
+			var impossible = new javax.print.attribute.standard.MediaPrintableArea(0, 0, 0.1f, 210,
+					javax.print.attribute.standard.MediaSize.MM);
+			document.setPrintService(printServiceWithArea(impossible), false);
+			selectPreset(setup, MediaSizeName.NA_LETTER);
+			assertSame(beforeSize, format.getSize());
+			assertEquals(before, format.getPrintableArea());
+			assertEquals(MediaSizeName.ISO_A5, format.getSizeName());
+			assertEquals(MediaSizeName.ISO_A5, ((PageSizes.Format) setup.paperSize.getSelectedItem()).getValue());
+		}));
+	}
+
+	private static void selectPreset(PageSetup setup, MediaSizeName name) {
+		for (int i = 0; i < setup.paperSize.getItemCount(); i++) {
+			Object item = setup.paperSize.getItemAt(i);
+			if (item instanceof PageSizes.Format choice && name.equals(choice.getValue())) {
+				setup.paperSize.setSelectedItem(item);
+				return;
+			}
+		}
+		throw new AssertionError("Missing preset " + name);
+	}
+
+	private static javax.print.PrintService printServiceWithArea(javax.print.attribute.standard.MediaPrintableArea area) {
+		return (javax.print.PrintService) java.lang.reflect.Proxy.newProxyInstance(
+				javax.print.PrintService.class.getClassLoader(), new Class<?>[]{javax.print.PrintService.class},
+				(proxy, method, args) -> switch (method.getName()) {
+					case "getName" -> "Synthetic print capability";
+					case "getSupportedAttributeValues" -> args[0] == javax.print.attribute.standard.MediaPrintableArea.class
+							? new javax.print.attribute.standard.MediaPrintableArea[]{area} : null;
+					case "equals" -> proxy == args[0];
+					case "hashCode" -> System.identityHashCode(proxy);
+					case "toString" -> "Synthetic print capability";
+					default -> method.getReturnType() == boolean.class ? false : null;
+				});
+	}
+
+	@Test
+	void presetPaperReductionUsesFixedMarginFallbackInsteadOfKeepingUnprintableMargins() throws Exception {
+		SwingUtilities.invokeAndWait(() -> withLocalSettings(settings(1, 3, letterLandscape()), () -> {
+			GraphPageable document = document();
+			PageSetup setup = PageSetup.getInstance(document);
+			setup.createContentPanel(false);
+			setup.marginTop.setValue(100.0);
+			setup.marginBottom.setValue(100.0);
+			var format = document.getPageFormat();
+			assertEquals(100.0, format.getMargins(false)[0], 0.002);
+			assertEquals(100.0, format.getMargins(false)[1], 0.002);
+			for (int i = 0; i < setup.paperSize.getItemCount(); i++) {
+				Object item = setup.paperSize.getItemAt(i);
+				if (item instanceof PageSizes.Format choice && MediaSizeName.ISO_A5.equals(choice.getValue())) {
+					setup.paperSize.setSelectedItem(item);
+					break;
+				}
+			}
+			assertEquals(MediaSizeName.ISO_A5, format.getSizeName());
+			assertEquals(37.0, format.getMargins(false)[0], 0.002);
+			assertEquals(37.0, format.getMargins(false)[1], 0.002);
+			assertEquals(74.0, format.getPrintableArea().getWidth(javax.print.attribute.standard.MediaSize.MM), 0.002);
+		}));
+	}
 
 	@Test
 	void localizedPageSetupKeepsPaperAndScalingControlsAtPreferredWidth() throws Exception {

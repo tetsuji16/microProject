@@ -54,7 +54,7 @@ final class ResourceTypeChange {
 		// Codes, not kinds: a file can hold a type this version does not know.
 		int from = resource.getResourceType();
 		boolean wasLabor = resource.isLabor();
-		boolean labor = type == ResourceType.Kind.WORK.code();
+		boolean labor = type == ResourceType.Kind.WORK.code() || type == ResourceType.Kind.MACHINE.code();
 		Left remembered = left.get(type);
 		var previousChanges = new IdentityHashMap<Assignment, Change>();
 		if (remembered != null)
