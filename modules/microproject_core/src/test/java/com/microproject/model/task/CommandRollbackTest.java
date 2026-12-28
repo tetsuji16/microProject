@@ -307,6 +307,69 @@ class CommandRollbackTest {
 		assertEquals("First", first.getName());
 	}
 
+
+	/** #3696: one nonfatal failure must not prevent the remaining document captures from being restored. */
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { true, false })
+	void aFailedRestoreStillAttemptsEveryOlderDocumentCapture(boolean errorFirst) throws Exception {
+		var otherUndo = new DataFactoryUndoController();
+		Project other = Project.createProject(ResourcePool.createRourcePool("other rollback", otherUndo), otherUndo);
+		other.initialize(false, false);
+		try {
+			NormalTask otherTask = (NormalTask) other.createLocalTaskNode(null).getImpl();
+			otherTask.setName("Other original");
+			other.recalculate();
+			other.markSaved();
+			otherUndo.clear();
+			var mainUndo = project.getUndoController();
+			var mainDirty = project.captureDirtyState();
+			var otherDirty = other.captureDirtyState();
+			long mainRevision = project.getMutationState().revision();
+			long otherRevision = other.getMutationState().revision();
+			List<String> mainHistory = mainUndo.getEditNames(), otherHistory = otherUndo.getEditNames();
+			var initial = new IllegalStateException("the edit failed");
+			var brokenRestore = new AssertionError("bounded test restore failure");
+			var additionalRestore = new IllegalArgumentException("another bounded restore failure");
+			List<String> attempts = new ArrayList<>();
+			announced = 0;
+			Throwable failure = assertThrows(IllegalStateException.class, () -> project.runModelCommand(outer -> {
+				outer.run();
+				field(first, "Field.name", "Outer changed");
+				other.runModelCommand(inner -> {
+					inner.run();
+					other.getTaskModel().setFieldValue(Configuration.getFieldFromId("Field.name"),
+						other.getTaskModel().search(otherTask), this, "Inner changed", null, NodeModel.NORMAL);
+					return Boolean.TRUE;
+				}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+				// Restore is LIFO. Repeat the same failure object to cover self-suppression.
+				project.beforeRestore(() -> { attempts.add("oldest"); if (errorFirst) throw additionalRestore; throw brokenRestore; });
+				project.beforeRestore(() -> { attempts.add("middle"); if (errorFirst) throw brokenRestore; throw additionalRestore; });
+				project.beforeRestore(() -> { attempts.add("newest"); if (errorFirst) throw brokenRestore; throw additionalRestore; });
+				throw initial;
+			}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
+			assertTrue(failure == initial, "the original operation failure remains primary");
+			assertEquals(List.of("newest", "middle", "oldest"), attempts);
+			assertEquals(1, failure.getSuppressed().length);
+			Throwable primaryRestore = errorFirst ? brokenRestore : additionalRestore;
+			Throwable secondaryRestore = errorFirst ? additionalRestore : brokenRestore;
+			assertTrue(failure.getSuppressed()[0] == primaryRestore);
+			assertEquals(List.of(secondaryRestore), java.util.Arrays.asList(primaryRestore.getSuppressed()));
+			assertEquals("First", first.getName());
+			assertEquals("Other original", otherTask.getName());
+			assertEquals(mainRevision, project.getMutationState().revision());
+			assertEquals(otherRevision, other.getMutationState().revision());
+			assertEquals(mainDirty, project.captureDirtyState());
+			assertEquals(otherDirty, other.captureDirtyState());
+			assertEquals(mainHistory, mainUndo.getEditNames());
+			assertEquals(otherHistory, otherUndo.getEditNames());
+			assertEquals(0, announced);
+			assertTrue(project.isContentUncertain());
+			assertTrue(other.isContentUncertain());
+		} finally {
+			other.dispose();
+		}
+	}
+
 	@Test
 	void aFailedEditOfASharedCalendarKeepsUndoInEveryProject() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();

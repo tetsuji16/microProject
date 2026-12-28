@@ -411,6 +411,32 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		return actualExceptionsCalendar;
 	}
 
+	/** Identity-bearing state retained by backupDetail, apart from the value/contour witness. */
+	public ActualWorkReplayOwnership actualWorkReplayOwnership() {
+		return new ActualWorkReplayOwnership(actualExceptionsCalendar, baselineCalendar, resource, task, taskSchedule,
+			rate.getTimeUnit());
+	}
+
+	public static final class ActualWorkReplayOwnership {
+		private final Object[] identities;
+		private final int rateUnit;
+		private ActualWorkReplayOwnership(WorkingCalendar exceptions, WorkingCalendar baseline, Resource resource,
+				Task task, TaskSchedule schedule, int rateUnit) {
+			identities = new Object[]{exceptions, baseline, resource, task, schedule};
+			this.rateUnit = rateUnit;
+		}
+		@Override public boolean equals(Object other) {
+			if (!(other instanceof ActualWorkReplayOwnership value) || rateUnit != value.rateUnit) return false;
+			for (int i = 0; i < identities.length; i++) if (identities[i] != value.identities[i]) return false;
+			return true;
+		}
+		@Override public int hashCode() {
+			int result = rateUnit;
+			for (Object identity : identities) result = 31 * result + System.identityHashCode(identity);
+			return result;
+		}
+	}
+
 	WorkingCalendar getBaselineCalendar() {
 		return baselineCalendar;
 	}

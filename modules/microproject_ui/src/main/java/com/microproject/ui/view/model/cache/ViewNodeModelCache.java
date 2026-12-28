@@ -116,6 +116,59 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return ((NodeCacheTransformer) visibleNodes.getTransformer()).getTransformer();
 	}
 
+    private Long filterWorkspaceFrameOwner;
+    private boolean workspaceFilterRestoreAllowed = true;
+
+    /** The outer document owns the view even when several documents share one resource pool. */
+    public void bindFilterWorkspaceFrame(long projectId) {
+        filterWorkspaceFrameOwner = projectId;
+    }
+
+    /** A mismatched outer workspace may restore legacy layout, but never its filter. */
+    public void withWorkspaceFilterRestoreAllowed(boolean allowed, Runnable restore) {
+        boolean previous = workspaceFilterRestoreAllowed;
+        workspaceFilterRestoreAllowed = previous && allowed;
+        try {
+            restore.run();
+        } finally {
+            workspaceFilterRestoreAllowed = previous;
+        }
+    }
+
+    /** A serialized workspace holds the logical view and document owner with the filter values. */
+    public String[] captureUserFilterState() {
+        String owner = filterWorkspaceOwner();
+        if (owner == null || viewName == null) return null;
+        String[] filter = getViewTransformer().captureUserFilterState();
+        if (filter == null) return null;
+        String[] result = new String[filter.length + 2];
+        result[0] = owner;
+        result[1] = viewName;
+        System.arraycopy(filter, 0, result, 2, filter.length);
+        return result;
+    }
+
+    public boolean restoreUserFilterState(String[] state) {
+        String owner = filterWorkspaceOwner();
+        if (!workspaceFilterRestoreAllowed || owner == null || viewName == null || state == null || state.length < 3
+                || !owner.equals(state[0]) || !viewName.equals(state[1])) return false;
+        return getViewTransformer().restoreUserFilterState(java.util.Arrays.copyOfRange(state, 2, state.length));
+    }
+
+    private String filterWorkspaceOwner() {
+        var document = reference.getDocument();
+        String logicalOwner = null;
+        if (document instanceof Project project) logicalOwner = "project:" + project.getUniqueId();
+        else if (document instanceof com.microproject.model.resource.ResourcePool pool) {
+            // Several distinct documents may have the same shared pool membership.
+            // The explicit outer frame owner, when available, distinguishes their filters.
+            var owners = pool.getProjects().stream().map(Project::getUniqueId).sorted().map(String::valueOf).toList();
+            if (!owners.isEmpty()) logicalOwner = "pool:" + String.join(",", owners);
+        }
+        if (logicalOwner == null) return null;
+        return filterWorkspaceFrameOwner == null ? logicalOwner : "frame:" + filterWorkspaceFrameOwner + "/" + logicalOwner;
+    }
+
 	public WalkersNodeModel getWalkersModel(){
 		NodeCacheTransformer transformer=(NodeCacheTransformer)visibleNodes.getTransformer();
 		return transformer.getWalkersModel();

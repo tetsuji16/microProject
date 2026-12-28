@@ -24,13 +24,10 @@
 package com.microproject.exchange.mpx.converter;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.interval.ValueObjectForInterval;
-import com.microproject.exchange.converter.type.DateUTCConverter;
-import com.microproject.core.time.TimeUtil;
 import com.microproject.model.availability.Availability;
 import com.microproject.model.availability.AvailabilityTable;
 import com.microproject.util.DateTime;
@@ -69,8 +66,8 @@ public final class MpxResourceAvailabilityConverter {
 			validateUnits(availability.getMaximumUnits());
 			double percentage = availability.getMaximumUnits() * 100.0D;
 			validateUnits(percentage);
-			java.time.LocalDateTime mpxStart = start == DOMAIN_START ? LocalDateTimeHelper.START_DATE_NA : MpxDates.toLocalDateTime(finiteDate(start, "start"));
-			java.time.LocalDateTime mpxEnd = end == DOMAIN_END ? LocalDateTimeHelper.END_DATE_NA : MpxDates.toLocalDateTime(finiteDate(end - SECOND_MILLIS, "end"));
+			java.time.LocalDateTime mpxStart = start == DOMAIN_START ? LocalDateTimeHelper.START_DATE_NA : finiteWallTime(start, "start");
+			java.time.LocalDateTime mpxEnd = end == DOMAIN_END ? LocalDateTimeHelper.END_DATE_NA : finiteWallTime(end - SECOND_MILLIS, "end");
 			converted.add(new org.mpxj.Availability(mpxStart, mpxEnd, Double.valueOf(percentage)));
 			previousStart = end;
 		}
@@ -164,7 +161,7 @@ public final class MpxResourceAvailabilityConverter {
 			throw new IllegalArgumentException("Resource availability uses a sentinel at the wrong boundary");
 		if (start && LocalDateTimeHelper.START_DATE_NA.equals(value)) return DOMAIN_START;
 		if (!start && isEndSentinel(value)) return DOMAIN_END;
-		long millis = DateUTCConverter.toModelTime(MpxDates.toDate(value));
+		long millis = MpxDates.toModelWallTime(value);
 		if (Math.floorMod(millis, SECOND_MILLIS) != 0L)
 			throw new IllegalArgumentException("Resource availability boundary is not second-aligned");
 		if (start) {
@@ -186,10 +183,10 @@ public final class MpxResourceAvailabilityConverter {
 			|| org.mpxj.AvailabilityTable.END_DATE_NA.equals(value);
 	}
 
-	private static Date finiteDate(long millis, String boundary) {
+	private static java.time.LocalDateTime finiteWallTime(long millis, String boundary) {
 		if (millis == DOMAIN_START || millis >= DOMAIN_END || Math.floorMod(millis, SECOND_MILLIS) != 0L)
 			throw new IllegalArgumentException("Resource availability " + boundary + " is not representable at second precision");
-		return new Date(TimeUtil.removeTimeZoneOffset(millis));
+		return MpxDates.fromModelWallTime(millis);
 	}
 
 	private static void validateUnits(double units) {

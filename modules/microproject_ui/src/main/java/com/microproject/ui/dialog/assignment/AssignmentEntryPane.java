@@ -52,6 +52,7 @@ import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.event.HierarchyEvent;
 import com.microproject.node.event.HierarchyListener;
+import com.microproject.node.hierarchy.NodeHierarchy;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.NodeModelFactory;
 import com.microproject.model.assignment.Assignment;
@@ -76,7 +77,9 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 	List<NormalTask> taskList = new ArrayList<>(); // empty selection to start
 	public static final String spreadsheetCategory=SpreadsheetCategoryIds.ASSIGNMENT_ENTRY;
 	protected NodeModelCache cache;
-	private boolean replace;
+	private final boolean replace;
+	private NodeHierarchy replacementHierarchy;
+	private boolean replacementClosed;
 	
 	private static final int REQUEST_DEMAND_TYPE_COLUMN = 0; // hidden now
 	private static final int UNITS_COLUMN = REQUEST_DEMAND_TYPE_COLUMN+1;
@@ -234,12 +237,17 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 						: "Spreadsheet.AssignmentEntry.assignResources");
 	}
 	public void init() {
-		if (project == null)
+		if (project == null || replacementClosed)
 			return;
 		ResourcePool pool = project.getResourcePool();
-		
-			pool.getResourceOutline().getHierarchy().removeHierarchyListener(this);
-			pool.getResourceOutline().getHierarchy().addHierarchyListener(this);
+		NodeHierarchy hierarchy = pool.getResourceOutline().getHierarchy();
+		if (replace) {
+			if (replacementHierarchy != null && replacementHierarchy != hierarchy)
+				replacementHierarchy.removeHierarchyListener(this);
+			replacementHierarchy = hierarchy;
+		}
+		hierarchy.removeHierarchyListener(this);
+		hierarchy.addHierarchyListener(this);
 	
 			assignmentModel = NodeModelFactory.getInstance().replicate(pool.getResourceOutline(),new NodeFactoryTransformer());
 			assignmentModel.getHierarchy().setNbEndVoidNodes(0); // don't allow blank lines
@@ -251,9 +259,16 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 		}
 		
 		
-		cache=NodeModelCacheFactory.getInstance().createDefaultCache(assignmentModel,pool,NodeModelCache.ASSIGNMENT_TYPE,"AssignmentEntry",transformerClosure);
-		SpreadSheetFieldArray fields=getFields();
-		spreadSheet.setCache(cache,fields,fields.getCellStyle(),fields.getActionList());
+		NodeModelCache previousCache = cache;
+		try {
+			cache=NodeModelCacheFactory.getInstance().createDefaultCache(assignmentModel,pool,NodeModelCache.ASSIGNMENT_TYPE,"AssignmentEntry",transformerClosure);
+			SpreadSheetFieldArray fields=getFields();
+			spreadSheet.setCache(cache,fields,fields.getCellStyle(),fields.getActionList());
+		} finally {
+			// Each one-shot replacement cache owns its reference; replacing it must release the old one.
+			if (replace && previousCache != null && previousCache != cache)
+				previousCache.close();
+		}
 		
 		if (!replace) { // Keep this width aligned with the spreadsheet definition until it becomes data-driven.
 			spreadSheet.getColumnModel().getColumn(UNITS_COLUMN).setPreferredWidth(50);
@@ -276,6 +291,21 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 		viewport.setPreferredSize(enclosing);
 	}
 	
+	/** Permanently release only the resources owned by the one-shot replacement dialog. */
+	void closeReplacement() {
+		if (!replace || replacementClosed) return;
+		replacementClosed = true;
+		if (replacementHierarchy != null) {
+			replacementHierarchy.removeHierarchyListener(this);
+			replacementHierarchy = null;
+		}
+		try {
+			if (spreadSheet != null) spreadSheet.cleanUp();
+		} finally {
+			if (cache != null) cache.close();
+		}
+	}
+
 	/**
 	 * @param project The project to set.
 	 */

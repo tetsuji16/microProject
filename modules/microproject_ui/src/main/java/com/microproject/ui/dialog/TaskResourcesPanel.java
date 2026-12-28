@@ -78,4 +78,8 @@ final class TaskResourcesPanel extends JPanel {
 		AssignmentSpreadsheetSupport.selectDocument(assignmentSpreadsheet, document,
 				AssignmentSpreadsheetSupport.Perspective.TASK_ASSIGNMENTS);
 	}
+	void release() {
+		AssignmentSpreadsheetSupport.release(assignmentSpreadsheet);
+	}
+
 }

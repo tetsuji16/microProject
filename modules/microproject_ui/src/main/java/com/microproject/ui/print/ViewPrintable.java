@@ -30,11 +30,17 @@ public class ViewPrintable extends DocumentPrintable {
 	public ViewPrintable(ViewPrintableParams printableParams){
 			super(printableParams);
 		}
-		protected void printMain(Graphics2D g2, int page) throws PrinterException {
+	@Override public void update() {
+		PrintRenderThread.run(super::update);
+	}
+
+	@Override protected void printMain(Graphics2D g2, int page) throws PrinterException {
+		PrintRenderThread.run(() -> {
 			int col=page%printableParams.getDocumentColCount();
 			int row=page/printableParams.getDocumentColCount();
 			printableParams.getRenderer().paint(g2,row,col);
-		}
+		});
+	}
 }
 
 

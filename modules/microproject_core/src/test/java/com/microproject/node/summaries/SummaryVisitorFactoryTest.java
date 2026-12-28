@@ -55,6 +55,33 @@ import com.microproject.node.model.WalkersNodeModel;
 
 class SummaryVisitorFactoryTest {
 	@Test
+	void numericSummaryMaterializesTheConfiguredFieldType() {
+		TestNode parent = new TestNode("parent");
+		TestNode left = new TestNode("left");
+		TestNode right = new TestNode("right");
+		parent.addChild(left);
+		parent.addChild(right);
+		TestWalkersNodeModel model = new TestWalkersNodeModel();
+		model.setChildren(parent, listOf(left, right));
+		model.setSummary(parent, true);
+		var values = mapOf(left.getImpl(), 2.75, right.getImpl(), 3.5);
+		for (Class<?> type : List.of(Integer.class, Long.class, Short.class, Byte.class,
+				Double.class, Float.class, com.microproject.datatype.Money.class,
+				com.microproject.datatype.Duration.class, com.microproject.datatype.Work.class)) {
+			Field field = new Field() {
+				@Override public Class<?> getDisplayType() { return type; }
+				@Override public Object getValue(Object object, FieldContext context) { return values.get(object); }
+			};
+			field.setSummary("Sum");
+			Object result = field.getValue(parent, model, new FieldContext());
+			assertInstanceOf(type, result);
+			double expected = (type == Double.class || type == Float.class
+					|| type == com.microproject.datatype.Money.class) ? 6.25 : 6.0;
+			assertEquals(expected, ((Number) result).doubleValue(), 0.0, type.getName());
+		}
+	}
+
+	@Test
 	void numericMinimumIgnoresNonNumbersAndKeepsTheLowestNumber() {
 		NumericMinimum minimum = new NumericMinimum();
 

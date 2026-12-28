@@ -646,7 +646,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		walkingVisitor.setField(field);
 		Object result = walkingVisitor.getSummary();
 		if (result instanceof Double value) { // convert to proper display type
-			result = ClassUtils.doubleToObject(value, field.getDisplayType());
+			result = SummaryFieldValue.materialize(value, field.getDisplayType());
 		}
 		if (groupNode && field.hasOptions()) {
 			result = field.convertValueToStringUsingOptions(result);
@@ -822,6 +822,17 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			range.validate(value, this);
 	}
 
+	/** Compares a labor duration by its exact parsed milliseconds, independent of display unit flags. */
+	public boolean matchesDurationMillis(Object object, Object input, FieldContext context, long currentMillis)
+			throws FieldParseException {
+		if (!isDuration()) return false;
+		if (context == null) context = specialFieldContext;
+		Object value = parseInput(object, input, context);
+		if (hasExternalType()) value = FieldConverter.convert(value, internalType, context);
+		if (range != null) range.validate(value, this);
+		return value instanceof Number number && Duration.millis(number.longValue()) == currentMillis;
+	}
+
 	/** The first parsing pass of {@link #setValue}: displayed text to the field's external value. */
 	private Object parseInput(Object object, Object value, FieldContext context) throws FieldParseException {
 		if (hasOptions()) {
@@ -951,14 +962,14 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (finishInput != null) {
 			((com.microproject.model.task.Project) object).setFinishDate(finishInput.getTime(), finishInput.civilDay());
 			if (object instanceof DataObject dataObject && (context == null || !context.isNoDirty()))
-				dataObject.setDirty(true);
+				markAuthoredFieldDirty(dataObject);
 			return true;
 		}
 
 		if (TaskSheetScheduleWorkflow.applyTaskPercentComplete(object, id, context, value)) {
 			if (object instanceof DataObject dataObject) {
 				if (context == null || !context.isNoDirty())
-					dataObject.setDirty(true);
+					markAuthoredFieldDirty(dataObject);
 			}
 			return true;
 		}
@@ -968,7 +979,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			if (TaskSheetScheduleWorkflow.apply(object, id, taskSheetScheduleValue.longValue())) {
 				if (object instanceof DataObject dataObject) {
 					if (context == null || !context.isNoDirty())
-						dataObject.setDirty(true);
+						markAuthoredFieldDirty(dataObject);
 				}
 				return true;
 			}
@@ -978,6 +989,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return false;
 		writeInternal(object, value, context);
 		return true;
+	}
+
+	/** The normal field setter is the shared authored-value boundary, including scalar Undo/Redo. */
+	private static void markAuthoredFieldDirty(DataObject object) {
+		if (object instanceof Task task) task.markAuthoredFieldDirty();
+		else object.setDirty(true);
 	}
 
 	/** Writes an already converted internal value through the field's setter. */
@@ -995,7 +1012,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			//LC
 			if (object instanceof DataObject dataObject){
 				if (context == null || !context.isNoDirty())
-					dataObject.setDirty(true);
+					markAuthoredFieldDirty(dataObject);
 			}
 
 		} catch (IllegalArgumentException e) {

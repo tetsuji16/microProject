@@ -21,20 +21,21 @@ import com.microproject.ui.print.ViewPrintable;
 final class PageablePdfWriter {
 	static final String REGULAR_FACE = "Noto Sans JP", BOLD_FACE = "Noto Sans JP Bold";
 	void write(GraphPageable pageable, File file, DoubleConsumer progress) throws Exception {
-		pageable.update();
-		int pageCount = pageable.getNumberOfPages();
-		if (pageCount == 0) return;
 		com.microproject.reports.render.ReportPrintable report = pageable.getReportPrintable();
 		if (report != null) {
+			int pageCount = report.getNumberOfPages();
+			if (pageCount == 0) return;
 			java.awt.print.PageFormat pageFormat = pageable.getPageFormat(0);
 			writePages(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-				(page, graphics) -> report.print(graphics, pageFormat, page), PdfContentByte::createGraphics);
+				(page, graphics) -> report.print(graphics, pageFormat, page), PdfContentByte::createGraphics, false);
 			return;
 		}
-		ViewPrintable printable = pageable.getSafePrintable();
-		ExtendedPageFormat pageFormat = pageable.getSafePageFormat();
-		writePages(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-			(page, graphics) -> printable.print(graphics, page), GraphPdfGraphics::new);
+		GraphPageable.GraphOutput output = pageable.prepareGraphOutput();
+		if (output.pageCount() == 0) return;
+		ViewPrintable printable = output.printable();
+		ExtendedPageFormat pageFormat = output.pageFormat();
+		writePages(file, progress, output.pageCount(), pageFormat.getWidth(), pageFormat.getHeight(),
+			(page, graphics) -> printable.print(graphics, page), GraphPdfGraphics::new, true);
 	}
 
 	@FunctionalInterface private interface PagePainter {
@@ -46,10 +47,11 @@ final class PageablePdfWriter {
 	}
 
 	private void writePages(File file, DoubleConsumer progress, int pageCount, double pageWidth,
-			double pageHeight, PagePainter painter, PageGraphics pageGraphics) throws Exception {
+			double pageHeight, PagePainter painter, PageGraphics pageGraphics, boolean swingBacked) throws Exception {
 		Document document = new Document();
 		DefaultFontMapper fontMapper = embeddedJapaneseFontMapper();
-		try (FileOutputStream output = new FileOutputStream(file)) {
+		try (FileOutputStream fileOutput = new FileOutputStream(file)) {
+			var output = new PagePaintOutputStream(fileOutput);
 			PdfWriter writer = PdfWriter.getInstance(document, output);
 			try {
 				if (pageCount == 0) return;
@@ -60,7 +62,12 @@ final class PageablePdfWriter {
 					document.setPageSize(new Rectangle(width, height));
 					if (page == 0) document.open(); else document.newPage();
 					Graphics2D graphics = pageGraphics.create(writer.getDirectContent(), width, height, fontMapper);
-					try { painter.paint(page, graphics); } finally { graphics.dispose(); }
+					// OpenPDF may emit objects while executing Graphics2D operations, not only
+					// when the document advances a page. Keep any such bytes in memory during
+					// Swing painting; the worker drains them in order after the renderer returns.
+					try (var pagePaint = swingBacked ? output.beginPaint() : null) {
+						try { painter.paint(page, graphics); } finally { graphics.dispose(); }
+					}
 				}
 			} finally {
 				if (document.isOpen()) document.close();
