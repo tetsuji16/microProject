@@ -149,7 +149,7 @@ class RibbonControlContractTest {
 		var expected = new java.awt.image.BufferedImage(104, 52, java.awt.image.BufferedImage.TYPE_INT_ARGB);
 		var reference = expected.createGraphics();
 		try {
-			com.microproject.ui.util.FlatUiSupport.enableAntialiasing(reference);
+			com.microproject.ui.util.FlatUiSupport.enableAntialiasing(reference, button);
 			reference.setColor(java.awt.Color.WHITE);
 			reference.fillRect(0, 0, 104, 52);
 			reference.setClip(0, 0, 104, 52);

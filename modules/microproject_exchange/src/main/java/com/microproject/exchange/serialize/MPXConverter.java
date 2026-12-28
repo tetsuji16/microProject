@@ -244,7 +244,7 @@ public class MPXConverter {
 		}
 		// MSPDI StatusDate is optional: omit it for NA so Microsoft Project keeps
 		// using the current date.
-		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
+		projectHeader.setStatusDate(project.isStatusDateSet() ? MpxDates.fromModelWallTime(project.getStatusDate()) : null);
 	}
 
 

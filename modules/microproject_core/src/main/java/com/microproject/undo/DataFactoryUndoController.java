@@ -45,6 +45,17 @@ public class DataFactoryUndoController extends UndoController {
 
 	/** Model that owns the edited nodes. */
 	protected NodeModelDataFactory dataFactory;
+	private transient volatile boolean ownerRetired;
+
+	/** Retire only the exact owner, preserving historical edits but preventing replay. */
+	public void retireOwner(Project closed) {
+		if (dataFactory == closed) ownerRetired = true;
+	}
+
+	public boolean isOwnerRetired() { return ownerRetired; }
+
+	@Override public boolean canUndo() { return !ownerRetired && super.canUndo(); }
+	@Override public boolean canRedo() { return !ownerRetired && super.canRedo(); }
 
 	public DataFactoryUndoController() {
 		super();
@@ -80,6 +91,7 @@ public class DataFactoryUndoController extends UndoController {
 	 * project is not marked as mutated in that case.
 	 */
 	private void mutateProjectHistory(boolean undo) {
+		if (ownerRetired) return;
 		if (!(dataFactory instanceof Project project)) {
 			if (undo) super.undo();
 			else super.redo();

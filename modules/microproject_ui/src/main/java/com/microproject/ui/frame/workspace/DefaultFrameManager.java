@@ -56,6 +56,7 @@ import javax.swing.RootPaneContainer;
 import javax.swing.ListCellRenderer;
 
 import com.microproject.ui.frame.DocumentFrame;
+import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.frame.DocumentTitles;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
@@ -101,6 +102,7 @@ public class DefaultFrameManager implements FrameManager {
 	public void cleanUp() {
 		for (Object frame : getAllFrames()) {
 			((DocumentFrame)frame).cleanUp();
+			DocumentSelectedEvent.forgetClosedFrame((DocumentFrame) frame);
 		}
 		projectComboBox.removeAll();
 		for (Map.Entry<Window, WindowFocusListener> entry : documentWindowFocusListeners.entrySet())
@@ -725,6 +727,12 @@ public class DefaultFrameManager implements FrameManager {
 		changingProjectSelection = true;
 		try { getProjectComboBox().removeItem(frame); }
 		finally { changingProjectSelection = wasChanging; }
+		// A noneditable Swing combo still has an editor: its previous Object
+		// may retain a removed DocumentFrame when selection becomes empty.
+		// Give the unused editor a string, never the closed frame or null
+		// (BasicComboBoxEditor leaves its oldValue unchanged for null).
+		if (!getProjectComboBox().isEditable() && getProjectComboBox().getEditor() != null)
+			getProjectComboBox().getEditor().setItem("");
 		JFrame documentWindow = documentWindows.remove(frame);
 		if (documentWindow != null) {
 			uninstallDocumentWindowActivation(documentWindow);
@@ -732,6 +740,7 @@ public class DefaultFrameManager implements FrameManager {
 		}
 		else container.remove(frame);
 		((DocumentFrame)frame).cleanUp();
+		DocumentSelectedEvent.forgetClosedFrame((DocumentFrame) frame);
 		if (wasPrevious)
 			previous = null;
 		if (frame == primaryFrame && documentWindows.isEmpty()) {

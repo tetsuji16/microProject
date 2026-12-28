@@ -89,6 +89,75 @@ class GanttPreviewWithoutViewTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PDF", "PNG", "printable"})
+    void graphOutputWorkerDoesNotConstructOrPaintSwingComponents(String format, @TempDir Path folder) throws Exception {
+        var frame = frame("Worker EDT route");
+        var document = com.microproject.ui.util.SwingUiDispatcher.callAndWait(
+            () -> PrintDocumentFactory.getInstance().createGanttPreview(frame, null, null));
+        var wrongThread = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var workerThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var progressThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var previous = com.microproject.ui.util.SwingUiDispatcher.callAndWait(
+            () -> javax.swing.RepaintManager.currentManager((javax.swing.JComponent) null));
+        var recorder = new javax.swing.RepaintManager() {
+            private void check(String method) {
+                if (Thread.currentThread() == workerThread.get()) wrongThread.add(method);
+            }
+            @Override public synchronized void addInvalidComponent(javax.swing.JComponent component) {
+                check("addInvalidComponent"); super.addInvalidComponent(component);
+            }
+            @Override public void addDirtyRegion(javax.swing.JComponent component, int x, int y, int width, int height) {
+                check("addDirtyRegion"); super.addDirtyRegion(component, x, y, width, height);
+            }
+        };
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            var thread = new Thread(r, "Graph output test worker"); thread.setDaemon(true); return thread;
+        });
+        Path target = folder.resolve("output." + format.toLowerCase(java.util.Locale.ROOT));
+        try {
+            com.microproject.ui.util.SwingUiDispatcher.runAndWait(() -> javax.swing.RepaintManager.setCurrentManager(recorder));
+            var future = executor.submit(() -> {
+                workerThread.set(Thread.currentThread());
+                java.util.function.DoubleConsumer progress = value -> {
+                    progressThread.set(Thread.currentThread());
+                    assertFalse(javax.swing.SwingUtilities.isEventDispatchThread(), "output progress on the EDT");
+                    com.microproject.ui.util.SwingUiDispatcher.runAndWait(() ->
+                        assertTrue(javax.swing.SwingUtilities.isEventDispatchThread()));
+                };
+                if (format.equals("PDF")) new PageablePdfWriter().write(document, target.toFile(), progress);
+                else if (format.equals("PNG")) new PageablePngWriter().write(document, target.toFile(), progress);
+                else {
+                    var printable = document.getSafePrintable();
+                    var image = new java.awt.image.BufferedImage(840, 600, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    var graphics = image.createGraphics();
+                    try {
+                        assertEquals(java.awt.print.Printable.PAGE_EXISTS, printable.print(graphics, 0));
+                    } finally { graphics.dispose(); }
+                }
+                return null;
+            });
+            future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            if (format.equals("PDF")) {
+                try (var reader = new PdfReader(Files.readAllBytes(target))) {
+                    assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("Worker EDT route"));
+                }
+            } else if (format.equals("PNG")) {
+                assertNotNull(javax.imageio.ImageIO.read(target.toFile()));
+            }
+            if (!format.equals("printable")) assertSame(workerThread.get(), progressThread.get());
+            assertTrue(wrongThread.isEmpty(), "off-EDT output Swing work: " + wrongThread.size()
+                + " events " + wrongThread.stream().distinct().toList());
+        } finally {
+            executor.shutdownNow();
+            com.microproject.ui.util.SwingUiDispatcher.runAndWait(() -> {
+                javax.swing.RepaintManager.setCurrentManager(previous);
+                document.cleanUp();
+                frame.reference.close();
+            });
+        }
+    }
+
     @Test
     void previewsUseTheirOwnProjectWithoutOpeningGantt(@TempDir Path folder) throws Exception {
         var first = frame("Alpha preview task");

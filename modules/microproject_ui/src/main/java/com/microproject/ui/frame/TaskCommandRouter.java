@@ -48,6 +48,14 @@ final class TaskCommandRouter implements MenuActionConstants {
 	RibbonCommandResult route(CommandId command) {
 		java.util.Objects.requireNonNull(command, "command");
 		frame.lastTaskCommandResult = null;
+		SpreadSheet activeSheet = frame.getActiveSpreadSheet();
+		if (activeSheet != null && (command == CommandId.DELETE || command == CommandId.CUT
+				|| command == CommandId.PASTE || command == CommandId.PASTE_INSERT)
+				&& activeSheet.refuseRetiredPoolMutation()) {
+			frame.lastTaskCommandResult = RibbonCommandResult.rejected(command.actionId(), "retired-resource-history-owner")
+				.withActiveView(frame.getTopViewId());
+			return frame.lastTaskCommandResult;
+		}
 		switch (command) {
 		case INSERT -> frame.lastTaskCommandResult = insertTaskRows(command);
 		case INSERT_MILESTONE -> frame.lastTaskCommandResult = insertTaskKind(command, false);

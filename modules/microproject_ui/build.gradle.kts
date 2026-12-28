@@ -213,7 +213,6 @@ fun Test.configureGuiRun(onlyClass: String?) {
 		filter {
 			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload")
 			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes")
-			excludeTestsMatching("com.microproject.ui.frame.CellInputGuiAcceptanceTest.nativeJapaneseImeTaskInformationCommitsOnlyConfirmedInput")
 		}
 	}
 	val guiTestShard = providers.gradleProperty("guiTestShard").orNull

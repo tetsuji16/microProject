@@ -191,7 +191,7 @@ final class GanttDrawingCommand {
 			return;
 		}
 		var frame = manager.getCurrentFrame();
-		var selection = DocumentFrame.SelectionSnapshot.capture(frame.getActiveSpreadSheet(), java.util.List.of());
+		var selection = DocumentFrame.SelectionSnapshot.capture(frame, java.util.List.of());
 		boolean changed = project.runModelMutation(markApplied -> {
 			if (project.getMutationState().revision() != rev || !Gantt.drawingsEditable(project)) return false;
 			if (remove.isSelected()) {
@@ -220,7 +220,7 @@ final class GanttDrawingCommand {
 	private static void addDrawing(GraphicManager manager, DocumentFrame frame, Target drawn, GanttDrawing.Kind kind, java.awt.geom.Point2D offset,
 			java.awt.Rectangle bounds, String text) {
 		var p = drawn.project();
-		var selection = DocumentFrame.SelectionSnapshot.capture(frame.getActiveSpreadSheet(), java.util.List.of());
+		var selection = DocumentFrame.SelectionSnapshot.capture(frame, java.util.List.of());
 		boolean changed = p.runModelMutation(markApplied -> {
 			long task = drawn.task().getUniqueId();
 			if (!Gantt.drawingsEditable(p) || drawn.task().isReadOnly() || p.findByUniqueId(task) != drawn.task()) return false;

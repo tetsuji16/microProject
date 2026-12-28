@@ -128,6 +128,7 @@ public class NodeListTransferHandler extends TransferHandler {
 	protected Transferable createTransferable(JComponent c, int action) {
 		SpreadSheet spreadSheet=getSpreadSheet(c);
 		if (spreadSheet==null) return null;
+		if (action == TransferHandler.MOVE && spreadSheet.refuseRetiredPoolMutation()) return null;
 		spreadSheet.finishCurrentOperations();
 		ArrayList<Node> nodes = new ArrayList<>(spreadSheet.getSelectedNodes());
 
@@ -208,6 +209,7 @@ public class NodeListTransferHandler extends TransferHandler {
 	protected void exportDone(JComponent source, Transferable data, int action) {
 		try {
 			if (data==null||action!=TransferHandler.MOVE) return;
+			if (spreadSheet.refuseRetiredPoolMutation()) return;
 			if (pendingCellCut){
 				spreadSheet.cutSelectedCellValues(pendingCutRows,pendingCutColumns);
 			}else if (pendingCutNodes!=null){
@@ -226,7 +228,7 @@ public class NodeListTransferHandler extends TransferHandler {
 
 	    public boolean importData(JComponent c, Transferable t, boolean pasteInsert) {
 	    	SpreadSheet spreadSheet=getSpreadSheet(c);
-	    	if (spreadSheet==null) return false;
+		if (spreadSheet==null || spreadSheet.refuseRetiredPoolMutation()) return false;
 	    	spreadSheet.finishCurrentOperations();
 	    	DataFlavor flavor=getFlavor(t.getTransferDataFlavors());
 	        if (flavor!=null) {

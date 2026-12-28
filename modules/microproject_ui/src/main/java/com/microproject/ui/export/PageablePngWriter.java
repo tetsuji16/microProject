@@ -17,10 +17,9 @@ import com.microproject.ui.print.ViewPrintable;
 
 final class PageablePngWriter {
 	void write(GraphPageable pageable, File file, DoubleConsumer progress) throws Exception {
-		pageable.update();
-		if (pageable.getNumberOfPages() == 0) return;
 		com.microproject.reports.render.ReportPrintable report = pageable.getReportPrintable();
 		if (report != null) {
+			if (report.getNumberOfPages() == 0) return;
 			java.awt.print.PageFormat format = pageable.getPageFormat(0);
 			BufferedImage image = new BufferedImage((int)format.getWidth(), (int)format.getHeight(), BufferedImage.TYPE_INT_ARGB);
 			Graphics2D graphics = image.createGraphics();
@@ -31,8 +30,10 @@ final class PageablePngWriter {
 			progress.accept(0.9f);
 			return;
 		}
-		ViewPrintable printable = pageable.getSafePrintable();
-		ExtendedPageFormat pageFormat = pageable.getSafePageFormat();
+		GraphPageable.GraphOutput snapshot = pageable.prepareGraphOutput();
+		if (snapshot.pageCount() == 0) return;
+		ViewPrintable printable = snapshot.printable();
+		ExtendedPageFormat pageFormat = snapshot.pageFormat();
 		BufferedImage image = new BufferedImage((int) pageFormat.getWidth(), (int) pageFormat.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();
 		try { graphics.setBackground(Color.WHITE); printable.print(graphics, 0); } finally { graphics.dispose(); }

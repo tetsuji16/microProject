@@ -108,6 +108,345 @@ class TimeSpreadSheetWorkEditingTest {
 				assertFalse(fixture(taskUsage, false, id, null).editable, id);
 	}
 
+
+	/** #3712: direct working-period actuals have a named, exact schedule history, not scalar blank replay. */
+	@ParameterizedTest(name = "task usage={0}, private exception calendar={1}")
+	@CsvSource({ "true,false", "false,false", "true,true", "false,true" })
+	void actualWorkHistoryKeepsTheAbsolutePeriodAndOriginalSchedule(boolean taskUsage, boolean privateCalendar) throws Exception {
+		var f = actualFixture(taskUsage, privateCalendar);
+		try {
+			ActualState before = actualState(f);
+			var calendar = (com.microproject.model.calendar.WorkingCalendar) f.assignment().getEffectiveWorkCalendar();
+			var originalRules = calendar.copyForBaselineSnapshot();
+			var undo = f.project().getUndoController();
+			String name = com.microproject.i18n.Messages.getString("Field.actualWork");
+			type(findPeriod(f), "1h");
+			ActualState after = actualState(f);
+			assertEquals(HOUR, after.periodActual());
+			assertEquals(HOUR, after.actual());
+			assertTrue(undo.canUndo());
+			var acceptedHistory = undo.getUndoNames(5);
+			assertTrue(f.project().needsSaving());
+			SwingUtilities.invokeAndWait(() -> {
+				// Merely reading another date changes the live table FieldContext.
+				var table = (TimeSpreadSheetModel) f.sheet().getModel();
+				int alternate = f.column() + 1 < table.getColumnCount() ? f.column() + 1 : f.column() - 1;
+				table.getValueAt(f.row(), alternate);
+				// Saving the accepted work makes the next Undo a new unsaved change.
+				f.project().markSaved();
+				assertFalse(f.project().needsSaving());
+				undo.undo();
+			});
+			assertEquals(before, actualState(f));
+			assertEquals(List.of(name), acceptedHistory);
+			assertTrue(f.project().needsSaving(), "undo after saving changes the saved document");
+			assertEquals(List.of(name), undo.getRedoNames(5));
+			assertTrue(originalRules.hasSameDefinition(calendar.copyForBaselineSnapshot()), "history did not rewrite a calendar");
+			if (privateCalendar) org.junit.jupiter.api.Assertions.assertSame(calendar, f.assignment().getEffectiveWorkCalendar());
+			SwingUtilities.invokeAndWait(undo::redo);
+			assertEquals(after, actualState(f));
+			assertEquals(List.of(name), undo.getUndoNames(5));
+			assertTrue(originalRules.hasSameDefinition(calendar.copyForBaselineSnapshot()));
+			if (privateCalendar) org.junit.jupiter.api.Assertions.assertSame(calendar, f.assignment().getEffectiveWorkCalendar());
+
+			SwingUtilities.invokeAndWait(f.project()::markSaved);
+			long revision = f.project().getMutationState().revision();
+			var history = undo.getUndoNames(5);
+			type(findPeriod(f), "1h");
+			assertEquals(after, actualState(f));
+			assertEquals(revision, f.project().getMutationState().revision(), "unchanged period is not a new model revision");
+			assertEquals(history, undo.getUndoNames(5), "unchanged period is not another Undo step");
+			assertFalse(f.project().needsSaving());
+		} finally {
+			SwingUtilities.invokeAndWait(f.sheet()::cleanUp);
+			f.project().dispose();
+		}
+	}
+
+	@ParameterizedTest(name = "task usage={0}")
+	@CsvSource({ "true", "false" })
+	void actualWorkHistoryDoesNotOverwriteANewerCalendarRule(boolean taskUsage) throws Exception {
+		var f = actualFixture(taskUsage, true);
+		try {
+			type(findPeriod(f), "1h");
+			var accepted = actualState(f);
+			var calendar = (com.microproject.model.calendar.WorkingCalendar) f.assignment().getEffectiveWorkCalendar();
+			var previousRules = calendar.copyForBaselineSnapshot();
+			SwingUtilities.invokeAndWait(() -> {
+				long laterSaturday = MONDAY + 5 * 24 * HOUR + 8 * HOUR;
+				calendar.addCalendarTime(laterSaturday, laterSaturday + 24 * HOUR);
+			});
+			var newerRules = calendar.copyForBaselineSnapshot();
+			assertFalse(previousRules.hasSameDefinition(newerRules), "fixture changed a real calendar rule");
+			SwingUtilities.invokeAndWait(f.project().getUndoController()::undo);
+			assertEquals(accepted, actualState(f), "leave the affected task's newer calendar/profile intact");
+			assertTrue(newerRules.hasSameDefinition(calendar.copyForBaselineSnapshot()));
+			org.junit.jupiter.api.Assertions.assertSame(calendar, f.assignment().getEffectiveWorkCalendar());
+		} finally {
+			SwingUtilities.invokeAndWait(f.sheet()::cleanUp);
+			f.project().dispose();
+		}
+	}
+
+	@ParameterizedTest(name = "task usage={0}")
+	@CsvSource({ "true", "false" })
+	void actualWorkHistoryDoesNotOverwriteANewerEstimatedFlag(boolean taskUsage) throws Exception {
+		var f = actualFixture(taskUsage, false);
+		try {
+			type(findPeriod(f), "1h");
+			var accepted = actualState(f);
+			var task = (NormalTask) f.assignment().getTask();
+			boolean estimate = !task.isEstimated();
+			SwingUtilities.invokeAndWait(() -> task.setEstimated(estimate));
+			assertEquals(estimate, task.isEstimated());
+			SwingUtilities.invokeAndWait(f.project().getUndoController()::undo);
+			assertEquals(estimate, task.isEstimated(), "newer authored estimate must not be restored from older history");
+			assertEquals(accepted, actualState(f));
+		} finally {
+			SwingUtilities.invokeAndWait(f.sheet()::cleanUp);
+			f.project().dispose();
+		}
+	}
+
+	/** Save through the same LocalSession native writer used by File > Save, not a simulated dirty flag. */
+	@ParameterizedTest(name = "task usage={0}")
+	@CsvSource({ "true", "false" })
+	void actualWorkHistorySurvivesRealMpoSave(boolean taskUsage,
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+		var f = actualFixture(taskUsage, false);
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				f.assignment().getTask().setName("Actual work save history task");
+				f.assignment().getResource().setName("Actual work save history resource");
+				f.project().markSaved();
+				f.project().getUndoController().clear();
+			});
+			ActualState before = actualState(f);
+			type(findPeriod(f), "1h");
+			ActualState accepted = actualState(f);
+			assertEquals(HOUR, accepted.periodActual());
+			assertEquals(HOUR, accepted.actual());
+			var undo = f.project().getUndoController();
+			var history = undo.getUndoNames(5);
+			assertEquals(List.of(com.microproject.i18n.Messages.getString("Field.actualWork")), history);
+			assertTrue(f.project().needsSaving());
+			var file = folder.resolve("accepted.mpo");
+			saveNativeProject(f.project(), file);
+			assertEquals(file.toString(), f.project().getFileName());
+			assertFalse(f.project().needsSaving());
+			assertEquals(history, undo.getUndoNames(5));
+			byte[] saved = java.nio.file.Files.readAllBytes(file);
+			assertTrue(saved.length > 0);
+			Project reopened;
+			try (var input = java.nio.file.Files.newInputStream(file)) {
+				reopened = new com.microproject.exchange.MpoFileImporter().loadProject(input);
+			}
+			try {
+				org.junit.jupiter.api.Assertions.assertNotSame(f.project(), reopened);
+				long taskId = f.assignment().getTask().getUniqueId();
+				long resourceId = f.assignment().getResource().getUniqueId();
+				var reloadedTask = (NormalTask) reopened.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst().orElseThrow();
+				assertEquals(f.assignment().getTask().getName(), reloadedTask.getName());
+				// MSPDI exports a per-file assignment UID; the persisted task/resource pair owns this single assignment.
+				var reloadedAssignments = reloadedTask.getAssignments().stream().map(a -> (Assignment) a)
+					.filter(a -> a.getResource().getUniqueId() == resourceId).toList();
+				assertEquals(1, reloadedAssignments.size());
+				var reloadedAssignment = reloadedAssignments.getFirst();
+				assertEquals(f.assignment().getResource().getName(), reloadedAssignment.getResource().getName());
+				assertEquals(accepted, actualState(reloadedAssignment, f.start(), f.end()));
+			} finally { reopened.dispose(); }
+			SwingUtilities.invokeAndWait(undo::undo);
+			assertEquals(before, actualState(f));
+			assertTrue(f.project().needsSaving(), "Undo after a committed disk save creates unsaved changes");
+			assertEquals(history, undo.getRedoNames(5));
+			org.junit.jupiter.api.Assertions.assertArrayEquals(saved, java.nio.file.Files.readAllBytes(file),
+				"Undo must not silently change the saved file");
+			SwingUtilities.invokeAndWait(undo::redo);
+			assertEquals(accepted, actualState(f));
+		} finally {
+			SwingUtilities.invokeAndWait(f.sheet()::cleanUp);
+			f.project().dispose();
+		}
+	}
+
+	private static void saveNativeProject(Project project, java.nio.file.Path file) throws Exception {
+		var local = new com.microproject.session.LocalSession();
+		local.setJobQueue(new com.microproject.job.JobQueue("actual work native save", false));
+		var completed = new java.util.concurrent.CountDownLatch(1);
+		var terminal = new java.util.concurrent.CountDownLatch(1);
+		var callback = new java.util.concurrent.atomic.AtomicBoolean();
+		var options = new com.microproject.session.SaveOptions();
+		options.setLocal(true);
+		options.setSaveAs(true);
+		options.setFileName(file.toString());
+		options.setImporter(com.microproject.session.LocalSession.MPO_PROJECT_IMPORTER);
+		options.setPostSaving(value -> {
+			callback.set(value == project && SwingUtilities.isEventDispatchThread() && java.nio.file.Files.isRegularFile(file));
+			completed.countDown();
+		});
+		var job = local.getSaveProjectJob(List.of(project), options);
+		job.addCompletionRunnable(terminal::countDown);
+		job.execute();
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+		assertTrue(completed.await(15, java.util.concurrent.TimeUnit.SECONDS), "native save did not report completion");
+		assertTrue(terminal.await(Math.max(0L, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS));
+		assertTrue(callback.get(), "saved bytes were present before the EDT completion");
+	}
+
+	@ParameterizedTest(name = "task usage={0}")
+	@CsvSource({ "true", "false" })
+	void actualWorkHistoryCannotMutateANewerReadOnlyOwner(boolean taskUsage) throws Exception {
+		var f = actualFixture(taskUsage, false);
+		try {
+			type(findPeriod(f), "1h");
+			var accepted = actualState(f);
+			var undo = f.project().getUndoController();
+			SwingUtilities.invokeAndWait(() -> f.project().setReadOnly(true));
+			assertTrue(f.assignment().getTask().isReadOnly());
+			assertTrue(undo.canUndo(), "fixture has the previously admitted history");
+			SwingUtilities.invokeAndWait(undo::undo);
+			assertEquals(accepted, actualState(f), "read-only owner is never overwritten by earlier history");
+			assertTrue(f.project().isReadOnly());
+		} finally {
+			SwingUtilities.invokeAndWait(() -> { f.project().setReadOnly(false); f.sheet().cleanUp(); });
+			f.project().dispose();
+		}
+	}
+
+	@Test
+	void actualWorkUndoStaysInItsExactDocument() throws Exception {
+		var a = actualFixture(true, false);
+		var b = actualFixture(false, false);
+		try {
+			ActualState originalA = actualState(a);
+			type(findPeriod(a), "1h");
+			type(findPeriod(b), "2h");
+			ActualState acceptedB = actualState(b);
+			assertEquals(2 * HOUR, acceptedB.periodActual());
+			var historyB = b.project().getUndoController().getUndoNames(5);
+			long revisionB = b.project().getMutationState().revision();
+			SwingUtilities.invokeAndWait(a.project().getUndoController()::undo);
+			assertEquals(originalA, actualState(a));
+			assertEquals(acceptedB, actualState(b));
+			assertEquals(historyB, b.project().getUndoController().getUndoNames(5));
+			assertEquals(revisionB, b.project().getMutationState().revision());
+		} finally {
+			SwingUtilities.invokeAndWait(() -> { a.sheet().cleanUp(); b.sheet().cleanUp(); });
+			a.project().dispose();
+			b.project().dispose();
+		}
+	}
+
+	@ParameterizedTest(name = "task usage={0}")
+	@CsvSource({ "true", "false" })
+	void failedWorkingPeriodCalculationDoesNotPostAHistoryReceipt(boolean taskUsage) throws Exception {
+		var f = actualFixture(taskUsage, false);
+		var original = f.project().getSchedulingAlgorithm();
+		try {
+			ActualState before = actualState(f);
+			long revision = f.project().getMutationState().revision();
+			SwingUtilities.invokeAndWait(() -> {
+				var failing = (com.microproject.schedule.criticalpath.SchedulingAlgorithm)
+					java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+						new Class<?>[]{com.microproject.schedule.criticalpath.SchedulingAlgorithm.class}, (proxy, method, args) -> {
+							if (method.getName().equals("objectChanged") || method.getName().equals("scheduleChanged"))
+								throw new IllegalStateException("bounded calculation failure");
+							if (method.getName().equals("equals")) return proxy == args[0];
+							try { return method.invoke(original, args); }
+							catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+						});
+				f.project().setSchedulingAlgorithm(failing);
+			});
+			org.junit.jupiter.api.Assertions.assertThrows(java.lang.reflect.InvocationTargetException.class,
+				() -> type(findPeriod(f), "1h"));
+			SwingUtilities.invokeAndWait(() -> f.project().setSchedulingAlgorithm(original));
+			assertEquals(before, actualState(f));
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertFalse(f.project().needsSaving());
+			assertFalse(f.project().getUndoController().canUndo());
+		} finally {
+			SwingUtilities.invokeAndWait(() -> {
+				f.project().setSchedulingAlgorithm(original);
+				f.sheet().cleanUp();
+			});
+			f.project().dispose();
+		}
+	}
+
+	private static ActualFixture actualFixture(boolean taskUsage, boolean privateCalendar) throws Exception {
+		Fixture original = fixture(taskUsage, false, "Field.actualWork", null);
+		ActualFixture[] result = new ActualFixture[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = original.sheet().getProject();
+			var model = (TimeSpreadSheetModel) original.sheet().getModel();
+			Assignment assignment = (Assignment) model.getNode(original.row()).getNode().getImpl();
+			if (privateCalendar) {
+				long saturday = MONDAY - 2 * 24 * HOUR + 8 * HOUR;
+				assignment.addCalendarTime(saturday, saturday + 24 * HOUR);
+				project.recalculate();
+				model.getCache().update();
+				original.sheet().createDefaultColumnsFromModel();
+			}
+			project.markSaved();
+			project.getUndoController().clear();
+			for (int column = 1; column < model.getColumnCount(); column++) {
+				var interval = model.timeIntervals.get(column - 1);
+				long start = assignment.getEffectiveWorkCalendar().adjustInsideCalendar(interval.getStart(), false);
+				long end = assignment.getEffectiveWorkCalendar().adjustInsideCalendar(interval.getEnd(), true);
+				if (end <= start || start < assignment.getStart() || start >= assignment.getEnd()) continue;
+				assertTrue(model.isCellEditable(original.row(), column));
+				result[0] = new ActualFixture(original.sheet(), assignment, original.row(), column,
+					interval.getStart(), interval.getEnd(), project);
+				return;
+			}
+			throw new AssertionError("no editable working period");
+		});
+		return result[0];
+	}
+
+	private static Fixture findPeriod(ActualFixture actual) throws Exception {
+		Fixture[] result = new Fixture[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var model = (TimeSpreadSheetModel) actual.sheet().getModel();
+			for (int column = 1; column < model.getColumnCount(); column++) {
+				var interval = model.timeIntervals.get(column - 1);
+				if (interval.getStart() == actual.start() && interval.getEnd() == actual.end()) {
+					assertTrue(model.getNode(actual.row()).getNode().getImpl() == actual.assignment());
+					result[0] = new Fixture(actual.sheet(), actual.row(), column, model.isCellEditable(actual.row(), column));
+					return;
+				}
+			}
+			throw new AssertionError("the original absolute interval disappeared");
+		});
+		return result[0];
+	}
+
+	private static ActualState actualState(ActualFixture f) throws Exception {
+		return actualState(f.assignment(), f.start(), f.end());
+	}
+
+	private static ActualState actualState(Assignment assignment, long start, long end) throws Exception {
+		ActualState[] result = new ActualState[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var period = new com.microproject.field.FieldContext();
+			period.setInterval(new com.microproject.model.time.ImmutableInterval(start, end));
+			var task = (NormalTask) assignment.getTask();
+			result[0] = new ActualState(task.getStart(), task.getEnd(), task.getActualStart(), task.getStop(),
+				task.getDurationMillis(), task.getWork(null), task.getRemainingWork(null),
+				assignment.getStart(), assignment.getEnd(), assignment.getStop(), assignment.getActualWork(null),
+				assignment.getWork(null), assignment.getRemainingWork(null), assignment.getActualWork(period),
+				assignment.storedWorkContour());
+		});
+		return result[0];
+	}
+
+	private record ActualFixture(TimeSpreadSheet sheet, Assignment assignment, int row, int column,
+			long start, long end, Project project) { }
+	private record ActualState(long taskStart, long taskFinish, long taskActualStart, long taskStop,
+			long taskDuration, long taskWork, long taskRemaining, long assignmentStart, long assignmentFinish,
+			long assignmentStop, long actual, long work, long remaining, long periodActual,
+			com.microproject.model.assignment.BaselineAssignmentProfile.Contour contour) { }
+
 	private static long millis(Object value) {
 		return value == null ? 0L : Duration.millis(((Duration) value).getEncodedMillis());
 	}

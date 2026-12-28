@@ -8,6 +8,9 @@ import java.lang.reflect.Proxy;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.configuration.CalculationPreference;
+import com.microproject.field.FieldContext;
+import com.microproject.model.resource.EnterpriseResource;
+import com.microproject.schedule.ScheduleInterval;
 
 class EarnedValueCalculatorTest {
 	@Test
@@ -74,5 +77,57 @@ class EarnedValueCalculatorTest {
 		EarnedValueCalculator calculator = EarnedValueCalculator.getInstance();
 		assertEquals(0L, calculator.getStartOffset(earnedValueValues));
 		assertEquals(0L, calculator.getFinishOffset(earnedValueValues));
+	}
+
+	@Test
+	void fieldAccessorsUseTheRequestedIntervalAndMetric() {
+		FieldContext context = new FieldContext();
+		context.setInterval(new ScheduleInterval(123, 456));
+		assertMetrics(context, 123, 456);
+		assertMetrics(null, FieldContext.defaultStart, FieldContext.defaultEnd);
+	}
+
+	private static void assertMetrics(FieldContext context, long start, long end) {
+		EarnedValueFields fields = new EnterpriseResource(null) {
+			private double checked(long from, long to, double value) {
+				assertEquals(start, from);
+				assertEquals(end, to);
+				return value;
+			}
+
+			@Override
+			public double bcwp(long from, long to) {
+				return checked(from, to, 80);
+			}
+
+			@Override
+			public double bcws(long from, long to) {
+				return checked(from, to, 100);
+			}
+
+			@Override
+			public double acwp(long from, long to) {
+				return checked(from, to, 90);
+			}
+
+			@Override
+			public double bac(long from, long to) {
+				return checked(from, to, 160);
+			}
+		};
+		assertEquals(80, fields.getBcwp(context));
+		assertEquals(100, fields.getBcws(context));
+		assertEquals(90, fields.getAcwp(context));
+		assertEquals(160, fields.getBac(context));
+		assertEquals(-10, fields.getCv(context));
+		assertEquals(-20, fields.getSv(context));
+		assertEquals(180, fields.getEac(context));
+		assertEquals(-20, fields.getVac(context));
+		assertEquals(8.0 / 9, fields.getCpi(context));
+		assertEquals(0.8, fields.getSpi(context));
+		assertEquals(0.8 * (8.0 / 9), fields.getCsi(context));
+		assertEquals(-0.125, fields.getCvPercent(context));
+		assertEquals(-0.2, fields.getSvPercent(context));
+		assertEquals(8.0 / 7, fields.getTcpi(context));
 	}
 }

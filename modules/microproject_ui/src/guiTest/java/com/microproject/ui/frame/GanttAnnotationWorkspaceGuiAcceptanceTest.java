@@ -324,7 +324,8 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 			for (int x = 0; x < shot.getWidth(); x++) {
 				int rgb = shot.getRGB(x, y);
 				int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
-				if ((green ? g > r + 100 && g > b + 85 : r > g + 65 && b > g + 55) && ++matches >= 6) { rows++; break; }
+				// The bars are bright; the colored edges of LCD text are dark and must not count as a bar (#3732).
+				if ((green ? g > 150 && g > r + 100 && g > b + 85 : r > 200 && r > g + 65 && b > g + 55) && ++matches >= 6) { rows++; break; }
 			}
 		}
 		return rows;
