@@ -391,6 +391,66 @@ public class ViewTransformer{
             resolvingUserFilter = false;
         }
     }
+    /** A view-only workspace value. No runtime filter, callback or unfinished modal input is retained. */
+    public String[] captureUserFilterState() {
+        String id = getUserFilterId();
+        if (id == null || FILTER_NONE_ID.equals(id)) return new String[] { FILTER_NONE_ID };
+        if (filters == null || !filters.contains(id)) return null;
+        TransformList list = TransformList.getInstance("user_filters");
+        CommonTransformFactory factory = list == null ? null : list.getFactory(id);
+        if (factory == null) return null;
+        if (factory.getParameters() == null) return new String[] { id };
+        if (!id.equals(committedUserFilterId) || userFilter == null || userFilter.getParameters() == null) return null;
+        List<String> state = new ArrayList<>();
+        state.add(id);
+        for (TransformParameter parameter : userFilter.getParameters()) {
+            Object value = userFilter.getParameter(parameter.getId());
+            if (!(value instanceof Long number)) return null;
+            state.add(parameter.getId());
+            state.add(number.toString());
+        }
+        return state.toArray(String[]::new);
+    }
+
+    /** Recreates a configured filter from validated values, without a parameter dialog. */
+    public boolean restoreUserFilterState(String[] state) {
+        if (state == null || state.length == 0 || state.length % 2 == 0 || state[0] == null) return false;
+        String id = state[0];
+        if (filters == null || !filters.contains(id)) return false;
+        if (FILTER_NONE_ID.equals(id)) {
+            if (state.length != 1) return false;
+            userFilterId = committedUserFilterId = id;
+            userFilter = null;
+            userFilterRequestOwner = new Object();
+            userFilterIdDirty = false;
+            fireTransformerChanged(this);
+            return true;
+        }
+        TransformList list = TransformList.getInstance("user_filters");
+        if (list == null || !(list.newTransform(id) instanceof NodeFilter restored)) return false;
+        List<TransformParameter> parameters = restored.getParameters();
+        if (state.length != 1 + 2 * (parameters == null ? 0 : parameters.size())) return false;
+        if (parameters != null) {
+            for (int index = 0; index < parameters.size(); index++) {
+                TransformParameter parameter = parameters.get(index);
+                if (!parameter.getId().equals(state[2 * index + 1])) return false;
+                try {
+                    parameter.setValue(Long.valueOf(state[2 * index + 2]));
+                } catch (NumberFormatException invalid) {
+                    return false;
+                }
+                restored.setParameter(parameter);
+            }
+        }
+        ownTransforms.put("user_filters/" + id, restored);
+        userFilterId = committedUserFilterId = id;
+        userFilter = restored;
+        userFilterRequestOwner = new Object();
+        userFilterIdDirty = false;
+        fireTransformerChanged(this);
+        return true;
+    }
+
     public void setUserFilter(NodeFilter userFilter) {
         this.userFilter = userFilter;
     }

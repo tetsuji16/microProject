@@ -427,6 +427,137 @@ class FormDraftRebuildTest {
 		return List.of(tasks, frame.getTopSpreadSheet().getColumnCount());
 	}
 
+    @Test
+    void inactiveNetworkFilterSurvivesTwoLanguageRebuildsWithoutChangingGanttFilter() throws Exception {
+        try (var fx = openDocument("Done", "Open")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                fx.task(0).setPercentComplete(1D);
+                fx.frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_NETWORK);
+                var network = fx.frame.getPertView();
+                ((com.microproject.ui.view.model.cache.ViewNodeModelCache)network.getCache()).getViewTransformer()
+                    .setUserFilterId("Filter.IncompleteTasks");
+                assertEquals(List.of("Open"), visibleTaskNames(network));
+                fx.frame.activateGanttView();
+                fx.frame.getGanttView().getViewConfiguration().getTransform().setUserFilterId("Filter.CompletedTasks");
+                assertEquals(List.of("Done"), visibleTaskNames(fx.frame.getGanttView()));
+                fx.undo.discardAllEdits();
+                fx.project.setGroupDirty(false);
+            });
+            GraphicManager next = rebuild(fx.manager, Locale.JAPAN);
+            // The Network was inactive and never reopened in this intermediate session.
+            GraphicManager last = rebuild(next, Locale.US);
+            HeadlessDocumentFixture.onEdt(() -> {
+                DocumentFrame document = last.getFrameForProject(fx.project);
+                assertSame(fx.project, document.getProject());
+                document.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_NETWORK);
+                var network = document.getPertView();
+                assertEquals("Filter.IncompleteTasks", ((com.microproject.ui.view.model.cache.ViewNodeModelCache)network.getCache())
+                    .getViewTransformer().getUserFilterId());
+                assertEquals(List.of("Open"), visibleTaskNames(network));
+                document.activateGanttView();
+                assertEquals("Filter.CompletedTasks", document.getGanttView().getViewConfiguration().getTransform().getUserFilterId());
+                assertEquals(List.of("Done"), visibleTaskNames(document.getGanttView()));
+                assertFalse(fx.project.isGroupDirty());
+                assertFalse(fx.undo.canUndo()); assertFalse(fx.undo.canRedo());
+            });
+        }
+    }
+
+    @Test
+    void sameSharedPoolDoesNotMakeDifferentDocumentResourceFiltersInterchangeable() throws Exception {
+        try (var fx = openDocument("First task")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                DocumentFrame other = openSharedResourceFrame(fx);
+                var first = fx.frame.getResourceView();
+                var second = other.getResourceView();
+                resourceFilter(first).setUserFilterId("Filter.ResourcesWork");
+                resourceFilter(second).setUserFilterId("Filter.ResourcesMaterial");
+                assertEquals(List.of("Work A"), visibleResourceNames(first));
+                assertEquals(List.of("Material B"), visibleResourceNames(second));
+                first.setSpreadsheetGridVisible(false);
+                second.setSpreadsheetGridVisible(true);
+                var foreign = first.createWorkspace(SavableToWorkspace.VIEW);
+                fx.undo.discardAllEdits(); fx.project.setGroupDirty(false); other.getProject().setGroupDirty(false);
+                second.restoreWorkspace(foreign, SavableToWorkspace.VIEW);
+                assertEquals("Filter.ResourcesMaterial", resourceFilter(second).getUserFilterId());
+                assertEquals(List.of("Material B"), visibleResourceNames(second));
+                assertFalse(second.isSpreadsheetGridVisible(), "legacy layout is still restored");
+                assertEquals(List.of("Work A"), visibleResourceNames(first));
+                assertFalse(fx.project.isGroupDirty()); assertFalse(other.getProject().isGroupDirty());
+                assertFalse(fx.undo.canUndo());
+            });
+        }
+    }
+
+    @Test
+    void mismatchedOuterDocumentWorkspaceSuppressesOnlyTheFilter() throws Exception {
+        try (var fx = openDocument("First task")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                DocumentFrame other = openSharedResourceFrame(fx);
+                var sheet = other.getResourceView();
+                resourceFilter(sheet).setUserFilterId("Filter.ResourcesMaterial");
+                sheet.setSpreadsheetGridVisible(false);
+                var wrongOuter = (DocumentFrame.Workspace)other.createWorkspace(SavableToWorkspace.VIEW);
+                // The inner sheet snapshot genuinely belongs to this cache. Only the outer
+                // workspace owner is wrong, so its filter must be rejected independently.
+                wrongOuter.setProjectId(fx.project.getUniqueId());
+                resourceFilter(sheet).setUserFilterId("Filter.ResourcesWork");
+                sheet.setSpreadsheetGridVisible(true);
+                fx.undo.discardAllEdits(); fx.project.setGroupDirty(false); other.getProject().setGroupDirty(false);
+                other.restoreWorkspace(wrongOuter, SavableToWorkspace.VIEW);
+                assertSame(sheet, other.getResourceView());
+                assertEquals("Filter.ResourcesWork", resourceFilter(sheet).getUserFilterId());
+                assertEquals(List.of("Work A"), visibleResourceNames(sheet));
+                assertFalse(sheet.isSpreadsheetGridVisible(), "legacy layout is still restored");
+                assertFalse(fx.project.isGroupDirty()); assertFalse(other.getProject().isGroupDirty());
+                assertFalse(fx.undo.canUndo());
+                // A matching outer snapshot must still work after the mismatched scope closes.
+                wrongOuter.setProjectId(other.getProject().getUniqueId());
+                other.restoreWorkspace(wrongOuter, SavableToWorkspace.VIEW);
+                assertEquals("Filter.ResourcesMaterial", resourceFilter(sheet).getUserFilterId());
+                assertEquals(List.of("Material B"), visibleResourceNames(sheet));
+            });
+        }
+    }
+
+    private static DocumentFrame openSharedResourceFrame(HeadlessDocumentFixture fx) {
+        var pool = fx.project.getResourcePool();
+        var work = (com.microproject.model.resource.ResourceImpl)pool.createScriptedResource();
+        work.setName("Work A"); work.setResourceType(com.microproject.model.resource.ResourceType.WORK);
+        var material = (com.microproject.model.resource.ResourceImpl)pool.createScriptedResource();
+        material.setName("Material B"); material.setResourceType(com.microproject.model.resource.ResourceType.MATERIAL);
+        Project sibling = Project.createProject(pool, fx.undo);
+        sibling.setLocal(true); sibling.setName("Shared pool sibling"); sibling.initialize(false, false);
+        sibling.createScriptedTask().setName("Sibling task"); sibling.recalculate();
+        ProjectFactory.getInstance().addProject(sibling, false, false);
+        assertSame(pool, sibling.getResourcePool());
+        assertNotEquals(fx.project.getUniqueId(), sibling.getUniqueId());
+        assertTrue(pool.getProjects().stream().anyMatch(project -> project == fx.project));
+        assertTrue(pool.getProjects().stream().anyMatch(project -> project == sibling));
+        DocumentFrame other = fx.manager.addProjectFrame(sibling);
+        fx.frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES);
+        other.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES);
+        return other;
+    }
+
+    private static com.microproject.node.transform.ViewTransformer resourceFilter(com.microproject.ui.view.views.ResourceView view) {
+        return ((com.microproject.ui.view.model.cache.ViewNodeModelCache)view.getCache()).getViewTransformer();
+    }
+
+    private static List<String> visibleResourceNames(com.microproject.ui.view.views.ResourceView view) {
+        List<String> result = new ArrayList<>();
+        for (var node : view.getCache().getVisibleNodes().getProjectionIndex().nodes())
+            if (node.getNode().getImpl() instanceof com.microproject.model.resource.Resource resource) result.add(resource.getName());
+        return result;
+    }
+
+    private static List<String> visibleTaskNames(com.microproject.ui.view.views.BaseView view) {
+        List<String> result = new ArrayList<>();
+        for (var node : view.getCache().getVisibleNodes().getProjectionIndex().nodes())
+            if (node.getNode().getImpl() instanceof NormalTask task) result.add(task.getName());
+        return result;
+    }
+
 	/** The steps of a language change around the parts that need a native window. */
 	private GraphicManager rebuild(GraphicManager old, Locale language) throws Exception {
 		return rebuild(old, language, () -> { });
