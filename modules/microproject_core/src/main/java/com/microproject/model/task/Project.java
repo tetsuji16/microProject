@@ -601,8 +601,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			if (restoreFailure != failure) failure.addSuppressed(restoreFailure);
 			for (Project document : documents) document.blockAfterFailedRollback(failure);
 		}
-		if (rollback.isOutermost()) rollback.withdrawCommitted();
-		rollbackAtomicModelCommand(mutation, checkpoint, failure);
+		try {
+			if (rollback.isOutermost()) rollback.withdrawCommitted();
+		} catch (RuntimeException | Error withdrawalFailure) {
+			if (withdrawalFailure != failure) failure.addSuppressed(withdrawalFailure);
+			// An incomplete withdrawal can leave an inconsistent Undo cursor. The
+			// affected command has no safe per-publication owner recovery contract.
+			for (Project document : documents) document.blockAfterFailedRollback(failure);
+		} finally {
+			rollbackAtomicModelCommand(mutation, checkpoint, failure);
+		}
 	}
 
 	private record AtomicEventCheckpoint(int objectEvents, int scheduleEvents,
