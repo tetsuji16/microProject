@@ -473,6 +473,42 @@ public final class WindowAcceptanceAssertions {
 		}
 	}
 
+	/**
+	 * Activate a title-bar window with a harmless caption click when Windows has left another
+	 * process in the foreground. Swing's {@code Window.isActive()} only describes activation
+	 * inside this JVM; it can be true while Windows still routes the first physical press as
+	 * the click that activates this process. A later release then reaches the title button
+	 * without its press, so the native close action never starts.
+	 */
+	public static void physicallyActivateWindowFromCaption(Robot robot, JFrame frame) throws Exception {
+		AbstractButton close = findFlatLafTitleButton(frame, "Close");
+		NativeHitSpot hitSpot = nativeHitSpot(frame, close, "closeButtonBounds");
+		boolean wasForeground = hitSpot.hwnd() != 0 && Win32ButtonProbe.isForeground(hitSpot.hwnd());
+
+		Point[] caption = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Point closeLocation = close.getLocationOnScreen();
+			Point frameLocation = frame.getLocationOnScreen();
+			caption[0] = new Point(frameLocation.x + frame.getWidth() / 2,
+				closeLocation.y + close.getHeight() / 2);
+		});
+		robot.mouseMove(caption[0].x, caption[0].y);
+		robot.waitForIdle();
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.delay(NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		if (hitSpot.hwnd() != 0) {
+			GuiAcceptanceSupport.await(() -> Win32ButtonProbe.isForeground(hitSpot.hwnd()),
+				"caption click did not make the target window the Windows foreground window");
+		} else {
+			GuiAcceptanceSupport.await(frame::isActive, "caption click did not activate the target window");
+		}
+		System.out.println("[GUI_FOREGROUND_ACTIVATION] target=" + frame.getName()
+			+ " nativeHandleAvailable=" + (hitSpot.hwnd() != 0) + " wasForeground=" + wasForeground
+			+ " isForeground=" + (hitSpot.hwnd() != 0 && Win32ButtonProbe.isForeground(hitSpot.hwnd())));
+	}
+
 	private static long elapsedMillis(long start) {
 		return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 	}
@@ -781,6 +817,20 @@ public final class WindowAcceptanceAssertions {
 					+ " targetGui={" + targetGui + "} foregroundGui={" + guiThreadInfo(0, arena) + "}";
 			}
 		}
+
+		static boolean isForeground(long expectedHwnd) {
+			if (expectedHwnd == 0 || !System.getProperty("os.name", "").startsWith("Windows")
+					|| java.lang.foreign.ValueLayout.ADDRESS.byteSize() != 8)
+				return false;
+			try {
+				var foreground = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
+				return foreground.address() == expectedHwnd;
+			} catch (Throwable unavailable) {
+				if (unavailable instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
+				return false;
+			}
+		}
+
 	}
 
 

@@ -64,6 +64,24 @@ public class ResourcePoolFactory {
 			addPool(pool);
 	}
 	
+    /** Retire a published pool only after its last project owner has been detached. */
+    public void retireClosedPool(ResourcePool pool) {
+        if (pool == null) return;
+        com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+            if (!pool.getProjects().isEmpty()) return;
+            resourcePools.removeIf(candidate -> candidate == pool);
+            ResourcePool replacement = null;
+            for (int i = resourcePools.size() - 1; i >= 0; i--) {
+                ResourcePool candidate = resourcePools.get(i);
+                if (!candidate.getProjects().isEmpty()) {
+                    replacement = candidate;
+                    break;
+                }
+            }
+            ResourcePool.retireGlobalPool(pool, replacement);
+        });
+    }
+
 	private void addPool(ResourcePool pool) {
 		resourcePools.add(pool);
 	}

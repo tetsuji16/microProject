@@ -646,7 +646,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		walkingVisitor.setField(field);
 		Object result = walkingVisitor.getSummary();
 		if (result instanceof Double value) { // convert to proper display type
-			result = ClassUtils.doubleToObject(value, field.getDisplayType());
+			result = SummaryFieldValue.materialize(value, field.getDisplayType());
 		}
 		if (groupNode && field.hasOptions()) {
 			result = field.convertValueToStringUsingOptions(result);

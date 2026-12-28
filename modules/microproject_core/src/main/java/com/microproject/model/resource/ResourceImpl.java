@@ -239,6 +239,11 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource,
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
 		return globalResource.fieldHideActualWork(fieldContext);
 	}
+	@Override
+	public boolean hideEarnedValueFields(FieldContext context) {
+		return globalResource.hideEarnedValueFields(context);
+	}
+
 	public boolean fieldHideAcwp(FieldContext fieldContext) {
 		return globalResource.fieldHideAcwp(fieldContext);
 	}

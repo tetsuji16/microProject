@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -53,6 +54,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Robot coverage for creating every supported link type to a task in another open project. */
@@ -189,15 +191,32 @@ class TaskInformationCrossProjectGuiAcceptanceTest {
 		assertTrue(removePredecessor != null && removePredecessor.isEnabled(),
 			"Task Information predecessor Remove button must enable for a selected link; selectedRows="
 				+ predecessors.getSelectedRowCount());
+		TaskInformationDialog removedFromDialog = dialog;
+		SpreadSheet removedFromGrid = predecessors;
+		SwingUtilities.invokeAndWait(() -> assertEquals(1, fixture.current.getSuccessorList().size(),
+			"the unrelated outgoing link must remain present"));
 		click(robot, removePredecessor);
-		assertEquals(1, fixture.current.getSuccessorList().size(), "the unrelated outgoing link must remain present");
-		GuiAcceptanceSupport.await(() -> fixture.current.getPredecessorList().isEmpty(),
-			"Task Information predecessor Remove did not remove the selected dependency");
-		assertTrue(fixture.crossProjectTask.getSuccessorList().isEmpty(), "Remove must clear the link at its external endpoint");
-		assertEquals(1, fixture.current.getSuccessorList().size(), "Remove must preserve the unrelated dependency");
-		assertEquals(0, predecessors.getRowCount(), "removed predecessor row must disappear from Task Information");
-		assertSame(fixture.current, dependency.getSuccessor(), "Remove must preserve the successor task");
-		assertSame(fixture.crossProjectTask, dependency.getPredecessor(), "Remove must preserve the predecessor task");
+		// The delete action updates the model before updateAll() rebuilds the dependency
+		// grid and refreshes the Remove button on the same EDT callback. Observe the
+		// settled state together, not an intermediate model state from the Robot thread.
+		TestAwait.awaitTrueOnEdt(() -> removedFromDialog.isShowing()
+			&& removedFromDialog.getOwner() == frame
+			&& removedFromDialog.getObject() == fixture.current
+			&& removedFromDialog.predecessorsSpreadSheet == removedFromGrid
+			&& SwingUtilities.getWindowAncestor(removePredecessor) == removedFromDialog
+			&& removePredecessor.isShowing() && !removePredecessor.isEnabled()
+			&& fixture.current.getPredecessorList().isEmpty()
+			&& removedFromGrid.getRowCount() == 0,
+			Duration.ofSeconds(5), "Task Information predecessor Remove did not settle the model, visible row and button");
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(fixture.current.getPredecessorList().isEmpty(), "Remove must clear the selected dependency");
+			assertTrue(fixture.crossProjectTask.getSuccessorList().isEmpty(), "Remove must clear the link at its external endpoint");
+			assertEquals(1, fixture.current.getSuccessorList().size(), "Remove must preserve the unrelated dependency");
+			assertEquals(0, removedFromGrid.getRowCount(), "removed predecessor row must disappear from Task Information");
+			assertTrue(!removePredecessor.isEnabled(), "Remove must disable with no selected link");
+			assertSame(fixture.current, dependency.getSuccessor(), "Remove must preserve the successor task");
+			assertSame(fixture.crossProjectTask, dependency.getPredecessor(), "Remove must preserve the predecessor task");
+		});
 		closeWindowWithRobot(robot, dialog);
 		GuiAcceptanceSupport.await(() -> !dialog.isVisible(), "physical close did not return focus from Task Information to the project frame");
 		awaitProjectFrameFocus();

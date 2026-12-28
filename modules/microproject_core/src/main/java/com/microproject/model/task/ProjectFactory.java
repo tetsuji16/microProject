@@ -1955,6 +1955,8 @@ public class ProjectFactory {
 		}
 		removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
 		for (Project p : closing)
+			com.microproject.model.resource.ResourcePoolFactory.getInstance().retireClosedPool(p.getResourcePool());
+		for (Project p : closing)
 			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
 				() -> portfolio.getObjectEventManager().fireDeleteEvent(this, p));
 	}

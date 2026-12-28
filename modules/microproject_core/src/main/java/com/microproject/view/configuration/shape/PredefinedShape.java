@@ -25,8 +25,9 @@ package com.microproject.view.configuration.shape;
 
 import java.awt.geom.GeneralPath;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.ArrayUtils;
 
@@ -44,42 +45,28 @@ public class PredefinedShape {
 
 	/** The PERT editor can preserve fractional positions in logical coordinates. */
 	public GeneralPath toGeneralPath(double hScale, double vScale, double hShift, double vShift, boolean snapToPixels) {
-		GeneralPath path;
-		if (points != null) {
-			path = new GeneralPath(GeneralPath.WIND_EVEN_ODD, points.length);
-			double x, y;
-			for (int i = 0; i < points.length; i++) {
-				x = hScale * points[i][0] + hShift;
-				y = vScale * points[i][1] + vShift;
-				if (snapToPixels) {
-					x = r(x);
-					y = r(y);
-				}
-				if (i == 0)
-					path.moveTo(x, y);
-				else
-					path.lineTo(x, y);
+		int count = points != null ? points.length : pointGrid.length;
+		GeneralPath path = new GeneralPath(GeneralPath.WIND_EVEN_ODD, count);
+		for (int i = 0; i < count; i++) {
+			double x = points != null ? hScale * points[i][0] + hShift
+					: project(pointGrid[i][0], hScale, vScale, hShift, vShift) + hShift;
+			double y = points != null ? vScale * points[i][1] + vShift
+					: project(pointGrid[i][1], hScale, vScale, hShift, vShift) + vShift;
+			if (snapToPixels) {
+				x = r(x);
+				y = r(y);
 			}
-		} else {
-			path = new GeneralPath(GeneralPath.WIND_EVEN_ODD, pointGrid.length);
-			double x, y;
-			for (int i = 0; i < pointGrid.length; i++) {
-				x = hScale * pointGrid[i][0][0] + vScale * pointGrid[i][0][1] + hShift * pointGrid[i][0][2] + vShift
-						* pointGrid[i][0][3] + hShift;
-				y = hScale * pointGrid[i][1][0] + vScale * pointGrid[i][1][1] + hShift * pointGrid[i][1][2] + vShift
-						* pointGrid[i][1][3] + vShift;
-				if (snapToPixels) {
-					x = r(x);
-					y = r(y);
-				}
-				if (i == 0)
-					path.moveTo(x, y);
-				else
-					path.lineTo(x, y);
-			}
+			if (i == 0)
+				path.moveTo(x, y);
+			else
+				path.lineTo(x, y);
 		}
 		path.closePath();
 		return path;
+	}
+
+	private static double project(double[] row, double hScale, double vScale, double hShift, double vShift) {
+		return hScale * row[0] + vScale * row[1] + hShift * row[2] + vShift * row[3];
 	}
 
 	protected PredefinedShape(String name, double[][] points, double hScale, double vScale, double hShift, double vShift) {
@@ -122,10 +109,6 @@ public class PredefinedShape {
 	}
 	private static int r(double d) {
 		return (int) Math.round(d);
-	}
-
-	private static void add(Map<String, PredefinedShape> map, PredefinedShape predefinedShape) {
-		map.put(predefinedShape.name, predefinedShape);
 	}
 
 	private static final double rectPoints[][] = new double[][] { { 1, .5 }, { 0, .5 }, { 0, -.5 }, { 1, -.5 }};
@@ -185,58 +168,13 @@ public class PredefinedShape {
 
 	public static final PredefinedShape[] NETWORK_LIST = { FULL_HEIGHT, HEXAGON, PARALLELOGRAM };
 
-	private static Map<String, PredefinedShape> initialize() {
-		Map<String, PredefinedShape> m = new HashMap<>(20);
-
-		add(m, FULL_HEIGHT);
-		add(m, HALF_HEIGHT_TOP);
-		add(m, HALF_HEIGHT_BOTTOM);
-		add(m, HALF_HEIGHT_CENTER);
-		add(m, QUARTER_HEIGHT_CENTER);
-
-		add(m, SQUARE);
-		add(m, DIAMOND);
-		add(m, PENTAGON_UP);
-		add(m, PENTAGON_DOWN);
-		add(m, TRIANGLE_UP);
-		add(m, TRIANGLE_DOWN);
-		add(m, TRIANGLE_RIGHT);
-		add(m, TRIANGLE_LEFT);
-		add(m, ARROW_UP);
-		add(m, ARROW_DOWN);
-
-		// pert shapes
-		add(m, HEXAGON);
-		add(m, PARALLELOGRAM);
-
-		// links
-		add(m, LINK_ARROW1);
-
-		return m;
-	}
-
-	private static volatile Map<String, PredefinedShape> predefinedShapeMap;
-
-
-	private static Map<String, PredefinedShape> getPredefinedShapeMap() {
-		Map<String, PredefinedShape> result = predefinedShapeMap;
-		if (result == null) {
-			synchronized (PredefinedShape.class) {
-				result = predefinedShapeMap;
-				if (result == null) {
-					result = Map.copyOf(initialize());
-					predefinedShapeMap = result;
-				}
-			}
-		}
-		return result;
-	}
+	private static final Map<String, PredefinedShape> SHAPES = Stream.of(
+			FULL_HEIGHT, HALF_HEIGHT_TOP, HALF_HEIGHT_BOTTOM, HALF_HEIGHT_CENTER, QUARTER_HEIGHT_CENTER,
+			SQUARE, DIAMOND, PENTAGON_UP, PENTAGON_DOWN, TRIANGLE_UP, TRIANGLE_DOWN, TRIANGLE_RIGHT,
+			TRIANGLE_LEFT, ARROW_UP, ARROW_DOWN, HEXAGON, PARALLELOGRAM, LINK_ARROW1)
+			.collect(Collectors.toUnmodifiableMap(shape -> shape.name, shape -> shape));
 
 	public static PredefinedShape find(String key) {
-		if (key == null) {
-			return null;
-		}
-		PredefinedShape found = getPredefinedShapeMap().get(key);
-		return found;
+		return key == null ? null : SHAPES.get(key);
 	}
 }
