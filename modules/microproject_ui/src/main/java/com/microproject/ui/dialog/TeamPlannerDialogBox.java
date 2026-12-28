@@ -40,17 +40,12 @@ import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
-import java.time.temporal.TemporalAdjusters;
-import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -67,6 +62,7 @@ import javax.swing.JViewport;
 import javax.swing.ToolTipManager;
 
 import com.microproject.configuration.Configuration;
+import com.microproject.timescale.CalendarUtil;
 import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
 import com.microproject.options.EditOption;
@@ -889,32 +885,19 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			return (int) Math.round((date - timelineStart) / (double) DAY * getPixelsPerDay());
 		}
 
-		/** The start of the unit period that contains the date. */
+		/** The start of the unit period containing the date, using the Gantt period rules. */
 		static long timescaleStart(long date, TeamPlannerViewSettings.Timescale unit) {
-			ZonedDateTime time = Instant.ofEpochMilli(date).atZone(ZoneOffset.UTC);
-			LocalDate day = time.toLocalDate();
-			return switch (unit) {
-				case HOURS -> time.truncatedTo(ChronoUnit.HOURS).toInstant().toEpochMilli();
-				case DAYS -> ScheduleDateDisplay.midnight(day);
-				case WEEKS -> ScheduleDateDisplay.midnight(day.with(TemporalAdjusters.previousOrSame(
-					WeekFields.of(Locale.getDefault()).getFirstDayOfWeek())));
-				case MONTHS -> ScheduleDateDisplay.midnight(day.withDayOfMonth(1));
-				case QUARTERS -> ScheduleDateDisplay.midnight(LocalDate.of(day.getYear(), (day.getMonthValue() - 1) / 3 * 3 + 1, 1));
-				case YEARS -> ScheduleDateDisplay.midnight(LocalDate.of(day.getYear(), 1, 1));
-			};
+			var time = Instant.ofEpochMilli(date).atZone(ZoneOffset.UTC);
+			return CalendarUtil.floor(time, unit.calendarField(), unit.calendarAmount()).toInstant().toEpochMilli();
 		}
 
 		/** The start of the unit period after the one beginning at {@code start}. */
 		static long nextTimescaleStart(long start, TeamPlannerViewSettings.Timescale unit) {
-			ZonedDateTime time = Instant.ofEpochMilli(start).atZone(ZoneOffset.UTC);
-			return switch (unit) {
-				case HOURS -> time.plusHours(1).toInstant().toEpochMilli();
-				case DAYS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusDays(1));
-				case WEEKS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusWeeks(1));
-				case MONTHS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusMonths(1));
-				case QUARTERS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusMonths(3));
-				case YEARS -> ScheduleDateDisplay.midnight(time.toLocalDate().plusYears(1));
-			};
+			var time = Instant.ofEpochMilli(start).atZone(ZoneOffset.UTC);
+			// Keep the established non-aligned-call contract: non-hour units advance
+			// from plan midnight, while the hourly route keeps its input time offset.
+			if (unit != TeamPlannerViewSettings.Timescale.HOURS) time = CalendarUtil.dayFloor(time);
+			return CalendarUtil.increment(time, unit.calendarField(), unit.calendarAmount()).toInstant().toEpochMilli();
 		}
 
 		/** Uses the same configured label and floating project clock as Gantt (ADR-0003). */

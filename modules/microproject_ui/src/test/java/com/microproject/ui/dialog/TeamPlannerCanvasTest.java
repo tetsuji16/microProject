@@ -480,6 +480,52 @@ class TeamPlannerCanvasTest {
 		assertEquals(18, TeamPlannerDialogBox.TeamPlannerCanvas.visibleLabelStartX(15));
 	}
 
+	@ParameterizedTest
+	@CsvSource({
+		"HOURS, 2024-02-29T17:00:00Z, 2024-02-29T18:00:00Z, 2024-02-29T18:36:27.123Z",
+		"DAYS, 2024-02-29T00:00:00Z, 2024-03-01T00:00:00Z, 2024-03-01T00:00:00Z",
+		"WEEKS, 2024-02-25T00:00:00Z, 2024-03-03T00:00:00Z, 2024-03-07T00:00:00Z",
+		"MONTHS, 2024-02-01T00:00:00Z, 2024-03-01T00:00:00Z, 2024-03-29T00:00:00Z",
+		"QUARTERS, 2024-01-01T00:00:00Z, 2024-04-01T00:00:00Z, 2024-05-29T00:00:00Z",
+		"YEARS, 2024-01-01T00:00:00Z, 2025-01-01T00:00:00Z, 2025-02-28T00:00:00Z"
+	})
+	void allPlannerPeriodsKeepTheirExactBoundariesAndAgreeWithGanttScale(
+			TeamPlannerViewSettings.Timescale unit, String start, String next, String nonAlignedNext) {
+		var previousLocale = java.util.Locale.getDefault();
+		var previousTimeZone = java.util.TimeZone.getDefault();
+		try {
+			java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Sao_Paulo"));
+			long input = epoch("2024-02-29T17:36:27.123Z");
+			var gantt = new com.microproject.timescale.TimeScale();
+			gantt.setCalendarField1(unit.calendarField());
+			gantt.setNumber1(unit.calendarAmount());
+			for (var locale : java.util.List.of(java.util.Locale.US, java.util.Locale.JAPAN, java.util.Locale.GERMANY)) {
+				java.util.Locale.setDefault(locale);
+				// Germany starts the week on Monday; other units keep the same UTC boundaries.
+				boolean monday = unit == TeamPlannerViewSettings.Timescale.WEEKS
+					&& locale.equals(java.util.Locale.GERMANY);
+				long expectedStart = epoch(monday ? "2024-02-26T00:00:00Z" : start);
+				long expectedNext = epoch(monday ? "2024-03-04T00:00:00Z" : next);
+				long plannerStart = TeamPlannerDialogBox.TeamPlannerCanvas.timescaleStart(input, unit);
+				assertEquals(expectedStart, plannerStart, locale + " " + unit);
+				assertEquals(expectedNext, TeamPlannerDialogBox.TeamPlannerCanvas.nextTimescaleStart(plannerStart, unit));
+				assertEquals(expectedNext, TeamPlannerDialogBox.TeamPlannerCanvas.timescaleStart(expectedNext, unit));
+				assertEquals(expectedStart, TeamPlannerDialogBox.TeamPlannerCanvas.timescaleStart(expectedNext - 1, unit));
+				assertEquals(expectedStart, gantt.floor1(input));
+				assertEquals(expectedNext, gantt.increment1(plannerStart));
+				assertEquals(epoch(nonAlignedNext), TeamPlannerDialogBox.TeamPlannerCanvas.nextTimescaleStart(input, unit),
+					"preserve existing unaligned-call semantics, not only aligned rendering");
+			}
+		} finally {
+			java.util.Locale.setDefault(previousLocale);
+			java.util.TimeZone.setDefault(previousTimeZone);
+		}
+	}
+
+	private static long epoch(String value) {
+		return java.time.Instant.parse(value).toEpochMilli();
+	}
+
 	@Test
 	void projectClockPeriodsRemainAtPlanMidnightAcrossTheHostsMidnightGap() {
 		java.util.TimeZone previous = java.util.TimeZone.getDefault();
