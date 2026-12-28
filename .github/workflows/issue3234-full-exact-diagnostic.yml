@@ -1,0 +1,122 @@
+name: Full Windows GUI diagnostic 3234 (exact candidate)
+
+# Temporary isolated diagnostic branch. No PR, default-branch, release, or reusable trigger.
+on:
+  push:
+    branches: ['diagnostic/3234-full-a81d7a2']
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/diagnostic/3234-full-a81d7a2' }}
+    name: Exact candidate GUI (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: functional-1-of-4, part: functional, shard: 1 }
+          - { leg: functional-2-of-4, part: functional, shard: 2 }
+          - { leg: functional-3-of-4, part: functional, shard: 3 }
+          - { leg: functional-4-of-4, part: functional, shard: 4 }
+          - { leg: visual, part: visual, shard: 0 }
+          - { leg: monkey, part: monkey, shard: 0 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 'a81d7a28e4b69cd8847c45ca69c74078115a59cc'
+          persist-credentials: false
+
+      - name: Require exact source and record provenance
+        shell: pwsh
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne 'a81d7a28e4b69cd8847c45ca69c74078115a59cc') { throw 'Unexpected candidate HEAD' }
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cne '9289178e09af40d9356623958ff3659a529934a7') { throw 'Unexpected candidate tree' }
+          New-Item -ItemType Directory -Force -Path 'diagnostic-evidence' | Out-Null
+          $receipt = @("Candidate HEAD: $head", "Candidate tree: $tree", "Caller commit: $env:GITHUB_SHA", "Leg: $env:LEG", "Full diagnostic, not stable-release exclusions")
+          $receipt | Tee-Object -FilePath 'diagnostic-evidence/provenance.txt' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies, waiting out temporary repository failures
+        if: matrix.part != 'monkey'
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        if: matrix.part != 'monkey'
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      # Identical full non-stable scope of the existing Windows gate. In particular
+      # the functional lane retains responsiveness soak and Japanese IME, and the
+      # visual lane runs JA125, EN100 and EN125. No test selectors are copied.
+      - name: Execute existing full Windows GUI acceptance leg
+        if: matrix.part != 'monkey'
+        shell: pwsh
+        timeout-minutes: 95
+        env:
+          PART: ${{ matrix.part }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gateArgs = @{ Suite = 'full'; Part = $env:PART }
+          if ([int]$env:SHARD -gt 0) {
+            $gateArgs.Shard = [int]$env:SHARD
+            $gateArgs.ShardCount = 4
+          }
+          .\.github\scripts\run-gui-acceptance.ps1 @gateArgs
+
+      # Same ten default thirty-step seeds as the official gui-acceptance workflow.
+      - name: Run existing GUI monkey (all ten seeds)
+        if: matrix.part == 'monkey'
+        shell: pwsh
+        timeout-minutes: 100
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./.github/scripts/hosted-runner-console.ps1
+          Minimize-HostedRunnerConsole
+          & .\gradlew.bat :microproject_ui:guiMonkey '-PguiMonkeySeeds=10' --console=plain 2>&1 | Tee-Object -FilePath 'diagnostic-evidence/guiMonkey.log'
+          if ($LASTEXITCODE -ne 0) { throw "GUI monkey failed: $LASTEXITCODE" }
+          $module = 'modules/microproject_ui/build'
+          [xml]$report = Get-Content -LiteralPath "$module/test-results/guiMonkey/TEST-com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest.xml" -Raw
+          $suite = $report.testsuite
+          if ([int]$suite.tests -ne 10 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0 -or [int]$suite.skipped -ne 0) { throw 'Missing or failed GUI monkey XML receipt' }
+          $records = @(Get-Content -LiteralPath "$module/reports/guiTest-artifacts/monkey/summary.json" -Raw | ConvertFrom-Json)
+          if ($records.Count -ne 10) { throw 'Missing ten seed receipts' }
+          foreach ($seed in 1..10) {
+            $record = @($records | Where-Object { $_.seed -eq $seed })
+            if ($record.Count -ne 1 -or $record[0].steps -ne 30 -or $null -ne $record[0].violation -or $record[0].overTimeLimit -eq $true) { throw "Invalid seed receipt: $seed" }
+          }
+          $records | ConvertTo-Json -Depth 5 | Tee-Object -FilePath 'diagnostic-evidence/monkey-receipt.json' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload actual XML, logs and GUI evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue3234-${{ github.run_id }}-${{ matrix.leg }}
+          if-no-files-found: error
+          path: |
+            diagnostic-evidence
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/tests/guiMonkey
+            modules/microproject_ui/build/test-results/guiMonkey
+            modules/microproject_ui/build/reports/guiTest-artifacts
