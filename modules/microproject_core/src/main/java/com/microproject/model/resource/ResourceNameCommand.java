@@ -5,9 +5,6 @@
 package com.microproject.model.resource;
 
 import java.util.Objects;
-import javax.swing.undo.AbstractUndoableEdit;
-import javax.swing.undo.CannotRedoException;
-import javax.swing.undo.CannotUndoException;
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
@@ -18,8 +15,7 @@ import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.transaction.ProjectMutationState;
-import com.microproject.undo.EditSupport;
-import com.microproject.undo.UndoEditTargets;
+import com.microproject.undo.FieldEdit;
 
 /** An existing direct-share resource rename belongs to the document whose sheet receives the edit,
  * not to a retired resource-pool history owner. Old histories stay where they were. */
@@ -49,7 +45,7 @@ public final class ResourceNameCommand {
             State after = State.capture(resource);
             if (before.matches(after)) return;
             pool.setGroupDirty(true); // authored resource name is saved by every live direct sharer
-            support.postEdit(new RenameEdit(owner, pool, model, node, resource, field, captured, before, after));
+            FieldEdit.postGuardedReplay(support, new RenameHistory(owner, pool, model, node, resource, field, captured, before, after));
         }, source);
     }
 
@@ -84,8 +80,7 @@ public final class ResourceNameCommand {
 
     /** Rename also fills blank initials and changes the resource calendar name;
      * stale values or a replacement calendar may not be overwritten. */
-    private static final class RenameEdit extends AbstractUndoableEdit implements EditSupport.ReplayPreflight, UndoEditTargets.Targeted {
-        private static final long serialVersionUID = 1L;
+    private static final class RenameHistory implements FieldEdit.GuardedReplay {
         private final Project owner;
         private final ResourcePool pool;
         private final NodeModel model;
@@ -95,7 +90,7 @@ public final class ResourceNameCommand {
         private final FieldContext context;
         private final State before, after;
 
-        RenameEdit(Project owner, ResourcePool pool, NodeModel model, Node node, ResourceImpl resource,
+        RenameHistory(Project owner, ResourcePool pool, NodeModel model, Node node, ResourceImpl resource,
                 Field name, FieldContext context, State before, State after) {
             this.owner = owner; this.pool = pool; this.model = model; this.node = node;
             this.resource = resource; this.name = name; this.context = context;
@@ -103,7 +98,7 @@ public final class ResourceNameCommand {
         }
 
         @Override public java.util.Collection<?> editTargets() { return java.util.List.of(node); }
-        @Override public String getPresentationName() { return name.toString(); }
+        @Override public String presentationName() { return name.toString(); }
 
         @Override public String refusalMessageKey() { return "Message.sharedResourceHistoryChanged"; }
 
@@ -124,18 +119,8 @@ public final class ResourceNameCommand {
             }, resource);
         }
 
-        @Override public void undo() {
-            if (!canUndo()) throw new CannotUndoException();
-            try { apply(after, before); }
-            catch (FieldParseException failure) { var error = new CannotUndoException(); error.initCause(failure); throw error; }
-            super.undo();
-        }
-
-        @Override public void redo() {
-            if (!canRedo()) throw new CannotRedoException();
-            try { apply(before, after); }
-            catch (FieldParseException failure) { var error = new CannotRedoException(); error.initCause(failure); throw error; }
-            super.redo();
+        @Override public void replay(boolean undo) throws FieldParseException {
+            apply(undo ? after : before, undo ? before : after);
         }
     }
 }
