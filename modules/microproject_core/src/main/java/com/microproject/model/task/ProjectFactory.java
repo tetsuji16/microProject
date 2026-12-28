@@ -1950,6 +1950,7 @@ public class ProjectFactory {
 			Project p = (Project) node.getImpl();
 			if (resolveExternalPathsHere) portfolio.handleExternalTasks(p, false, false);
 			p.getResourcePool().removeProject(p);
+			DirectSharedPoolClose.retireAssignments(p);
 			p.disconnect();
 			closing.add(p);
 		}
