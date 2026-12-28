@@ -1,3 +1,5 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.Copy
@@ -5,534 +7,397 @@ import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.bundling.Zip
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.MapProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import java.io.File
 import java.util.zip.ZipFile
 
-fun architectureSourceBoundaryViolations(sourceFile: File, forbiddenPackages: List<String>): List<String> {
-    return sourceFile.readLines().mapIndexedNotNull { index, line ->
-        val code = line.substringBefore("//")
-        forbiddenPackages.firstOrNull { forbidden ->
-            Regex("(?<![A-Za-z0-9_$])${Regex.escape(forbidden)}(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
-                .containsMatchIn(code)
-        }?.let { forbidden ->
-            "${sourceFile}:${index + 1}: forbidden package '$forbidden': $line"
-        }
-    }
-}
-
-// Only declarations in production sources are forbidden; historical names in
-// persistence compatibility maps remain valid string data.
-fun retiredMainPackage(sourceFile: File): String? {
-    val declaration = Regex("(?m)^\\s*package\\s+([A-Za-z_$][A-Za-z0-9_$.]*)\\s*;?")
-        .find(sourceFile.readText())?.groupValues?.get(1) ?: return null
-    val retired = listOf("com.microproject.pm", "com.microproject.grouping.core",
-        "com.microproject.server", "com.microproject.offline_graphics")
-    return declaration.takeIf { name -> retired.any { name == it || name.startsWith("$it.") } }
-}
-
-fun presentationReferences(sourceFile: File, sourceRoot: File, presentationType: Regex): Set<String> {
-    val relativePath = sourceFile.relativeTo(sourceRoot).invariantSeparatorsPath
-    return sourceFile.readLines().flatMap { line ->
-        presentationType.findAll(line.substringBefore("//")).map { match ->
-            "$relativePath\t${match.value}"
-        }.toList()
-    }.toSet()
-}
-
-fun corePresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
-    presentationReferences(sourceFile, sourceRoot,
-        Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt|com\\.microproject\\.(?:view\\.configuration|print|dialog))(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
-
-/** Swing and AWT references in an adapter module (exchange, reports); UI packages are rejected by the module graph. */
-fun adapterPresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
-    presentationReferences(sourceFile, sourceRoot,
-        Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt)(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
-
-data class CorePresentationDebt(
-    val references: Set<String>,
-    val undocumented: List<String>,
-)
-
-/** Reads the debt ledger: every entry must follow a reason line explaining why the reference stays in core. */
-fun corePresentationDebt(debtFile: File): CorePresentationDebt {
-    val references = mutableSetOf<String>()
-    val undocumented = mutableListOf<String>()
-    var reason: String? = null
-    debtFile.readLines().forEach { rawLine ->
-        val line = rawLine.trim()
-        if (line.isEmpty()) return@forEach
-        if (line.startsWith("#")) {
-            val comment = line.removePrefix("#").trim()
-            if (comment.startsWith("reason:")) {
-                val text = comment.removePrefix("reason:").trim()
-                reason = text.takeIf { it.length >= 20 }
+// Policy functions are ordinary Kotlin object members, not methods on the Gradle script.
+// Task actions only consume declared managed properties, so they do not retain Project/script instances.
+object ArchitectureRules {
+    fun architectureSourceBoundaryViolations(sourceFile: File, forbiddenPackages: List<String>): List<String> {
+        return sourceFile.readLines().mapIndexedNotNull { index, line ->
+            val code = line.substringBefore("//")
+            forbiddenPackages.firstOrNull { forbidden ->
+                Regex("(?<![A-Za-z0-9_$])${Regex.escape(forbidden)}(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
+                    .containsMatchIn(code)
+            }?.let { forbidden ->
+                "${sourceFile}:${index + 1}: forbidden package '$forbidden': $line"
             }
-            return@forEach
-        }
-        val reference = line.substringBefore("#").trim()
-        if (reference.isEmpty()) return@forEach
-        if (reason == null) undocumented.add(reference) else references.add(reference)
-    }
-    return CorePresentationDebt(references, undocumented)
-}
-
-fun corePresentationBoundaryViolations(
-    actual: Set<String>,
-    allowed: Set<String>,
-    scope: String = "core",
-    ledger: String = "docs/architecture/core-presentation-debt.txt",
-): List<String> {
-    val newReferences = actual - allowed
-    val removedReferences = allowed - actual
-    return buildList {
-        if (newReferences.isNotEmpty()) {
-            add("New $scope presentation references:")
-            addAll(newReferences.sorted().map { "  + $it" })
-        }
-        if (removedReferences.isNotEmpty()) {
-            add("Remove migrated references from $ledger:")
-            addAll(removedReferences.sorted().map { "  - $it" })
         }
     }
-}
 
-fun requireArchitectureSet(label: String, module: String, expected: Set<String>, actual: Set<String>) {
-    require(actual == expected) {
-        "Unexpected $label for $module: expected=${expected.sorted()}, actual=${actual.sorted()}"
+    // Only declarations in production sources are forbidden; historical names in
+    // persistence compatibility maps remain valid string data.
+    fun retiredMainPackage(sourceFile: File): String? {
+        val declaration = Regex("(?m)^\\s*package\\s+([A-Za-z_$][A-Za-z0-9_$.]*)\\s*;?")
+            .find(sourceFile.readText())?.groupValues?.get(1) ?: return null
+        val retired = listOf("com.microproject.pm", "com.microproject.grouping.core",
+            "com.microproject.server", "com.microproject.offline_graphics")
+        return declaration.takeIf { name -> retired.any { name == it || name.startsWith("$it.") } }
     }
-}
 
-// Shrinking ratchet: dependencies outside the allowlist fail; dropping an
-// allowlisted dependency passes and returns the entries that can be removed.
-fun requireArchitectureSubset(label: String, module: String, allowed: Set<String>, actual: Set<String>): Set<String> {
-    val added = actual - allowed
-    require(added.isEmpty()) {
-        "Unexpected $label for $module: not allowlisted=${added.sorted()}, allowed=${allowed.sorted()}, actual=${actual.sorted()}"
+    fun presentationReferences(sourceFile: File, sourceRoot: File, presentationType: Regex): Set<String> {
+        val relativePath = sourceFile.relativeTo(sourceRoot).invariantSeparatorsPath
+        return sourceFile.readLines().flatMap { line ->
+            presentationType.findAll(line.substringBefore("//")).map { match ->
+                "$relativePath\t${match.value}"
+            }.toList()
+        }.toSet()
     }
-    return allowed - actual
-}
 
-val moduleCountWords = mapOf(
-    1 to "one", 2 to "two", 3 to "three", 4 to "four", 5 to "five", 6 to "six",
-    7 to "seven", 8 to "eight", 9 to "nine", 10 to "ten", 11 to "eleven", 12 to "twelve"
-)
+    fun corePresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
+        presentationReferences(sourceFile, sourceRoot,
+            Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt|com\\.microproject\\.(?:view\\.configuration|print|dialog))(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
 
-// Modules named in ADR-0001's numbered Decision list.
-fun adrNumberedModules(adrText: String): Set<String> =
-    Regex("(?m)^\\d+\\.\\s+`(microproject_[A-Za-z0-9_]+)`").findAll(adrText).map { it.groupValues[1] }.toSet()
+    /** Swing and AWT references in an adapter module (exchange, reports); UI packages are rejected by the module graph. */
+    fun adapterPresentationReferences(sourceFile: File, sourceRoot: File): Set<String> =
+        presentationReferences(sourceFile, sourceRoot,
+            Regex("(?<![A-Za-z0-9_$])(?:javax\\.swing|java\\.awt)(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])"))
 
-// Module-count drift between settings.gradle.kts and README/ADR-0001.
-fun moduleDocumentationDrift(configured: Set<String>, readmeText: String, adrText: String): List<String> {
-    val problems = mutableListOf<String>()
-    val word = moduleCountWords[configured.size] ?: configured.size.toString()
-    val readmeCount = Regex("The Gradle build has (\\w+) production modules").find(readmeText)?.groupValues?.get(1)
-    if (readmeCount != word) {
-        problems += "README.md says '$readmeCount' production modules; settings.gradle.kts has $word"
-    }
-    val adrModules = adrNumberedModules(adrText)
-    if (adrModules != configured) {
-        problems += "ADR-0001 lists ${adrModules.sorted()}; settings.gradle.kts has ${configured.sorted()}"
-    }
-    val adrCount = Regex("source of truth for the (\\w+) production modules").find(adrText)?.groupValues?.get(1)
-    if (adrCount != word) {
-        problems += "ADR-0001 says '$adrCount' production modules; settings.gradle.kts has $word"
-    }
-    return problems
-}
+    data class CorePresentationDebt(
+        val references: Set<String>,
+        val undocumented: List<String>,
+    )
 
-// Blanks comments, string/char literals and text blocks, keeping line breaks so
-// that line numbers still match the source.
-fun javaCodeOnly(text: String): String {
-    val out = StringBuilder(text.length)
-    var i = 0
-    while (i < text.length) {
-        val c = text[i]
-        val next = if (i + 1 < text.length) text[i + 1] else '\u0000'
-        when {
-            c == '/' && next == '/' -> {
-                while (i < text.length && text[i] != '\n') { out.append(' '); i++ }
-            }
-            c == '/' && next == '*' -> {
-                out.append("  "); i += 2
-                while (i < text.length && !(text[i] == '*' && i + 1 < text.length && text[i + 1] == '/')) {
-                    out.append(if (text[i] == '\n') '\n' else ' '); i++
+    /** Reads the debt ledger: every entry must follow a reason line explaining why the reference stays in core. */
+    fun corePresentationDebt(debtFile: File): CorePresentationDebt {
+        val references = mutableSetOf<String>()
+        val undocumented = mutableListOf<String>()
+        var reason: String? = null
+        debtFile.readLines().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty()) return@forEach
+            if (line.startsWith("#")) {
+                val comment = line.removePrefix("#").trim()
+                if (comment.startsWith("reason:")) {
+                    val text = comment.removePrefix("reason:").trim()
+                    reason = text.takeIf { it.length >= 20 }
                 }
-                if (i < text.length) { out.append("  "); i += 2 }
+                return@forEach
             }
-            text.startsWith("\"\"\"", i) -> {
-                out.append("   "); i += 3
-                while (i < text.length && !text.startsWith("\"\"\"", i)) {
-                    if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
-                    out.append(if (text[i] == '\n') '\n' else ' '); i++
+            val reference = line.substringBefore("#").trim()
+            if (reference.isEmpty()) return@forEach
+            if (reason == null) undocumented.add(reference) else references.add(reference)
+        }
+        return CorePresentationDebt(references, undocumented)
+    }
+
+    fun corePresentationBoundaryViolations(
+        actual: Set<String>,
+        allowed: Set<String>,
+        scope: String = "core",
+        ledger: String = "docs/architecture/core-presentation-debt.txt",
+    ): List<String> {
+        val newReferences = actual - allowed
+        val removedReferences = allowed - actual
+        return buildList {
+            if (newReferences.isNotEmpty()) {
+                add("New $scope presentation references:")
+                addAll(newReferences.sorted().map { "  + $it" })
+            }
+            if (removedReferences.isNotEmpty()) {
+                add("Remove migrated references from $ledger:")
+                addAll(removedReferences.sorted().map { "  - $it" })
+            }
+        }
+    }
+
+    fun requireArchitectureSet(label: String, module: String, expected: Set<String>, actual: Set<String>) {
+        require(actual == expected) {
+            "Unexpected $label for $module: expected=${expected.sorted()}, actual=${actual.sorted()}"
+        }
+    }
+
+    // Shrinking ratchet: dependencies outside the allowlist fail; dropping an
+    // allowlisted dependency passes and returns the entries that can be removed.
+    fun requireArchitectureSubset(label: String, module: String, allowed: Set<String>, actual: Set<String>): Set<String> {
+        val added = actual - allowed
+        require(added.isEmpty()) {
+            "Unexpected $label for $module: not allowlisted=${added.sorted()}, allowed=${allowed.sorted()}, actual=${actual.sorted()}"
+        }
+        return allowed - actual
+    }
+
+    val moduleCountWords = mapOf(
+        1 to "one", 2 to "two", 3 to "three", 4 to "four", 5 to "five", 6 to "six",
+        7 to "seven", 8 to "eight", 9 to "nine", 10 to "ten", 11 to "eleven", 12 to "twelve"
+    )
+
+    // Modules named in ADR-0001's numbered Decision list.
+    fun adrNumberedModules(adrText: String): Set<String> =
+        Regex("(?m)^\\d+\\.\\s+`(microproject_[A-Za-z0-9_]+)`").findAll(adrText).map { it.groupValues[1] }.toSet()
+
+    // Module-count drift between settings.gradle.kts and README/ADR-0001.
+    fun moduleDocumentationDrift(configured: Set<String>, readmeText: String, adrText: String): List<String> {
+        val problems = mutableListOf<String>()
+        val word = moduleCountWords[configured.size] ?: configured.size.toString()
+        val readmeCount = Regex("The Gradle build has (\\w+) production modules").find(readmeText)?.groupValues?.get(1)
+        if (readmeCount != word) {
+            problems += "README.md says '$readmeCount' production modules; settings.gradle.kts has $word"
+        }
+        val adrModules = adrNumberedModules(adrText)
+        if (adrModules != configured) {
+            problems += "ADR-0001 lists ${adrModules.sorted()}; settings.gradle.kts has ${configured.sorted()}"
+        }
+        val adrCount = Regex("source of truth for the (\\w+) production modules").find(adrText)?.groupValues?.get(1)
+        if (adrCount != word) {
+            problems += "ADR-0001 says '$adrCount' production modules; settings.gradle.kts has $word"
+        }
+        return problems
+    }
+
+    // Blanks comments, string/char literals and text blocks, keeping line breaks so
+    // that line numbers still match the source.
+    fun javaCodeOnly(text: String): String {
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            val next = if (i + 1 < text.length) text[i + 1] else '\u0000'
+            when {
+                c == '/' && next == '/' -> {
+                    while (i < text.length && text[i] != '\n') { out.append(' '); i++ }
                 }
-                if (i < text.length) { out.append("   "); i += 3 }
-            }
-            c == '"' || c == '\'' -> {
-                out.append(' '); i++
-                while (i < text.length && text[i] != c && text[i] != '\n') {
-                    if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
+                c == '/' && next == '*' -> {
+                    out.append("  "); i += 2
+                    while (i < text.length && !(text[i] == '*' && i + 1 < text.length && text[i + 1] == '/')) {
+                        out.append(if (text[i] == '\n') '\n' else ' '); i++
+                    }
+                    if (i < text.length) { out.append("  "); i += 2 }
+                }
+                text.startsWith("\"\"\"", i) -> {
+                    out.append("   "); i += 3
+                    while (i < text.length && !text.startsWith("\"\"\"", i)) {
+                        if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
+                        out.append(if (text[i] == '\n') '\n' else ' '); i++
+                    }
+                    if (i < text.length) { out.append("   "); i += 3 }
+                }
+                c == '"' || c == '\'' -> {
                     out.append(' '); i++
+                    while (i < text.length && text[i] != c && text[i] != '\n') {
+                        if (text[i] == '\\' && i + 1 < text.length) { out.append(' '); i++ }
+                        out.append(' '); i++
+                    }
+                    if (i < text.length && text[i] == c) { out.append(' '); i++ }
                 }
-                if (i < text.length && text[i] == c) { out.append(' '); i++ }
+                else -> { out.append(c); i++ }
             }
-            else -> { out.append(c); i++ }
+        }
+        return out.toString()
+    }
+
+    private val colorKeeper = Regex("""\b(?:set(?:Background|Foreground|GridColor|SelectionBackground|SelectionForeground|SelectedTextColor|SelectionColor)|createLineBorder|createMatteBorder|LineBorder|MatteBorder|FlatLineBorder)\s*\(""")
+    private val roleColor = Regex("""\bThemeColor\s*\.\s*of\s*\(""")
+
+    fun closingParenthesis(code: String, start: Int): Int {
+        var depth = 1
+        for (index in start until code.length) {
+            if (code[index] == '(') depth++
+            if (code[index] == ')' && --depth == 0) return index
+        }
+        return code.length
+    }
+
+    /** Theme colors handed by value to something that keeps them; `ThemeColor.of` keeps the role instead. */
+    fun keptThemeColorViolations(sourceFile: File, colorGetters: Set<String>): List<String> {
+        val code = javaCodeOnly(sourceFile.readText())
+        val getters = colorGetters.joinToString("|")
+        val owner = if (sourceFile.name == "FlatUiSupport.java") """(?<![\w.])""" else """\bFlatUiSupport\s*\.\s*"""
+        val themeRead = Regex("""\bUIManager\s*\.\s*getColor\b|\btokens\s*(?:\(\s*\)|\.\s*\w+\s*\()|$owner(?:$getters)\s*\(""")
+        fun withoutRoles(expression: String): String {
+            val role = roleColor.find(expression) ?: return expression
+            return withoutRoles(expression.removeRange(role.range.first, minOf(closingParenthesis(expression, role.range.last + 1) + 1, expression.length)))
+        }
+        val copies = Regex("""\bColor\s+(\w+)\s*=\s*([^;]*);""").findAll(code)
+            .filter { themeRead.containsMatchIn(withoutRoles(it.groupValues[2])) }
+            .map { it.groupValues[1] }.toSet()
+        return colorKeeper.findAll(code).filter { call ->
+            val kept = withoutRoles(code.substring(call.range.last + 1, closingParenthesis(code, call.range.last + 1)))
+            themeRead.containsMatchIn(kept) || copies.any { Regex("\\b$it\\b").containsMatchIn(kept) }
+        }.map { call ->
+            val line = code.substring(0, call.range.first).count { it == '\n' } + 1
+            "${sourceFile.path.replace('\\', '/')}:$line: ${call.value.trim()}...) keeps a theme color by value; use ThemeColor.of"
+        }.toList()
+    }
+
+    fun themeColorGetters(flatUiSupport: String): Set<String> =
+        Regex("""\bstatic\s+Color\s+(\w+)\s*\(""").findAll(flatUiSupport).map { it.groupValues[1] }.toSet() - setOf("blend", "color")
+
+    // Leaf packages must not refer to higher-level packages in code (imports or
+    // fully qualified names). Literals are ignored: resource bundle base names
+    // such as "com.microproject.configuration.meta" are data, not type references.
+    fun packageLayerViolations(sourceFile: File, forbiddenPackages: List<String>): List<String> {
+        val originalLines = sourceFile.readLines()
+        return javaCodeOnly(sourceFile.readText().replace("\r\n", "\n")).split('\n').mapIndexedNotNull { index, code ->
+            forbiddenPackages.firstOrNull { forbidden ->
+                Regex("(?<![A-Za-z0-9_$])${Regex.escape(forbidden)}(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
+                    .containsMatchIn(code)
+            }?.let { forbidden ->
+                "${sourceFile}:${index + 1}: forbidden package '$forbidden': ${originalLines.getOrElse(index) { "" }}"
+            }
         }
     }
-    return out.toString()
-}
 
-private val colorKeeper = Regex("""\b(?:set(?:Background|Foreground|GridColor|SelectionBackground|SelectionForeground|SelectedTextColor|SelectionColor)|createLineBorder|createMatteBorder|LineBorder|MatteBorder|FlatLineBorder)\s*\(""")
-private val roleColor = Regex("""\bThemeColor\s*\.\s*of\s*\(""")
+    // Core infrastructure packages that must stay leaves of the core package graph (#1869).
+    val coreLeafPackages = listOf("util", "datatype", "i18n")
+    val coreLeafForbiddenPackages = listOf(
+        "com.microproject.model", "com.microproject.schedule", "com.microproject.field",
+        "com.microproject.node", "com.microproject.configuration"
+    )
 
-fun closingParenthesis(code: String, start: Int): Int {
-    var depth = 1
-    for (index in start until code.length) {
-        if (code[index] == '(') depth++
-        if (code[index] == ')' && --depth == 0) return index
-    }
-    return code.length
-}
+    // Module-internal leaf packages (#2023).  The reports text and model packages
+    // measure and lay out report rows, so rendering must not reach back into them.
+    // The exchange writer registry and value converters name no format package,
+    // so a format adapter cannot become a dependency of them.
+    data class ModuleLeafRule(val packageRoot: String, val leaves: Map<String, List<String>>)
 
-/** Theme colors handed by value to something that keeps them; `ThemeColor.of` keeps the role instead. */
-fun keptThemeColorViolations(sourceFile: File, colorGetters: Set<String>): List<String> {
-    val code = javaCodeOnly(sourceFile.readText())
-    val getters = colorGetters.joinToString("|")
-    val owner = if (sourceFile.name == "FlatUiSupport.java") """(?<![\w.])""" else """\bFlatUiSupport\s*\.\s*"""
-    val themeRead = Regex("""\bUIManager\s*\.\s*getColor\b|\btokens\s*(?:\(\s*\)|\.\s*\w+\s*\()|$owner(?:$getters)\s*\(""")
-    fun withoutRoles(expression: String): String {
-        val role = roleColor.find(expression) ?: return expression
-        return withoutRoles(expression.removeRange(role.range.first, minOf(closingParenthesis(expression, role.range.last + 1) + 1, expression.length)))
-    }
-    val copies = Regex("""\bColor\s+(\w+)\s*=\s*([^;]*);""").findAll(code)
-        .filter { themeRead.containsMatchIn(withoutRoles(it.groupValues[2])) }
-        .map { it.groupValues[1] }.toSet()
-    return colorKeeper.findAll(code).filter { call ->
-        val kept = withoutRoles(code.substring(call.range.last + 1, closingParenthesis(code, call.range.last + 1)))
-        themeRead.containsMatchIn(kept) || copies.any { Regex("\\b$it\\b").containsMatchIn(kept) }
-    }.map { call ->
-        val line = code.substring(0, call.range.first).count { it == '\n' } + 1
-        "${sourceFile.path.replace('\\', '/')}:$line: ${call.value.trim()}...) keeps a theme color by value; use ThemeColor.of"
-    }.toList()
-}
-
-fun themeColorGetters(flatUiSupport: String): Set<String> =
-    Regex("""\bstatic\s+Color\s+(\w+)\s*\(""").findAll(flatUiSupport).map { it.groupValues[1] }.toSet() - setOf("blend", "color")
-
-// Leaf packages must not refer to higher-level packages in code (imports or
-// fully qualified names). Literals are ignored: resource bundle base names
-// such as "com.microproject.configuration.meta" are data, not type references.
-fun packageLayerViolations(sourceFile: File, forbiddenPackages: List<String>): List<String> {
-    val originalLines = sourceFile.readLines()
-    return javaCodeOnly(sourceFile.readText().replace("\r\n", "\n")).split('\n').mapIndexedNotNull { index, code ->
-        forbiddenPackages.firstOrNull { forbidden ->
-            Regex("(?<![A-Za-z0-9_$])${Regex.escape(forbidden)}(?:[A-Za-z0-9_$.]*)(?![A-Za-z0-9_$])")
-                .containsMatchIn(code)
-        }?.let { forbidden ->
-            "${sourceFile}:${index + 1}: forbidden package '$forbidden': ${originalLines.getOrElse(index) { "" }}"
-        }
-    }
-}
-
-// Core infrastructure packages that must stay leaves of the core package graph (#1869).
-val coreLeafPackages = listOf("util", "datatype", "i18n")
-val coreLeafForbiddenPackages = listOf(
-    "com.microproject.model", "com.microproject.schedule", "com.microproject.field",
-    "com.microproject.node", "com.microproject.configuration"
-)
-
-// Module-internal leaf packages (#2023).  The reports text and model packages
-// measure and lay out report rows, so rendering must not reach back into them.
-// The exchange writer registry and value converters name no format package,
-// so a format adapter cannot become a dependency of them.
-data class ModuleLeafRule(val packageRoot: String, val leaves: Map<String, List<String>>)
-
-val moduleLeafRules = mapOf(
-    "microproject_ui" to ModuleLeafRule(
-        "com.microproject.ui",
-        mapOf(
-            "theme" to listOf("com.microproject.ui.frame.", "com.microproject.ui.view."),
-            "util" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.frame.", "com.microproject.ui.view."),
-            "i18n" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.util.")
-        )
-    ),
-    "microproject_reports" to ModuleLeafRule(
-        "com.microproject.reports",
-        mapOf(
-            "model" to listOf("com.microproject.reports.render"),
-            "text" to listOf(
-                "com.microproject.reports.adapter", "com.microproject.reports.model",
-                "com.microproject.reports.render"
+    val moduleLeafRules = mapOf(
+        "microproject_ui" to ModuleLeafRule(
+            "com.microproject.ui",
+            mapOf(
+                "theme" to listOf("com.microproject.ui.frame.", "com.microproject.ui.view."),
+                "util" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.frame.", "com.microproject.ui.view."),
+                "i18n" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.util.")
             )
-        )
-    ),
-    "microproject_exchange" to ModuleLeafRule(
-        "com.microproject.exchange",
-        mapOf(
-            "mpxj" to listOf(
-                "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
-                "com.microproject.exchange.xlsx"
-            ),
-            "converter.type" to listOf(
-                "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
-                "com.microproject.exchange.xlsx"
+        ),
+        "microproject_reports" to ModuleLeafRule(
+            "com.microproject.reports",
+            mapOf(
+                "model" to listOf("com.microproject.reports.render"),
+                "text" to listOf(
+                    "com.microproject.reports.adapter", "com.microproject.reports.model",
+                    "com.microproject.reports.render"
+                )
+            )
+        ),
+        "microproject_exchange" to ModuleLeafRule(
+            "com.microproject.exchange",
+            mapOf(
+                "mpxj" to listOf(
+                    "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
+                    "com.microproject.exchange.xlsx"
+                ),
+                "converter.type" to listOf(
+                    "com.microproject.exchange.mpx.converter", "com.microproject.exchange.serialize",
+                    "com.microproject.exchange.xlsx"
+                )
             )
         )
     )
-)
 
-// A leaf rule must scan at least one source file; a moved or misspelled package
-// directory must fail the gate instead of silently disabling the check.
-fun moduleLeafViolations(moduleDir: File, rule: ModuleLeafRule): List<String> =
-    rule.leaves.entries.flatMap { (leaf, forbidden) ->
-        val leafDir = File(moduleDir,
-            "src/main/java/${rule.packageRoot.replace('.', '/')}/${leaf.replace('.', '/')}")
-        val sources = fileTree(leafDir) { include("**/*.java") }.files
-        if (sources.isEmpty())
-            throw GradleException("Leaf package rule for ${rule.packageRoot}.$leaf scans no sources; " +
-                "update the rule when the package moves: $leafDir")
-        sources.flatMap { sourceFile -> packageLayerViolations(sourceFile, forbidden) }
-    }
-
-// Match internal names and resource keys, while leaving display text and historical
-// license/attribution lines untouched. Open-project commands are a separate concept.
-fun legacyNameReference(path: String, line: String, properties: Boolean): String? {
-    var item = line.trim().replace(Regex("\\s+"), " ")
-    if (properties) {
-        if (item.isEmpty() || item.startsWith("#") || item.startsWith("!")) return null
-        item = item.takeWhile { it != '=' && it != ':' && !it.isWhitespace() }
-    } else if ((item.startsWith("*") || item.startsWith("//")) &&
-        Regex("Copyright|@author|http://www\\.projectlibre\\.com", RegexOption.IGNORE_CASE).containsMatchIn(item)) {
-        return null
-    }
-    val pattern = Regex("projectlibre|openproj(?!ect)", RegexOption.IGNORE_CASE)
-    return if (pattern.containsMatchIn(item)) "$path\t$item" else null
-}
-
-plugins {
-    base
-    id("com.github.spotbugs") version "6.5.15" apply false
-}
-
-group = "com.microproject"
-version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0")
-val minimumJavaRelease = 25
-// javac -Xlint categories that still report warnings; tracked in #1087.
-val lintDebtCategories = listOf(
-    "dangling-doc-comments", "deprecation", "rawtypes", "unchecked",
-    "this-escape", "classfile", "auxiliaryclass", "restricted"
-).joinToString(",") { "-$it" }
-val activeToolchainVersion =maxOf(minimumJavaRelease, JavaVersion.current().majorVersion.toInt())
-
-subprojects {
-	apply(plugin = "java-library")
-
-	configurations.configureEach {
-		// Exclude log4j2 core and logback: commons-logging 1.3.x auto-discovers them and
-		// recurses via StackWalker on modern JDKs (StackOverflowError in
-		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
-		// log4j-api is kept (POI needs it); jcl-over-slf4j replaces commons-logging and
-		// routes to slf4j-jdk14 (issue #154).
-		exclude(group = "org.apache.logging.log4j", module = "log4j-core")
-		exclude(group = "ch.qos.logback", module = "logback-classic")
-		exclude(group = "commons-logging", module = "commons-logging")
-		// Also drop commons-logging by module name alone so transitive suppliers
-		// cannot reintroduce it; jcl-over-slf4j provides the
-		// org.apache.commons.logging API instead (issue #154).
-		exclude(module = "commons-logging")
-	}
-
-	repositories {
-        mavenCentral()
-    }
-
-    extensions.configure<JavaPluginExtension> {
-        toolchain {
-            languageVersion.set(JavaLanguageVersion.of(activeToolchainVersion))
+    // A leaf rule must scan at least one source file; a moved or misspelled package
+    // directory must fail the gate instead of silently disabling the check.
+    fun moduleLeafViolations(moduleDir: File, rule: ModuleLeafRule, allSources: Set<File>): List<String> =
+        rule.leaves.entries.flatMap { (leaf, forbidden) ->
+            val leafDir = File(moduleDir,
+                "src/main/java/${rule.packageRoot.replace('.', '/')}/${leaf.replace('.', '/')}")
+            val sources = allSources.filter { it.extension == "java" && it.toPath().startsWith(leafDir.toPath()) }
+            if (sources.isEmpty())
+                throw GradleException("Leaf package rule for ${rule.packageRoot}.$leaf scans no sources; " +
+                    "update the rule when the package moves: $leafDir")
+            sources.flatMap { sourceFile -> packageLayerViolations(sourceFile, forbidden) }
         }
-        withSourcesJar()
+
+    // Match internal names and resource keys, while leaving display text and historical
+    // license/attribution lines untouched. Open-project commands are a separate concept.
+    fun legacyNameReference(path: String, line: String, properties: Boolean): String? {
+        var item = line.trim().replace(Regex("\\s+"), " ")
+        if (properties) {
+            if (item.isEmpty() || item.startsWith("#") || item.startsWith("!")) return null
+            item = item.takeWhile { it != '=' && it != ':' && !it.isWhitespace() }
+        } else if ((item.startsWith("*") || item.startsWith("//")) &&
+            Regex("Copyright|@author|http://www\\.projectlibre\\.com", RegexOption.IGNORE_CASE).containsMatchIn(item)) {
+            return null
+        }
+        val pattern = Regex("projectlibre|openproj(?!ect)", RegexOption.IGNORE_CASE)
+        return if (pattern.containsMatchIn(item)) "$path\t$item" else null
     }
 
-    tasks.withType<JavaCompile>().configureEach {
-        options.encoding = "UTF-8"
-        options.release.set(minimumJavaRelease)
-        // Issue #1050: -Xlint is always on. Categories that still have warnings
-        // are excluded from the default build, which runs with -Werror so the
-        // clean categories cannot regress. Run with -PlintReport to see every
-        // category (no -Werror, and without javac's default 100-warning cap).
-        if (providers.gradleProperty("lintReport").isPresent) {
-            options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Xmaxwarns", "100000"))
-        } else {
-            options.compilerArgs.add("-Xlint:all,-serial,-processing,$lintDebtCategories")
-            // Test sources are not gated yet: microproject_ui tests use sun.misc.Unsafe,
-            // whose "internal proprietary API" warning has no lint category to exclude.
-            if (name == "compileJava") {
-                options.compilerArgs.add("-Werror")
+    fun validUiExchangeDependencies(scopes: Set<String>, onCompilePath: Boolean, onRuntimePath: Boolean): Boolean =
+        scopes == setOf("runtimeOnly") && !onCompilePath && onRuntimePath
+
+    val uiWorkflowRules = listOf(
+        "exchange implementation" to Regex("""\bcom\s*\.\s*microproject\s*\.\s*exchange\s*\."""),
+        "document options" to Regex("""\bnew\s+(?:com\s*\.\s*microproject\s*\.\s*session\s*\.\s*)?(?:Load|Save)Options\s*\("""),
+        "report generation" to Regex("""\b(?:ReportCsvWriter\s*\.\s*write(?:Custom)?|ReportModelFactory\s*\.\s*create)\s*\("""),
+        "static report import" to Regex("""\bimport\s+static\s+com\s*\.\s*microproject\s*\.\s*reports\s*\.\s*model\s*\.\s*(?:ReportCsvWriter|ReportModelFactory)\s*\.""")
+    )
+
+    fun uiWorkflowViolations(source: File): List<String> {
+        val code = javaCodeOnly(source.readText())
+        return uiWorkflowRules.mapNotNull { (rule, pattern) ->
+            pattern.find(code)?.let { match ->
+                val line = code.take(match.range.first).count { it == '\n' } + 1
+                "$source:$line: $rule must go through the application workflow"
             }
         }
     }
 
-    tasks.withType<ProcessResources>().configureEach {
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
 
-    tasks.withType<Jar>().configureEach {
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
+    fun sourcesAt(files: Set<File>, sourceRoot: File): List<File> =
+        files.filter { it.toPath().startsWith(sourceRoot.toPath()) }
 
-    // Root tasks that inspect every module's runtime classpath read these files: with parallel
-    // execution a task may resolve only the configurations of its own project.
-    // Each line is "<group>:<module><tab><file>"; the first column is empty for a project's own output.
-    tasks.register("reportRuntimeClasspath") {
-        val runtimeClasspath = configurations.named("runtimeClasspath")
-        inputs.files(runtimeClasspath)
-        val lines = runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->
-            artifacts.map { artifact ->
-                val id = artifact.id.componentIdentifier
-                val module = if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) "${id.group}:${id.module}" else ""
-                "$module\t${artifact.file.absolutePath}"
-            }
-        }
-        val report = layout.buildDirectory.file("reports/runtime-classpath.tsv")
-        outputs.file(report)
-        doLast { report.get().asFile.writeText(lines.get().joinToString("\n")) }
-    }
+    fun runtimeClasspathOf(report: File): List<Pair<String, String>> =
+        report.readLines().filter { it.isNotEmpty() }.map { it.substringBefore('\t') to it.substringAfter('\t') }
 
-    tasks.withType<Test>().configureEach {
-        enabled = false
-        // Some tests read repository files that are not declared as inputs, so a cached
-        // result could report a pass for a run that never happened.
-        outputs.cacheIf("test results always come from a real run") { false }
-    }
-
-    // Unit tests assert English display text; pin the JVM locale so a Japanese
-    // desktop does not localize it (issue #893). guiTest chooses its own locale.
-    tasks.withType<Test>().matching { it.name == "test" }.configureEach {
-        systemProperty("user.language", "en")
-        systemProperty("user.country", "US")
-        // CI runs each OS in a different zone so offset-dependent date paths are exercised
-        // (issue #2094); -PtestTimeZone=Asia/Tokyo reproduces one locally.
-        providers.gradleProperty("testTimeZone").orNull?.let { zone ->
-            systemProperty("user.timezone", zone)
-            systemProperty("microproject.testTimeZone", zone)
-            inputs.property("testTimeZone", zone)
+    fun containsExchange(root: org.gradle.api.artifacts.result.ResolvedComponentResult): Boolean {
+        val seen = mutableSetOf<org.gradle.api.artifacts.component.ComponentIdentifier>()
+        val pending = java.util.ArrayDeque<org.gradle.api.artifacts.result.ResolvedComponentResult>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeFirst()
+            if (!seen.add(node.id)) continue
+            if ((node.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath == ":microproject_exchange")
+                return true
+            node.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
+                .forEach { pending.add(it.selected) }
         }
-    }
-
-    // SpotBugs configuration for microproject_core, microproject_exchange, microproject_application
-    // Other modules (microproject_ui, microproject_contrib, microproject_reports, microproject_ribbon) are disabled
-    val spotbugsModules = setOf("microproject_core", "microproject_exchange", "microproject_application")
-    // Apply the plugin to every module so the excluded modules report SKIPPED instead of having no task.
-    apply(plugin = "com.github.spotbugs")
-    if (name in spotbugsModules) {
-        extensions.configure<com.github.spotbugs.snom.SpotBugsExtension> {
-            effort = com.github.spotbugs.snom.Effort.MAX
-            reportLevel = com.github.spotbugs.snom.Confidence.HIGH
-            excludeFilter = file("${rootDir}/config/spotbugs/exclude.xml")
-            baselineFile = file("${rootDir}/config/spotbugs/main-baseline.xml")
-        }
-        tasks.withType<com.github.spotbugs.snom.SpotBugsTask>().configureEach {
-            reports {
-                create("html") {
-                    required.set(true)
-                }
-                create("xml") {
-                    required.set(true)
-                }
-            }
-        }
-        // Disable spotbugsTest (test sources are out of scope)
-        tasks.matching { it.name == "spotbugsTest" }.configureEach {
-            enabled = false
-        }
-        // Add spotbugsMain to check task
-        tasks.named("check") {
-            dependsOn("spotbugsMain")
-        }
-    } else {
-        // Disable spotbugs for other modules
-        tasks.matching { it.name.startsWith("spotbugs") }.configureEach {
-            enabled = false
-        }
-    }
-
-}
-
-/** The `group:module` (empty for a project) and file of each runtime artifact, from `reportRuntimeClasspath`. */
-fun runtimeClasspathOf(module: Project): List<Pair<String, String>> =
-    module.layout.buildDirectory.file("reports/runtime-classpath.tsv").get().asFile.readLines()
-        .filter { it.isNotEmpty() }
-        .map { it.substringBefore('\t') to it.substringAfter('\t') }
-
-tasks.register("writeSerialPinClasspath") {
-    group = "verification"
-    description = "Writes the union of module runtime classpaths for scripts/PinSerialVersionUid.java."
-    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
-    doLast {
-        val entries = linkedSetOf<String>()
-        subprojects.forEach { module ->
-            runtimeClasspathOf(module).forEach { (_, file) -> entries.add(file) }
-        }
-        val out = layout.buildDirectory.file("serial-pin-classpath.txt").get().asFile
-        out.parentFile.mkdirs()
-        out.writeText(entries.joinToString("\n"))
+        return false
     }
 }
 
-tasks.register("stageAppDist") {
-    group = "distribution"
-    description = "Builds the installable application layout for microProject."
-    dependsOn(":microproject_ui:installDist")
-}
+abstract class VerifyUiExchangeClasspathTask : DefaultTask() {
+    @get:Input abstract val declarationScopes: SetProperty<String>
+    @get:Input abstract val compileContainsExchange: Property<Boolean>
+    @get:Input abstract val runtimeContainsExchange: Property<Boolean>
 
-fun validUiExchangeDependencies(scopes: Set<String>, onCompilePath: Boolean, onRuntimePath: Boolean): Boolean =
-    scopes == setOf("runtimeOnly") && !onCompilePath && onRuntimePath
-
-// Resolve each graph in its owning project, including dependencies exposed by other modules.
-project(":microproject_ui") {
-    tasks.register("verifyUiExchangeClasspath") {
-        group = "verification"
-        val ui = project
-        notCompatibleWithConfigurationCache("inspects project dependencies at execution time")
-        doLast {
-            val exchange = ":microproject_exchange"
-            val scopes = ui.configurations.filter { it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly") }
-                .filter { configuration ->
-                    configuration.dependencies.withType<org.gradle.api.artifacts.ProjectDependency>().any { it.path == exchange }
-                }.map { it.name }.toSet()
-            fun containsExchange(name: String) = ui.configurations.getByName(name).incoming.resolutionResult
-                .allComponents.any { (it.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath == exchange }
-            val compile = containsExchange("compileClasspath")
-            val runtime = containsExchange("runtimeClasspath")
-            require(validUiExchangeDependencies(scopes, compile, runtime)) {
-                "UI requires exchange only at runtime. Configurations: $scopes, compileClasspath=$compile, runtimeClasspath=$runtime"
-            }
+    @TaskAction fun verify() {
+        val scopes = declarationScopes.get()
+        val compile = compileContainsExchange.get()
+        val runtime = runtimeContainsExchange.get()
+        require(ArchitectureRules.validUiExchangeDependencies(scopes, compile, runtime)) {
+            "UI requires exchange only at runtime. Configurations: $scopes, compileClasspath=$compile, runtimeClasspath=$runtime"
         }
     }
 }
 
-val uiWorkflowRules = listOf(
-    "exchange implementation" to Regex("""\bcom\s*\.\s*microproject\s*\.\s*exchange\s*\."""),
-    "document options" to Regex("""\bnew\s+(?:com\s*\.\s*microproject\s*\.\s*session\s*\.\s*)?(?:Load|Save)Options\s*\("""),
-    "report generation" to Regex("""\b(?:ReportCsvWriter\s*\.\s*write(?:Custom)?|ReportModelFactory\s*\.\s*create)\s*\("""),
-    "static report import" to Regex("""\bimport\s+static\s+com\s*\.\s*microproject\s*\.\s*reports\s*\.\s*model\s*\.\s*(?:ReportCsvWriter|ReportModelFactory)\s*\.""")
-)
+abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
+    @get:Internal abstract val rootDirectory: DirectoryProperty
+    @get:Input abstract val modulePaths: MapProperty<String, String>
+    @get:Input abstract val projectDependencies: MapProperty<String, List<String>>
+    @get:Input abstract val apiDependencies: MapProperty<String, List<String>>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val moduleProductionSources: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val policyFiles: ConfigurableFileCollection
 
-fun uiWorkflowViolations(source: File): List<String> {
-    val code = javaCodeOnly(source.readText())
-    return uiWorkflowRules.mapNotNull { (rule, pattern) ->
-        pattern.find(code)?.let { match ->
-            val line = code.take(match.range.first).count { it == '\n' } + 1
-            "$source:$line: $rule must go through the application workflow"
-        }
-    }
-}
-
-tasks.register("verifyArchitectureBoundaries") {
-    dependsOn(":microproject_ui:verifyUiExchangeClasspath")
-    group = "verification"
-    description = "Verifies module dependencies, API exposure, and namespace boundaries."
-
-    doLast {
+    @TaskAction fun verify() = with(ArchitectureRules) {
+        val root = rootDirectory.get().asFile
         val expectedProjectDependencies = mapOf<String, Set<String>>(
             "microproject_contrib" to emptySet(),
             "microproject_core" to setOf("microproject_contrib"),
@@ -545,39 +410,33 @@ tasks.register("verifyArchitectureBoundaries") {
                 "microproject_exchange", "microproject_reports", "microproject_ribbon"
             )
         )
-        val configuredModules = rootProject.subprojects.map { it.name }.toSet()
+        val configuredModules = modulePaths.get().keys
         require(configuredModules == expectedProjectDependencies.keys) {
             "Architecture allowlist must cover exactly the configured microproject modules. " +
                 "configured=${configuredModules.sorted()}, " +
                 "allowlisted=${expectedProjectDependencies.keys.sorted()}"
         }
         expectedProjectDependencies.forEach { (module, expected) ->
-            val actual = project(":$module").configurations
-                .filter { it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly") }
-                .flatMap { configuration -> configuration.dependencies }
-                .filter { dependency -> dependency is org.gradle.api.artifacts.ProjectDependency }
-                .map { dependency -> dependency as org.gradle.api.artifacts.ProjectDependency }
-                .map { dependency -> dependency.path.removePrefix(":") }
-                .toSet()
+            val actual = projectDependencies.get().getValue(module).toSet()
             val removable = requireArchitectureSubset("project dependency graph", module, expected, actual)
             if (removable.isNotEmpty()) {
                 logger.lifecycle("Architecture allowlist for $module can shrink: no longer uses ${removable.sorted()}")
             }
         }
 
-        val uiSources = layout.projectDirectory.dir("modules/microproject_ui/src/main/java").asFile
-        val workflowViolations = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
+        val uiSources = root.resolve("modules/microproject_ui/src/main/java")
+        val workflowViolations = sourcesAt(sourceFiles.files, uiSources).filter { it.extension == "java" }
             .flatMap { uiWorkflowViolations(it) }.toList()
         require(workflowViolations.isEmpty()) { workflowViolations.joinToString("\n") }
         val themeGetters = themeColorGetters(uiSources.resolve("com/microproject/ui/util/FlatUiSupport.java").readText())
-        val keptColors = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
+        val keptColors = sourcesAt(sourceFiles.files, uiSources).filter { it.extension == "java" }
             .flatMap { keptThemeColorViolations(it, themeGetters) }.toList()
         require(keptColors.isEmpty()) { "Components must not keep theme colors by value:\n" + keptColors.joinToString("\n") }
 
         val moduleDocDrift = moduleDocumentationDrift(
             configuredModules,
-            layout.projectDirectory.file("README.md").asFile.readText(),
-            layout.projectDirectory.file("docs/architecture/ADR-0001-module-boundaries-and-java25.md").asFile.readText()
+            root.resolve("README.md").readText(),
+            root.resolve("docs/architecture/ADR-0001-module-boundaries-and-java25.md").readText()
         )
         require(moduleDocDrift.isEmpty()) {
             "Module documentation does not match settings.gradle.kts:\n" + moduleDocDrift.joinToString("\n")
@@ -595,18 +454,7 @@ tasks.register("verifyArchitectureBoundaries") {
             "microproject_ui" to emptySet()
         )
         allowedApiDependencies.forEach { (module, allowed) ->
-            val actual = project(":$module").configurations
-                .findByName("api")
-                ?.dependencies
-                ?.map { dependency ->
-                    if (dependency is org.gradle.api.artifacts.ProjectDependency) {
-                        dependency.path
-                    } else {
-                        "${dependency.group}:${dependency.name}"
-                    }
-                }
-                ?.toSet()
-                ?: emptySet()
+            val actual = apiDependencies.get().getValue(module).toSet()
             requireArchitectureSet("public API dependencies", module, allowed, actual)
         }
 
@@ -619,8 +467,8 @@ tasks.register("verifyArchitectureBoundaries") {
         )
 
         boundaryRules.forEach { (module, forbiddenPackages) ->
-            val sourceRoot = project(":$module").projectDir.resolve("src/main")
-            fileTree(sourceRoot).matching { include("**/*.java", "**/*.kt") }.forEach { sourceFile ->
+            val sourceRoot = File(modulePaths.get().getValue(module), "src/main")
+            sourcesAt(sourceFiles.files, sourceRoot).forEach { sourceFile ->
                 architectureSourceBoundaryViolations(sourceFile, forbiddenPackages)
                     .forEach { violation ->
                         throw GradleException("Independent boundary violation in $violation")
@@ -628,9 +476,9 @@ tasks.register("verifyArchitectureBoundaries") {
             }
         }
 
-        val coreSourceRoot = project(":microproject_core").projectDir.resolve("src/main/java")
+        val coreSourceRoot = File(modulePaths.get().getValue("microproject_core"), "src/main/java")
         val leafViolations = coreLeafPackages.flatMap { leaf ->
-            fileTree(coreSourceRoot.resolve("com/microproject/$leaf")) { include("**/*.java") }
+            sourcesAt(sourceFiles.files, coreSourceRoot.resolve("com/microproject/$leaf")).filter { it.extension == "java" }
                 .flatMap { sourceFile -> packageLayerViolations(sourceFile, coreLeafForbiddenPackages) }
         }
         require(leafViolations.isEmpty()) {
@@ -640,8 +488,8 @@ tasks.register("verifyArchitectureBoundaries") {
         }
 
         moduleLeafRules.forEach { (module, rule) ->
-            val moduleDir = project(":$module").projectDir
-            val violations = moduleLeafViolations(moduleDir, rule)
+            val moduleDir = File(modulePaths.get().getValue(module))
+            val violations = moduleLeafViolations(moduleDir, rule, sourceFiles.files)
             require(violations.isEmpty()) {
                 "Leaf packages of $module must not depend on higher-level packages of the same module; " +
                     "move the type down, move the code to the caller, or pass a value:\n" +
@@ -649,13 +497,13 @@ tasks.register("verifyArchitectureBoundaries") {
             }
         }
 
-        val presentationDebtFile = layout.projectDirectory.file("docs/architecture/core-presentation-debt.txt").asFile
+        val presentationDebtFile = root.resolve("docs/architecture/core-presentation-debt.txt")
         val debt = corePresentationDebt(presentationDebtFile)
         require(debt.undocumented.isEmpty()) {
             "Every core presentation debt entry needs a preceding '# reason:' line with its purpose and compatibility constraint:\n" +
                 debt.undocumented.sorted().joinToString("\n") { "  $it" }
         }
-        val actualPresentationReferences = fileTree(coreSourceRoot) { include("**/*.java") }
+        val actualPresentationReferences = sourcesAt(sourceFiles.files, coreSourceRoot).filter { it.extension == "java" }
             .flatMap { sourceFile -> corePresentationReferences(sourceFile, coreSourceRoot) }
             .toSet()
         val presentationViolations = corePresentationBoundaryViolations(
@@ -673,13 +521,13 @@ tasks.register("verifyArchitectureBoundaries") {
             Triple("exchange", "modules/microproject_exchange/src/main/java", "docs/architecture/exchange-presentation-debt.txt"),
             Triple("reports", "modules/microproject_reports/src/main/java", "docs/architecture/reports-presentation-debt.txt"),
         ).forEach { (scope, sourcePath, ledgerPath) ->
-            val sourceRoot = layout.projectDirectory.dir(sourcePath).asFile
-            val ledger = corePresentationDebt(layout.projectDirectory.file(ledgerPath).asFile)
+            val sourceRoot = root.resolve(sourcePath)
+            val ledger = corePresentationDebt(root.resolve(ledgerPath))
             require(ledger.undocumented.isEmpty()) {
                 "Every $scope presentation debt entry needs a preceding '# reason:' line:\n" +
                     ledger.undocumented.sorted().joinToString("\n") { "  $it" }
             }
-            val actual = fileTree(sourceRoot) { include("**/*.java") }
+            val actual = sourcesAt(sourceFiles.files, sourceRoot).filter { it.extension == "java" }
                 .flatMap { sourceFile -> adapterPresentationReferences(sourceFile, sourceRoot) }
                 .toSet()
             val violations = corePresentationBoundaryViolations(actual, ledger.references, scope, ledgerPath)
@@ -698,11 +546,8 @@ tasks.register("verifyArchitectureBoundaries") {
             ),
         )
         val legacyFqnPattern = Regex("(?<![A-Za-z0-9_$])com\\.projectlibre(?:1)?(?:\\.[A-Za-z0-9_$]+)*(?![A-Za-z0-9_$])")
-        val legacyNamespaceReferences = fileTree(layout.projectDirectory.dir("modules")) {
-            include("**/src/main/**/*.java", "**/src/main/**/*.kt")
-            exclude("**/build/**")
-        }.flatMap { sourceFile ->
-            val relative = sourceFile.relativeTo(layout.projectDirectory.asFile).invariantSeparatorsPath
+        val legacyNamespaceReferences = moduleProductionSources.files.flatMap { sourceFile ->
+            val relative = sourceFile.relativeTo(root).invariantSeparatorsPath
             val allowed = legacyNamespaceAllowlist[relative].orEmpty()
             sourceFile.readLines().flatMapIndexed { index, line ->
                 legacyFqnPattern.findAll(line.substringBefore("//")).mapNotNull { match ->
@@ -718,106 +563,13 @@ tasks.register("verifyArchitectureBoundaries") {
         require(legacyNamespaceReferences.isEmpty()) {
             "Legacy com.projectlibre namespace leaked outside the explicit compatibility allowlist:\n" + legacyNamespaceReferences.joinToString("\n")
         }
+
     }
 }
 
-// CI runs this first so that a temporary repository failure is retried on its own (#3004). It only downloads:
-// resolving the external modules of each classpath compiles nothing.
-allprojects {
-    tasks.register("resolveDependencies") {
-        group = "build setup"
-        description = "Downloads the external dependencies of every classpath without building anything."
-        notCompatibleWithConfigurationCache("Resolves the project's configurations while the task runs.")
-        doLast {
-            configurations.filter { it.isCanBeResolved }.forEach { configuration ->
-                configuration.incoming.artifactView {
-                    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
-                }.files.files
-            }
-        }
-    }
-}
-
-tasks.register("verifyDependencyAllowlist") {
-    group = "verification"
-    description = "Checks the approved external dependency and single logging-backend policy."
-    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
-    doLast {
-        // This is intentionally a group-level allowlist: versions are managed
-        // centrally in libs.versions.toml, while this gate prevents a module
-        // from quietly introducing an unrelated public/runtime dependency.
-        val allowedGroups = setOf(
-                    "com.fasterxml.jackson.core", "com.fasterxml.jackson.dataformat",
-                    "com.formdev",
-                    "commons-codec",
-                    "commons-io", "commons-logging", "org.apache.commons",
-                    "io.reactivex.rxjava3", "jakarta.xml.bind", "jakarta.activation",
-                    "com.sun.istack",
-                    "net.sf.mpxj",
-                    "org.apache.logging.log4j", "org.apache.poi",
-                    "org.apache.groovy", "org.glassfish.jaxb", "org.jfree", "org.slf4j",
-                    "com.github.librepdf",
-                    "org.netbeans.api", "org.junit", "com.github", "com.github.lgooddatepicker",
-                    "tools.jackson.core"
-                )
-        subprojects.forEach { module ->
-            module.configurations.findByName("implementation")?.dependencies?.forEach { dependency ->
-                if (dependency is org.gradle.api.artifacts.ExternalModuleDependency) {
-                    require(dependency.group in allowedGroups) {
-                        "Dependency ${dependency.group}:${dependency.name} in ${module.name} is not in the external allowlist"
-                    }
-                }
-            }
-        }
-
-        // slf4j-jdk14 is the only SLF4J backend; a second one would split the log (#1970).
-        val forbiddenBackends = setOf(
-            "ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core", "org.slf4j:slf4j-simple"
-        )
-        subprojects.forEach { module ->
-            val resolved = runtimeClasspathOf(module).map { (id, _) -> id }.filter { it.isNotEmpty() }.toSet()
-            require(resolved.intersect(forbiddenBackends).isEmpty()) {
-                "Forbidden logging backend resolved for ${module.name}: ${resolved.intersect(forbiddenBackends)}"
-            }
-            // Issue #753 removed JasperReports; keep it out of every runtime graph.
-            val forbiddenReportEngines = resolved.filter {
-                it.startsWith("net.sf.jasperreports:") || it.contains("projectlibre-reports")
-            }
-            require(forbiddenReportEngines.isEmpty()) {
-                "Removed Jasper report engine resolved for ${module.name}: $forbiddenReportEngines"
-            }
-            val jdkBackends = resolved.filter { it == "org.slf4j:slf4j-jdk14" }
-            require(jdkBackends.size <= 1) { "Duplicate slf4j-jdk14 backend in ${module.name}" }
-        }
-    }
-}
-
-tasks.register("verifyThirdPartyNotices") {
-    group = "verification"
-    description = "Checks that the third-party notices list exactly the modules and versions that ship."
-    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
-    doLast {
-        val shipped = subprojects.flatMap { runtimeClasspathOf(it) }.filter { (id, _) -> id.isNotEmpty() }
-            .map { (id, file) ->
-                val name = id.substringAfter(':')
-                "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
-            }.toSortedSet()
-        val notices = file("packaging/licenses/third-party/index.html").readText()
-        val listed = Regex("<td class=\"modules\"[^>]*>(.*?)</td>").findAll(notices)
-            .flatMap { it.groupValues[1].split(", ") }.map { it.replace("&nbsp;", " ") }.toSortedSet()
-        require(shipped == listed) {
-            "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
-                "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
-        }
-    }
-}
-
-tasks.register("verifyArchitectureBoundaryFixtures") {
-    group = "verification"
-    description = "Self-tests the source-level architecture boundary detector with violating fixtures."
-
-    doLast {
-        val fixtureRoot = layout.buildDirectory.dir("tmp/architecture-boundary-fixtures").get().asFile
+abstract class VerifyArchitectureBoundaryFixturesTask : DefaultTask() {
+    @TaskAction fun verify() = with(ArchitectureRules) {
+        val fixtureRoot = temporaryDir.resolve("architecture-boundary-fixtures")
         fixtureRoot.deleteRecursively()
         fixtureRoot.mkdirs()
         val fixture = fixtureRoot.resolve("ForbiddenImport.java")
@@ -1073,43 +825,50 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
         } finally {
             fixtureRoot.deleteRecursively()
         }
+
     }
 }
 
-tasks.register("verifyIndependentBoundaries") {
-    group = "verification"
-    description = "Compatibility alias for verifyArchitectureBoundaries."
-    dependsOn("verifyArchitectureBoundaries")
-}
+abstract class VerifyNamingConventionsTask : DefaultTask() {
+    @get:Internal abstract val rootDirectory: DirectoryProperty
+    @get:Input abstract val rootProjectName: Property<String>
+    @get:Input abstract val modulePaths: MapProperty<String, String>
+    @get:Input abstract val artifactNames: MapProperty<String, String>
+    @get:Input abstract val moduleDirectories: SetProperty<String>
+    @get:Input abstract val minimumRelease: Property<Int>
+    @get:Input abstract val toolchainVersion: Property<Int>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val productionSources: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val legacyNameSources: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val typoScanFiles: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apiSourceFiles: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val declarationSources: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val policyFiles: ConfigurableFileCollection
 
-tasks.register("verifyNamingConventions") {
-    group = "verification"
-    description = "Verifies the microproject build identity, microProject product branding, and source namespace policy."
-
-    doLast {
-        val retiredDeclarations = fileTree(layout.projectDirectory.dir("modules")) {
-            include("**/src/main/**/*.java", "**/src/main/**/*.kt")
-            exclude("**/build/**")
-        }.mapNotNull { source ->
+    @TaskAction fun verify() = with(ArchitectureRules) {
+        val root = rootDirectory.get().asFile
+        val retiredDeclarations = productionSources.files.mapNotNull { source ->
             retiredMainPackage(source)?.let { name ->
-                "${source.relativeTo(layout.projectDirectory.asFile).invariantSeparatorsPath}: $name"
+                "${source.relativeTo(root).invariantSeparatorsPath}: $name"
             }
         }.sorted()
         require(retiredDeclarations.isEmpty()) {
             "Retired production packages must not be reintroduced:\n" + retiredDeclarations.joinToString("\n")
         }
 
-        val allowlistFile = layout.projectDirectory.file("docs/architecture/legacy-name-allowlist.tsv").asFile
+        val allowlistFile = root.resolve("docs/architecture/legacy-name-allowlist.tsv")
         val allowedLegacyNames = allowlistFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { entry ->
             val columns = entry.split("\t", limit = 3)
             require(columns.size == 3 && columns[2].isNotBlank()) { "Legacy-name exception requires a reason: $entry" }
             "${columns[0]}\t${columns[1]}"
         }.groupingBy { it }.eachCount()
-        val actualLegacyNames = fileTree(layout.projectDirectory.dir("modules")) {
-            include("**/src/main/**/*.java", "**/src/main/**/*.kt", "**/src/main/**/*.properties", "**/src/main/**/*.properties.*")
-            exclude("**/build/**")
-        }.flatMap { source ->
-            val relative = source.relativeTo(layout.projectDirectory.asFile).invariantSeparatorsPath
+        val actualLegacyNames = legacyNameSources.files.flatMap { source ->
+            val relative = source.relativeTo(root).invariantSeparatorsPath
             source.readLines().mapNotNull { legacyNameReference(relative, it, source.name.contains(".properties")) }
         }.groupingBy { it }.eachCount()
         val unexpectedNames = actualLegacyNames.filter { (name, count) -> count > (allowedLegacyNames[name] ?: 0) }
@@ -1137,23 +896,23 @@ tasks.register("verifyNamingConventions") {
             "microproject_reports",
             "microproject_ribbon"
         )
-        val configuredModules = rootProject.subprojects.map { it.name }.toSet()
+        val configuredModules = modulePaths.get().keys
         require(configuredModules == expectedModules) {
             "Naming policy requires exactly the seven microproject_* modules. " +
                 "configured=${configuredModules.sorted()}, expected=${expectedModules.sorted()}"
         }
-        require(rootProject.name == "microproject") {
+        require(rootProjectName.get() == "microproject") {
             "The Gradle root identity must remain 'microproject'; use 'microProject' only for product branding."
         }
         // Issue #529: the logical project name and the on-disk project directory
         // are both part of the build contract. This catches a partially renamed
         // module while allowing unreferenced legacy folders to remain for audit.
-        val modulesRoot = layout.projectDirectory.dir("modules").asFile.canonicalFile
+        val modulesRoot = root.resolve("modules").canonicalFile
         val expectedProjectDirs = expectedModules.associateWith { module ->
             modulesRoot.resolve(module).canonicalFile
         }
         val actualProjectDirs = expectedModules.associateWith { module ->
-            project(":$module").projectDir.canonicalFile
+            File(modulePaths.get().getValue(module)).canonicalFile
         }
         require(actualProjectDirs == expectedProjectDirs) {
             "Each active module must live at modules/<microproject_* name>; " +
@@ -1165,18 +924,14 @@ tasks.register("verifyNamingConventions") {
                 "Active module directory is missing for $module: $directory"
             }
         }
-        val legacyProjectDirs = modulesRoot.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("projectlibre_") }
-            .orEmpty()
-            .map { it.canonicalFile }
-            .toSet()
+        val legacyProjectDirs = moduleDirectories.get().map(::File)
+            .filter { it.name.startsWith("projectlibre_") }.map { it.canonicalFile }.toSet()
         require(legacyProjectDirs.intersect(actualProjectDirs.values.toSet()).isEmpty()) {
             "Legacy projectlibre_* directories must never be active Gradle projects: " +
                 legacyProjectDirs.intersect(actualProjectDirs.values.toSet())
         }
-        val retiredTypoProjectDirs = modulesRoot.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("micrproject_") }
-            .orEmpty()
+        val retiredTypoProjectDirs = moduleDirectories.get().map(::File)
+            .filter { it.name.startsWith("micrproject_") }
             .map { it.canonicalFile }
             .toSet()
         require(retiredTypoProjectDirs.isEmpty()) {
@@ -1184,13 +939,13 @@ tasks.register("verifyNamingConventions") {
                 retiredTypoProjectDirs
         }
         expectedModules.forEach { module ->
-            val artifactName = project(":$module").tasks.named<Jar>("jar").get().archiveBaseName.get()
+            val artifactName = artifactNames.get().getValue(module)
             require(artifactName == module) {
                 "The $module JAR must retain its stable microproject_* artifact name; actual=$artifactName"
             }
         }
 
-        val settingsText = layout.projectDirectory.file("settings.gradle.kts").asFile.readText()
+        val settingsText = root.resolve("settings.gradle.kts").readText()
         require(!Regex("include\\(\\\"projectlibre_").containsMatchIn(settingsText)) {
             "Legacy projectlibre_* modules must not be reintroduced into settings.gradle.kts."
         }
@@ -1202,28 +957,7 @@ tasks.register("verifyNamingConventions") {
         // root build file is excluded because this gate intentionally names the
         // retired spelling in its diagnostic checks; historical documentation is
         // likewise not an executable build input.
-        val typoScanFiles = buildList {
-            add(layout.projectDirectory.file("settings.gradle.kts").asFile)
-            addAll(fileTree(layout.projectDirectory.dir("scripts")).matching {
-                include("**/*.bat", "**/*.ps1", "**/*.sh", "**/*.py")
-                exclude("**/_*", "**/__pycache__/**")
-            }.files)
-            addAll(fileTree(layout.projectDirectory.dir(".github")).matching {
-                include("**/*.yml", "**/*.yaml")
-            }.files)
-            expectedModules.forEach { module ->
-                add(layout.projectDirectory.file("modules/$module/build.gradle.kts").asFile)
-                listOf("src/main", "src/test", "src/guiTest").forEach { sourcePath ->
-                    val sourceRoot = layout.projectDirectory.dir("modules/$module/$sourcePath").asFile
-                    if (sourceRoot.isDirectory) {
-                        addAll(fileTree(sourceRoot).matching {
-                            include("**/*.java", "**/*.kt")
-                        }.files)
-                    }
-                }
-            }
-        }
-        val retiredTypoReferences = typoScanFiles
+        val retiredTypoReferences = typoScanFiles.files
             .filter { it.isFile }
             .flatMap { sourceFile ->
                 sourceFile.readLines().mapIndexedNotNull { index, line ->
@@ -1236,12 +970,9 @@ tasks.register("verifyNamingConventions") {
         }
 
         val retiredProductApis = listOf("ProjectLibreShell", "ProjectLibrePrintServiceImpl", "isProjectLibreFile", "PROJECTLIBRE_FILE_TYPE", "LoginDialog", "OpenProjectDialog")
-        val retiredApiReferences = expectedModules.flatMap { module ->
-            fileTree("modules/$module/src").matching { include("**/*.java", "**/*.kt") }.files
-                .filter { source ->
-                    val text = source.readText()
-                    retiredProductApis.any { text.contains(it) }
-                }
+        val retiredApiReferences = apiSourceFiles.files.filter { source ->
+            val text = source.readText()
+            retiredProductApis.any { text.contains(it) }
         }
         require(retiredApiReferences.isEmpty()) {
             "Retired product APIs must not return; use MicroProjectShell, isPodFile and POD_FILE_TYPE:\n" +
@@ -1254,20 +985,14 @@ tasks.register("verifyNamingConventions") {
         // are rejected. References to old names in compatibility strings, file
         // formats, or SafeObjectInput are intentionally not treated as a violation.
         val forbiddenDeclarations = mutableListOf<String>()
-        expectedModules.forEach { module ->
-            listOf("src/main/java", "src/test/java").forEach { sourcePath ->
-                val sourceRoot = layout.projectDirectory.dir("modules/$module/$sourcePath").asFile
-                if (!sourceRoot.isDirectory) return@forEach
-                fileTree(sourceRoot).matching { include("**/*.java", "**/*.kt") }.files.forEach { sourceFile ->
-                    sourceFile.readLines().forEachIndexed { index, line ->
-                        val declaration = line.trim()
-                        if (declaration.startsWith("package com.projectlibre") ||
-                            declaration.startsWith("package org.projectlibre") ||
-                            declaration.startsWith("package com.microProject") ||
-                            declaration.startsWith("package com.micrproject")) {
-                            forbiddenDeclarations += "${sourceFile}:${index + 1}: $declaration"
-                        }
-                    }
+        declarationSources.files.forEach { sourceFile ->
+            sourceFile.readLines().forEachIndexed { index, line ->
+                val declaration = line.trim()
+                if (declaration.startsWith("package com.projectlibre") ||
+                    declaration.startsWith("package org.projectlibre") ||
+                    declaration.startsWith("package com.microProject") ||
+                    declaration.startsWith("package com.micrproject")) {
+                    forbiddenDeclarations += "${sourceFile}:${index + 1}: $declaration"
                 }
             }
         }
@@ -1276,45 +1001,477 @@ tasks.register("verifyNamingConventions") {
                 forbiddenDeclarations.joinToString("\n")
         }
 
-        require(minimumJavaRelease >= 25 && activeToolchainVersion >= 25) {
+        require(minimumRelease.get() >= 25 && toolchainVersion.get() >= 25) {
             "Active Java/toolchain baseline must remain Java 25 or newer."
         }
-        val packagingBuild = layout.projectDirectory.file("build.gradle.kts").asFile.readText()
+        val packagingBuild = root.resolve("build.gradle.kts").readText()
         require(packagingBuild.contains("--name\", \"microProject\"")) {
             "Windows packaging must use the user-visible microProject application name."
         }
-        require(layout.projectDirectory.file("packaging/windows/launchers/microProject.cmd").asFile.isFile) {
+        require(root.resolve("packaging/windows/launchers/microProject.cmd").isFile) {
             "The canonical microProject Windows launcher is missing."
         }
-        require(layout.projectDirectory.file("packaging/windows/icons/microproject.ico").asFile.isFile) {
+        require(root.resolve("packaging/windows/icons/microproject.ico").isFile) {
             "The canonical microproject Windows icon is missing."
+        }
+
+    }
+}
+
+abstract class VerifyTestTasksEnabledTask : DefaultTask() {
+    @get:Input abstract val modulePaths: MapProperty<String, String>
+    @get:Input abstract val testTaskStates: MapProperty<String, String>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val testSources: ConfigurableFileCollection
+
+    @TaskAction fun verify() {
+        val disabled = modulePaths.get().flatMap { (module, path) ->
+            listOf("test", "guiTest").mapNotNull { sourceSetName ->
+                val sourceDirectory = File(path, "src/$sourceSetName/java")
+                val hasSources = ArchitectureRules.sourcesAt(testSources.files, sourceDirectory).isNotEmpty()
+                val state = testTaskStates.get().getValue("$module:$sourceSetName")
+                when {
+                    !hasSources -> null
+                    state == "missing" -> ":$module: has src/$sourceSetName/java but no '$sourceSetName' task"
+                    state == "disabled" -> ":$module: '$sourceSetName' task is disabled although src/$sourceSetName/java has sources"
+                    else -> null
+                }
+            }
+        }
+        if (disabled.isNotEmpty()) throw GradleException("Test sources would not run:\n" + disabled.joinToString("\n") { "  $it" })
+    }
+}
+
+abstract class VerifyDependencyAllowlistTask : DefaultTask() {
+    @get:Input abstract val implementationDependencies: MapProperty<String, List<String>>
+    @get:Input abstract val reportPaths: MapProperty<String, String>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val runtimeReports: ConfigurableFileCollection
+
+    @TaskAction fun verify() = with(ArchitectureRules) {
+        // This is intentionally a group-level allowlist: versions are managed
+        // centrally in libs.versions.toml, while this gate prevents a module
+        // from quietly introducing an unrelated public/runtime dependency.
+        val allowedGroups = setOf(
+                    "com.fasterxml.jackson.core", "com.fasterxml.jackson.dataformat",
+                    "com.formdev",
+                    "commons-codec",
+                    "commons-io", "commons-logging", "org.apache.commons",
+                    "io.reactivex.rxjava3", "jakarta.xml.bind", "jakarta.activation",
+                    "com.sun.istack",
+                    "net.sf.mpxj",
+                    "org.apache.logging.log4j", "org.apache.poi",
+                    "org.apache.groovy", "org.glassfish.jaxb", "org.jfree", "org.slf4j",
+                    "com.github.librepdf",
+                    "org.netbeans.api", "org.junit", "com.github", "com.github.lgooddatepicker",
+                    "tools.jackson.core"
+                )
+        implementationDependencies.get().forEach { (module, dependencies) ->
+            dependencies.forEach { dependency ->
+                require(dependency.substringBefore(':') in allowedGroups) {
+                    "Dependency $dependency in $module is not in the external allowlist"
+                }
+            }
+        }
+
+        // slf4j-jdk14 is the only SLF4J backend; a second one would split the log (#1970).
+        val forbiddenBackends = setOf(
+            "ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core", "org.slf4j:slf4j-simple"
+        )
+        reportPaths.get().forEach { (module, report) ->
+            val resolved = runtimeClasspathOf(File(report)).map { (id, _) -> id }.filter { it.isNotEmpty() }.toSet()
+            require(resolved.intersect(forbiddenBackends).isEmpty()) {
+                "Forbidden logging backend resolved for $module: ${resolved.intersect(forbiddenBackends)}"
+            }
+            // Issue #753 removed JasperReports; keep it out of every runtime graph.
+            val forbiddenReportEngines = resolved.filter {
+                it.startsWith("net.sf.jasperreports:") || it.contains("projectlibre-reports")
+            }
+            require(forbiddenReportEngines.isEmpty()) {
+                "Removed Jasper report engine resolved for $module: $forbiddenReportEngines"
+            }
+            val jdkBackends = resolved.filter { it == "org.slf4j:slf4j-jdk14" }
+            require(jdkBackends.size <= 1) { "Duplicate slf4j-jdk14 backend in $module" }
+        }
+
+    }
+}
+
+abstract class VerifyThirdPartyNoticesTask : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val runtimeReports: ConfigurableFileCollection
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val noticesFile: RegularFileProperty
+
+    @TaskAction fun verify() = with(ArchitectureRules) {
+        val shipped = runtimeReports.files.flatMap { runtimeClasspathOf(it) }.filter { (id, _) -> id.isNotEmpty() }
+            .map { (id, file) ->
+                val name = id.substringAfter(':')
+                "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
+            }.toSortedSet()
+        val notices = noticesFile.get().asFile.readText()
+        val listed = Regex("<td class=\"modules\"[^>]*>(.*?)</td>").findAll(notices)
+            .flatMap { it.groupValues[1].split(", ") }.map { it.replace("&nbsp;", " ") }.toSortedSet()
+        require(shipped == listed) {
+            "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
+                "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
+        }
+
+    }
+}
+
+plugins {
+    base
+    id("com.github.spotbugs") version "6.5.15" apply false
+}
+
+group = "com.microproject"
+version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0")
+val minimumJavaRelease = 25
+// javac -Xlint categories that still report warnings; tracked in #1087.
+val lintDebtCategories = listOf(
+    "dangling-doc-comments", "deprecation", "rawtypes", "unchecked",
+    "this-escape", "classfile", "auxiliaryclass", "restricted"
+).joinToString(",") { "-$it" }
+val activeToolchainVersion =maxOf(minimumJavaRelease, JavaVersion.current().majorVersion.toInt())
+
+subprojects {
+	apply(plugin = "java-library")
+
+	configurations.configureEach {
+		// Exclude log4j2 core and logback: commons-logging 1.3.x auto-discovers them and
+		// recurses via StackWalker on modern JDKs (StackOverflowError in
+		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
+		// log4j-api is kept (POI needs it); jcl-over-slf4j replaces commons-logging and
+		// routes to slf4j-jdk14 (issue #154).
+		exclude(group = "org.apache.logging.log4j", module = "log4j-core")
+		exclude(group = "ch.qos.logback", module = "logback-classic")
+		exclude(group = "commons-logging", module = "commons-logging")
+		// Also drop commons-logging by module name alone so transitive suppliers
+		// cannot reintroduce it; jcl-over-slf4j provides the
+		// org.apache.commons.logging API instead (issue #154).
+		exclude(module = "commons-logging")
+	}
+
+	repositories {
+        mavenCentral()
+    }
+
+    extensions.configure<JavaPluginExtension> {
+        toolchain {
+            languageVersion.set(JavaLanguageVersion.of(activeToolchainVersion))
+        }
+        withSourcesJar()
+    }
+
+    tasks.withType<JavaCompile>().configureEach {
+        options.encoding = "UTF-8"
+        options.release.set(minimumJavaRelease)
+        // Issue #1050: -Xlint is always on. Categories that still have warnings
+        // are excluded from the default build, which runs with -Werror so the
+        // clean categories cannot regress. Run with -PlintReport to see every
+        // category (no -Werror, and without javac's default 100-warning cap).
+        if (providers.gradleProperty("lintReport").isPresent) {
+            options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Xmaxwarns", "100000"))
+        } else {
+            options.compilerArgs.add("-Xlint:all,-serial,-processing,$lintDebtCategories")
+            // Test sources are not gated yet: microproject_ui tests use sun.misc.Unsafe,
+            // whose "internal proprietary API" warning has no lint category to exclude.
+            if (name == "compileJava") {
+                options.compilerArgs.add("-Werror")
+            }
+        }
+    }
+
+    tasks.withType<ProcessResources>().configureEach {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+
+    tasks.withType<Jar>().configureEach {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+
+    // Root tasks that inspect every module's runtime classpath read these files: with parallel
+    // execution a task may resolve only the configurations of its own project.
+    // Each line is "<group>:<module><tab><file>"; the first column is empty for a project's own output.
+    tasks.register("reportRuntimeClasspath") {
+        val runtimeClasspath = configurations.named("runtimeClasspath")
+        inputs.files(runtimeClasspath)
+        val lines = runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->
+            artifacts.map { artifact ->
+                val id = artifact.id.componentIdentifier
+                val module = if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) "${id.group}:${id.module}" else ""
+                "$module\t${artifact.file.absolutePath}"
+            }
+        }
+        val report = layout.buildDirectory.file("reports/runtime-classpath.tsv")
+        outputs.file(report)
+        doLast { report.get().asFile.writeText(lines.get().joinToString("\n")) }
+    }
+
+    tasks.withType<Test>().configureEach {
+        enabled = false
+        // Some tests read repository files that are not declared as inputs, so a cached
+        // result could report a pass for a run that never happened.
+        outputs.cacheIf("test results always come from a real run") { false }
+    }
+
+    // Unit tests assert English display text; pin the JVM locale so a Japanese
+    // desktop does not localize it (issue #893). guiTest chooses its own locale.
+    tasks.withType<Test>().matching { it.name == "test" }.configureEach {
+        systemProperty("user.language", "en")
+        systemProperty("user.country", "US")
+        // CI runs each OS in a different zone so offset-dependent date paths are exercised
+        // (issue #2094); -PtestTimeZone=Asia/Tokyo reproduces one locally.
+        providers.gradleProperty("testTimeZone").orNull?.let { zone ->
+            systemProperty("user.timezone", zone)
+            systemProperty("microproject.testTimeZone", zone)
+            inputs.property("testTimeZone", zone)
+        }
+    }
+
+    // SpotBugs configuration for microproject_core, microproject_exchange, microproject_application
+    // Other modules (microproject_ui, microproject_contrib, microproject_reports, microproject_ribbon) are disabled
+    val spotbugsModules = setOf("microproject_core", "microproject_exchange", "microproject_application")
+    // Apply the plugin to every module so the excluded modules report SKIPPED instead of having no task.
+    apply(plugin = "com.github.spotbugs")
+    if (name in spotbugsModules) {
+        extensions.configure<com.github.spotbugs.snom.SpotBugsExtension> {
+            effort = com.github.spotbugs.snom.Effort.MAX
+            reportLevel = com.github.spotbugs.snom.Confidence.HIGH
+            excludeFilter = file("${rootDir}/config/spotbugs/exclude.xml")
+            baselineFile = file("${rootDir}/config/spotbugs/main-baseline.xml")
+        }
+        tasks.withType<com.github.spotbugs.snom.SpotBugsTask>().configureEach {
+            reports {
+                create("html") {
+                    required.set(true)
+                }
+                create("xml") {
+                    required.set(true)
+                }
+            }
+        }
+        // Disable spotbugsTest (test sources are out of scope)
+        tasks.matching { it.name == "spotbugsTest" }.configureEach {
+            enabled = false
+        }
+        // Add spotbugsMain to check task
+        tasks.named("check") {
+            dependsOn("spotbugsMain")
+        }
+    } else {
+        // Disable spotbugs for other modules
+        tasks.matching { it.name.startsWith("spotbugs") }.configureEach {
+            enabled = false
+        }
+    }
+
+}
+
+/** The `group:module` (empty for a project) and file of each runtime artifact, from `reportRuntimeClasspath`. */
+fun runtimeClasspathOf(module: Project): List<Pair<String, String>> =
+    module.layout.buildDirectory.file("reports/runtime-classpath.tsv").get().asFile.readLines()
+        .filter { it.isNotEmpty() }
+        .map { it.substringBefore('\t') to it.substringAfter('\t') }
+
+tasks.register("writeSerialPinClasspath") {
+    group = "verification"
+    description = "Writes the union of module runtime classpaths for scripts/PinSerialVersionUid.java."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    doLast {
+        val entries = linkedSetOf<String>()
+        subprojects.forEach { module ->
+            runtimeClasspathOf(module).forEach { (_, file) -> entries.add(file) }
+        }
+        val out = layout.buildDirectory.file("serial-pin-classpath.txt").get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(entries.joinToString("\n"))
+    }
+}
+
+tasks.register("stageAppDist") {
+    group = "distribution"
+    description = "Builds the installable application layout for microProject."
+    dependsOn(":microproject_ui:installDist")
+}
+
+// Resolve each dependency graph in its owning project through Gradle's lazy root-component provider.
+project(":microproject_ui") {
+    val ui = this
+    val boundaryTask = tasks.register<VerifyUiExchangeClasspathTask>("verifyUiExchangeClasspath") {
+        group = "verification"
+        compileContainsExchange.set(ui.configurations.getByName("compileClasspath").incoming.resolutionResult.rootComponent
+            .map { ArchitectureRules.containsExchange(it) })
+        runtimeContainsExchange.set(ui.configurations.getByName("runtimeClasspath").incoming.resolutionResult.rootComponent
+            .map { ArchitectureRules.containsExchange(it) })
+    }
+    // The subprojects declare dependencies in their own scripts, after the root script.
+    gradle.projectsEvaluated {
+        boundaryTask.configure {
+            declarationScopes.set(ui.configurations.filter { it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly") }
+                .filter { configuration ->
+                    configuration.dependencies.withType<org.gradle.api.artifacts.ProjectDependency>()
+                        .any { it.path == ":microproject_exchange" }
+                }.map { it.name }.toSet())
+        }
+    }
+}
+
+val architectureBoundaryTask = tasks.register<VerifyArchitectureBoundariesTask>("verifyArchitectureBoundaries") {
+    dependsOn(":microproject_ui:verifyUiExchangeClasspath")
+    group = "verification"
+    description = "Verifies module dependencies, API exposure, and namespace boundaries."
+    rootDirectory.set(layout.projectDirectory)
+    moduleProductionSources.from(fileTree("modules") {
+        include("**/src/main/**/*.java", "**/src/main/**/*.kt")
+        exclude("**/build/**")
+    })
+    sourceFiles.from(moduleProductionSources)
+    policyFiles.from(files("README.md", "docs/architecture/ADR-0001-module-boundaries-and-java25.md",
+        "docs/architecture/core-presentation-debt.txt", "docs/architecture/exchange-presentation-debt.txt",
+        "docs/architecture/reports-presentation-debt.txt"))
+}
+gradle.projectsEvaluated {
+    architectureBoundaryTask.configure {
+        modulePaths.set(subprojects.associate { it.name to it.projectDir.absolutePath })
+        sourceFiles.from(subprojects.map { module -> module.fileTree("src/main") { include("**/*.java", "**/*.kt") } })
+        projectDependencies.set(subprojects.associate { module ->
+            module.name to module.configurations
+                .filter { it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly") }
+                .flatMap { it.dependencies.withType<org.gradle.api.artifacts.ProjectDependency>() }
+                .map { it.path.removePrefix(":") }.distinct().sorted()
+        })
+        apiDependencies.set(subprojects.associate { module ->
+            module.name to (module.configurations.findByName("api")?.dependencies?.map { dependency ->
+                if (dependency is org.gradle.api.artifacts.ProjectDependency) dependency.path
+                else "${dependency.group}:${dependency.name}"
+            }?.distinct()?.sorted() ?: emptyList())
+        })
+    }
+}
+
+// CI runs this first so that a temporary repository failure is retried on its own (#3004). It only downloads:
+// resolving the external modules of each classpath compiles nothing.
+allprojects {
+    tasks.register("resolveDependencies") {
+        group = "build setup"
+        description = "Downloads the external dependencies of every classpath without building anything."
+        notCompatibleWithConfigurationCache("Resolves the project's configurations while the task runs.")
+        doLast {
+            configurations.filter { it.isCanBeResolved }.forEach { configuration ->
+                configuration.incoming.artifactView {
+                    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.files
+            }
+        }
+    }
+}
+
+val dependencyAllowlistTask = tasks.register<VerifyDependencyAllowlistTask>("verifyDependencyAllowlist") {
+    group = "verification"
+    description = "Checks the approved external dependency and single logging-backend policy."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    runtimeReports.from(subprojects.map { it.layout.buildDirectory.file("reports/runtime-classpath.tsv") })
+}
+gradle.projectsEvaluated {
+    dependencyAllowlistTask.configure {
+        implementationDependencies.set(subprojects.associate { module ->
+            module.name to (module.configurations.findByName("implementation")?.dependencies
+                ?.withType<org.gradle.api.artifacts.ExternalModuleDependency>()
+                ?.map { "${it.group}:${it.name}" }?.distinct()?.sorted() ?: emptyList())
+        })
+        reportPaths.set(subprojects.associate { module ->
+            module.name to module.layout.buildDirectory.file("reports/runtime-classpath.tsv").get().asFile.absolutePath
+        })
+    }
+}
+
+tasks.register<VerifyThirdPartyNoticesTask>("verifyThirdPartyNotices") {
+    group = "verification"
+    description = "Checks that the third-party notices list exactly the modules and versions that ship."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    runtimeReports.from(subprojects.map { it.layout.buildDirectory.file("reports/runtime-classpath.tsv") })
+    noticesFile.set(layout.projectDirectory.file("packaging/licenses/third-party/index.html"))
+}
+
+tasks.register<VerifyArchitectureBoundaryFixturesTask>("verifyArchitectureBoundaryFixtures") {
+    group = "verification"
+    description = "Self-tests the source-level architecture boundary detector with violating fixtures."
+}
+
+tasks.register("verifyIndependentBoundaries") {
+    group = "verification"
+    description = "Compatibility alias for verifyArchitectureBoundaries."
+    dependsOn("verifyArchitectureBoundaries")
+}
+
+val namingConventionsTask = tasks.register<VerifyNamingConventionsTask>("verifyNamingConventions") {
+    group = "verification"
+    description = "Verifies the microproject build identity, microProject product branding, and source namespace policy."
+    rootDirectory.set(layout.projectDirectory)
+    rootProjectName.set(rootProject.name)
+    minimumRelease.set(minimumJavaRelease)
+    toolchainVersion.set(activeToolchainVersion)
+    productionSources.from(fileTree("modules") {
+        include("**/src/main/**/*.java", "**/src/main/**/*.kt")
+        exclude("**/build/**")
+    })
+    legacyNameSources.from(fileTree("modules") {
+        include("**/src/main/**/*.java", "**/src/main/**/*.kt", "**/src/main/**/*.properties", "**/src/main/**/*.properties.*")
+        exclude("**/build/**")
+    })
+    policyFiles.from(files("docs/architecture/legacy-name-allowlist.tsv", "settings.gradle.kts", "build.gradle.kts",
+        "packaging/windows/launchers/microProject.cmd", "packaging/windows/icons/microproject.ico"))
+    typoScanFiles.from(file("settings.gradle.kts"), fileTree("scripts") {
+        include("**/*.bat", "**/*.ps1", "**/*.sh", "**/*.py")
+        exclude("**/_*", "**/__pycache__/**")
+    }, fileTree(".github") { include("**/*.yml", "**/*.yaml") })
+}
+gradle.projectsEvaluated {
+    namingConventionsTask.configure {
+        modulePaths.set(subprojects.associate { it.name to it.projectDir.absolutePath })
+        artifactNames.set(subprojects.associate { it.name to it.tasks.named<Jar>("jar").get().archiveBaseName.get() })
+        moduleDirectories.set(file("modules").listFiles()?.filter { it.isDirectory }
+            ?.map { it.absolutePath }?.toSet() ?: emptySet())
+        subprojects.forEach { module ->
+            val moduleDir = file("modules/${module.name}")
+            typoScanFiles.from(moduleDir.resolve("build.gradle.kts"))
+            listOf("src/main", "src/test", "src/guiTest").forEach { path ->
+                typoScanFiles.from(fileTree(moduleDir.resolve(path)) { include("**/*.java", "**/*.kt") })
+            }
+            apiSourceFiles.from(fileTree(moduleDir.resolve("src")) { include("**/*.java", "**/*.kt") })
+            listOf("src/main/java", "src/test/java").forEach { path ->
+                declarationSources.from(fileTree(moduleDir.resolve(path)) { include("**/*.java", "**/*.kt") })
+            }
         }
     }
 }
 
 // Every Test task is disabled project-wide and re-enabled per module (see the subprojects block),
 // so a module that forgets to re-enable it would silently skip its tests (issue #1052).
-tasks.register("verifyTestTasksEnabled") {
+val testTasksEnabled = tasks.register<VerifyTestTasksEnabledTask>("verifyTestTasksEnabled") {
     group = "verification"
     description = "Fails when a module has test sources but its matching Test task is disabled."
-
-    doLast {
-        val disabled = subprojects.flatMap { module ->
-            listOf("test", "guiTest").mapNotNull { sourceSetName ->
-                val sourceDirectory = module.projectDir.resolve("src/$sourceSetName/java")
-                val hasSources = sourceDirectory.isDirectory && sourceDirectory.walkTopDown().any { it.isFile && it.extension == "java" }
+}
+gradle.projectsEvaluated {
+    testTasksEnabled.configure {
+        modulePaths.set(subprojects.associate { it.name to it.projectDir.absolutePath })
+        testTaskStates.set(subprojects.flatMap { module ->
+            listOf("test", "guiTest").map { sourceSetName ->
                 val testTask = module.tasks.findByName(sourceSetName)
-                when {
-                    !hasSources -> null
-                    testTask == null -> "${module.path}: has src/$sourceSetName/java but no '$sourceSetName' task"
-                    !testTask.enabled -> "${module.path}: '$sourceSetName' task is disabled although src/$sourceSetName/java has sources"
-                    else -> null
+                "${module.name}:$sourceSetName" to when {
+                    testTask == null -> "missing"
+                    !testTask.enabled -> "disabled"
+                    else -> "enabled"
                 }
             }
-        }
-        if (disabled.isNotEmpty()) {
-            throw GradleException("Test sources would not run:\n" + disabled.joinToString("\n") { "  $it" })
-        }
+        }.toMap())
+        testSources.from(subprojects.flatMap { module ->
+            listOf("test", "guiTest").map { sourceSetName ->
+                module.fileTree("src/$sourceSetName/java") { include("**/*.java") }
+            }
+        })
     }
 }
 
@@ -1667,8 +1824,7 @@ tasks.register("publishReleaseToDocs") {
 // These tasks read the project model or script functions while they run. An invocation that includes
 // one of them is configured afresh; compile and unit-test invocations use the configuration cache.
 listOf(
-    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist", "verifyThirdPartyNotices",
-    "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled",
+    "writeSerialPinClasspath",
     "prepareWindowsReleaseInput", "packageWindowsAppImage", "packageWindowsMsi", "packageWindowsExe",
     "packageWindowsZip", "publishWindowsMsiToDocs", "publishSplitExeToDocs"
 ).forEach { name ->
