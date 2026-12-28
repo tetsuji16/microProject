@@ -15,16 +15,23 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import javax.swing.SwingUtilities;
 
@@ -96,6 +103,7 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 		});
 		MainRibbonFrame[] w = new MainRibbonFrame[1];
 		GraphicManager[] m = new GraphicManager[1];
+		MpoOpenDiagnostic openDiagnostic = new MpoOpenDiagnostic(mpo);
 		try {
 			SwingUtilities.invokeAndWait(() -> {
 				w[0] = new MainRibbonFrame("microProject - view responsiveness soak (#946)", null);
@@ -108,14 +116,24 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 				w[0].setGraphicManager(m[0]);
 				m[0].initView();
 				SessionFactory.getInstance().setJobQueue(m[0].getJobQueue());
+				openDiagnostic.start(m[0]);
 				w[0].setSize(1100, 700);
 				w[0].setLocationByPlatform(true);
 				w[0].setAlwaysOnTop(true);
 				w[0].setVisible(true);
+				openDiagnostic.enqueueStarted();
 				m[0].openLocalProjectsSequentially(new String[] { mpo.toString() });
+				openDiagnostic.enqueueReturned();
 			});
-			GuiAcceptanceSupport.await(() -> m[0].findFrameForProjectFile(mpo.toString()) != null,
-				"real Open route did not open the MPO");
+			try {
+				GuiAcceptanceSupport.await(() -> {
+					if (m[0].findFrameForProjectFile(mpo.toString()) == null) return false;
+					openDiagnostic.documentPublished();
+					return true;
+				}, "real Open route did not open the MPO");
+			} finally {
+				openDiagnostic.close();
+			}
 			DocumentFrame frame = m[0].findFrameForProjectFile(mpo.toString());
 			Project project = frame.getProject();
 			GuiAcceptanceSupport.await(() -> project.getCollaborationSession() != null,
@@ -132,6 +150,7 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 				assertTrue(uncaught.isEmpty(), "No exception may escape the command");
 			}
 		} finally {
+			openDiagnostic.close();
 			Thread.setDefaultUncaughtExceptionHandler(previousHandler);
 			try {
 				if (w[0] != null) GuiAcceptanceSupport.runOnEdtWithTimeout(w[0]::dispose, "soak window disposal");
@@ -141,6 +160,141 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 			}
 			Environment.setClientSide(clientSide);
 			Environment.setNewLook(newLook);
+		}
+	}
+
+	/** Low-rate, test-only timeline for diagnosing slow MPO opens without changing the open wait or assertion. */
+	private static final class MpoOpenDiagnostic implements AutoCloseable {
+		private final Path mpo;
+		private final long started = System.nanoTime();
+		private final AtomicBoolean running = new AtomicBoolean();
+		private final AtomicBoolean published = new AtomicBoolean();
+		private final AtomicReference<GraphicManager> manager = new AtomicReference<>();
+		private final AtomicReference<String> lastEdtStage = new AtomicReference<>();
+		private final List<String> events = new CopyOnWriteArrayList<>();
+		private final Map<Long, String> workerStages = new ConcurrentHashMap<>();
+		private final Logger root = Logger.getLogger("");
+		private final Handler warnings = new Handler() {
+			@Override public void publish(LogRecord record) {
+				if (record != null && record.getLevel().intValue() >= Level.WARNING.intValue())
+					event("warning " + record.getLoggerName() + " level=" + record.getLevel()
+						+ (record.getThrown() == null ? "" : " exception=" + record.getThrown().getClass().getName()));
+			}
+			@Override public void flush() { }
+			@Override public void close() { }
+		};
+		private Thread sampler;
+
+		MpoOpenDiagnostic(Path mpo) {
+			this.mpo = mpo;
+		}
+
+		void start(GraphicManager graphicManager) {
+			manager.set(graphicManager);
+			root.addHandler(warnings);
+			running.set(true);
+			sampler = new Thread(this::sample, "MPO open diagnostic");
+			sampler.setDaemon(true);
+			sampler.start();
+			event("diagnostic-start size=" + fileSize());
+		}
+
+		void enqueueStarted() { event("enqueue-call"); }
+		void enqueueReturned() { event("enqueue-returned"); }
+
+		void documentPublished() {
+			if (published.compareAndSet(false, true)) event("document-published");
+		}
+
+		private String fileSize() {
+			try { return Long.toString(Files.size(mpo)); }
+			catch (Exception failure) { return "unavailable"; }
+		}
+
+		private void sample() {
+			boolean sawImporter = false;
+			boolean sawQueue = false;
+			boolean queueIdleReported = false;
+			boolean queueWasActive = false;
+			while (running.get()) {
+				GraphicManager graphicManager = manager.get();
+				if (graphicManager != null) {
+					boolean queueActive = graphicManager.getJobQueue().hasExecutingJobs();
+					if (queueActive != queueWasActive) {
+						event("job-queue " + (queueActive ? "active" : "idle"));
+						queueWasActive = queueActive;
+					}
+					if (queueActive) {
+						sawQueue = true;
+						queueIdleReported = false;
+					} else if (sawQueue && !queueIdleReported && !published.get()) {
+						event("job-queue-idle-before-document-publication");
+						queueIdleReported = true;
+					}
+				}
+				Map<Thread, StackTraceElement[]> traces = Thread.getAllStackTraces();
+				boolean importerPresent = false;
+				for (Entry<Thread, StackTraceElement[]> entry : traces.entrySet()) {
+					Thread thread = entry.getKey();
+					StackTraceElement[] trace = entry.getValue();
+					if ("AWT-EventQueue-0".equals(thread.getName())) recordEdtStage(trace);
+					String importerStage = importerStage(trace);
+					if (importerStage == null) continue;
+					importerPresent = true;
+					boolean firstObservation = !sawImporter;
+					sawImporter = true;
+					String prior = workerStages.put(thread.getId(), importerStage);
+					if (firstObservation)
+						event("importer-start-observed thread=" + thread.getName() + " stage=" + importerStage);
+					else if (!importerStage.equals(prior))
+						event("import-stage thread=" + thread.getName() + " " + importerStage);
+				}
+				if (sawImporter && !importerPresent && !workerStages.isEmpty()) {
+					event("importer-end-observed");
+					workerStages.clear();
+				}
+				try { Thread.sleep(250); }
+				catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+			}
+		}
+
+		private void recordEdtStage(StackTraceElement[] trace) {
+			for (StackTraceElement frame : trace) {
+				String name = frame.getClassName() + "." + frame.getMethodName();
+				if (name.contains("MainRibbonFrame.setVisible") || name.contains("ProjectFactory")
+						|| name.contains("GraphicManager.addProjectFrame") || name.contains("DocumentFrame")) {
+					String key = "edt:" + name;
+					if (!key.equals(lastEdtStage.getAndSet(key))) event(key);
+					return;
+				}
+			}
+		}
+
+		private static String importerStage(StackTraceElement[] trace) {
+			for (StackTraceElement frame : trace) {
+				if (frame.getClassName().startsWith("com.microproject.exchange.MpoFileImporter")
+						|| frame.getClassName().startsWith("com.microproject.exchange.MpoArchiveBudgetValidator"))
+					return frame.getClassName() + "." + frame.getMethodName();
+			}
+			return null;
+		}
+
+		private void event(String message) {
+			events.add(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + "ms " + message);
+		}
+
+		@Override public void close() {
+			if (!running.getAndSet(false)) return;
+			root.removeHandler(warnings);
+			if (sampler != null) {
+				sampler.interrupt();
+				try { sampler.join(250); }
+				catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+			}
+			event("result=" + (published.get() ? "published" : "not-published-before-existing-deadline"));
+			System.err.println("MPO_OPEN_DIAGNOSTIC_BEGIN");
+			for (String item : new ArrayList<>(events)) System.err.println("MPO_OPEN_DIAGNOSTIC " + item);
+			System.err.println("MPO_OPEN_DIAGNOSTIC_END");
 		}
 	}
 
