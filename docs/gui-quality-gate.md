@@ -356,11 +356,13 @@ them.  In particular:
   not start new runs, and any other label neither starts, repeats nor cancels one. Only same-repository PRs are eligible. The Task Form opt-in is
   reserved for a PR that contains `TaskFormFormatGuiAcceptanceTest`; if that
   class is absent, the targeted leg fails explicitly. The KeyTip label can run
-  against the existing KeyTip class independently. The visual opt-in selects nine
+  against the existing KeyTip class independently. The visual opt-in selects ten
   fixed existing/project-geometry methods per leg (the normal tab sweep at 100%,
   the high-DPI tab sweep at 125/150%, narrow/tab/Backstage routes, two icon-theme
   routes, unselected real-project normal/maximized/narrow screenshots in both
-  themes, and the shell display route). The extra unselected-project class is
+  themes, the shell display route, and one real-project collapsed Timeline
+  KeyTip/pointer action comparison). A simultaneous KeyTip opt-in runs that
+  shared method only once. The extra unselected-project class is
   excluded from ordinary full discovery and shard weighting; its screenshot
   appearance is reviewed manually, not a new calibrated pixel oracle.
   Each opt-in visual leg requests a session-only hosted 1920×1080 physical

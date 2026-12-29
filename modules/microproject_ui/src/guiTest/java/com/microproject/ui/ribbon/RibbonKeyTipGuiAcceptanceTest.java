@@ -7,6 +7,8 @@ package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
@@ -211,6 +213,12 @@ class RibbonKeyTipGuiAcceptanceTest {
     @Test
     void viewTabKeyTipReachesACommandOfACollapsedGroup() throws Exception {
         openProject();
+        clickFirstRow();
+        var document = onEdt(manager::getCurrentFrame);
+        var sheet = onEdt(document::getActiveSpreadSheet);
+        var selection = onEdt(() -> java.util.List.copyOf(sheet.getSelectedNodes()));
+        assertEquals(1, selection.size(), "the real task must be selected before the display-only commands");
+        var topView = onEdt(document::getActiveTopView);
         onEdt(() -> { frame.setSize(640, frame.getHeight()); return null; });
         awaitTrue(() -> frame.getContentPane().getWidth() <= 640 && ribbon.getWidth() <= 640 && frame.isFocused(),
             "the narrow window must be laid out and keep the focus");
@@ -219,9 +227,55 @@ class RibbonKeyTipGuiAcceptanceTest {
             var target = ribbon.keyTipSession().visibleTargets().get("TL");
             return target != null && target.anchor() == null;
         }, "at this width the Timeline command must be inside a collapsed group");
-        boolean timeline = onEdt(() -> manager.getCurrentFrame().isTimelineVisible());
+        String keyboardTarget = onEdt(() -> ribbon.keyTipSession().visibleTargets().get("TL").id());
+        var keyboardAction = onEdt(() -> {
+            var candidates = UiComponentWalker.flatten(ribbon).stream()
+                .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+                .filter(proxy -> proxy.isShowing() && Boolean.TRUE.equals(proxy.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY)))
+                .filter(proxy -> proxy.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu)
+                .flatMap(proxy -> {
+                    JPopupMenu menu = (JPopupMenu) proxy.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY);
+                    assertFalse(menu.isShowing(), "KeyTips must reach the command while the group menu is closed");
+                    return UiComponentWalker.flatten(menu).stream();
+                })
+                .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+                .filter(command -> "RibbonTimeline".equals(RibbonGuiSupport.buttonId(command))
+                    && "TL".equals(command.getClientProperty(RibbonControlPopups.KEY_TIP_PROPERTY)))
+                .toList();
+            assertEquals(1, candidates.size(), "one hidden Timeline control must own TL");
+            var action = candidates.getFirst().getAction();
+            assertNotNull(action, "the hidden KeyTip command must bind a canonical Swing Action");
+            return action;
+        });
+        boolean timeline = onEdt(document::isTimelineVisible);
         keys("WTL");
-        awaitTrue(() -> manager.getCurrentFrame().isTimelineVisible() != timeline, "the collapsed Timeline command must run");
+        awaitTrue(() -> document.isTimelineVisible() != timeline, "the collapsed Timeline command must run");
+        assertNothingEdited();
+        assertSame(document, onEdt(manager::getCurrentFrame));
+        assertSame(topView, onEdt(document::getActiveTopView));
+        assertSame(sheet, onEdt(document::getActiveSpreadSheet));
+        assertEquals(selection, onEdt(sheet::getSelectedNodes));
+        assertFalse(onEdt(undo::canRedo));
+
+        // Reuse the same width and view: a physically exposed command must be the
+        // actual member of the collapsed group, not a now-visible inline surrogate.
+        AbstractButton mouseCommand = RibbonGuiSupport.findVisibleOrExpand(robot, frame.getRibbonPanel(), "RibbonTimeline");
+        JPopupMenu popup = onEdt(() -> (JPopupMenu) SwingUtilities.getAncestorOfClass(JPopupMenu.class, mouseCommand));
+        assertNotNull(popup, "Timeline must still belong to its collapsed popup");
+        assertTrue(onEdt(() -> popup.isShowing() && popup.getInvoker() instanceof AbstractButton proxy
+            && Boolean.TRUE.equals(proxy.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY))));
+        assertEquals("RibbonTimeline", onEdt(() -> RibbonGuiSupport.buttonId(mouseCommand)));
+        assertEquals(keyboardTarget, onEdt(() -> mouseCommand.getName() == null ? "TL" : mouseCommand.getName()));
+        assertSame(keyboardAction, onEdt(mouseCommand::getAction), "the physical popup must dispatch the same Action as TL");
+        com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, mouseCommand);
+        awaitTrue(() -> document.isTimelineVisible() == timeline, "the same collapsed command must restore Timeline by mouse");
+        if (onEdt(popup::isShowing)) press(KeyEvent.VK_ESCAPE);
+        awaitTrue(() -> !popup.isShowing() && frame.isFocused(), "the collapsed popup must close back to the real project");
+        assertSame(document, onEdt(manager::getCurrentFrame));
+        assertSame(topView, onEdt(document::getActiveTopView));
+        assertSame(sheet, onEdt(document::getActiveSpreadSheet));
+        assertEquals(selection, onEdt(sheet::getSelectedNodes));
+        assertFalse(onEdt(undo::canRedo));
         assertNothingEdited();
     }
 
