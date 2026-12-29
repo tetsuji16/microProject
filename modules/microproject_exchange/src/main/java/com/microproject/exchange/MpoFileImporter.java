@@ -96,6 +96,7 @@ public class MpoFileImporter extends FileImporter {
 	private boolean replaceDifferentDocument;
 	private volatile boolean committed;
 	private long committedAuthoredProgressRevision;
+	private long committedResolutionGeneration;
 	private MpoCapture.ProjectHeader committedHeader;
 	private MpoTaskValues committedTaskValues;
 	/** The document-owned task-table layout written to the archive (issue #2405). */
@@ -669,6 +670,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	public void exportFile() throws Exception {
 		committed = false;
 		committedNativeArchive = null;
+		requireCommittedSnapshot(project);
 		File target = new File(fileName);
 		Path parent = target.toPath().toAbsolutePath().getParent();
 		if (parent == null) {
@@ -767,9 +769,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	* model still equals what was captured.
 	*/
 	private void exportFileLocked(File target) throws Exception {
+		long resolutionGeneration = requireCommittedSnapshot(project);
 		protectPublisherOriginal(target.toPath());
 		followNewerExternalDates(project);
 		MpoCapture captured = captureLiveModel(project);
+		if (resolutionGeneration != requireCommittedSnapshot(project))
+			throw new IOException(Messages.getString("Message.saveRevisionNotConfirmed"));
 		MpoOperationState operationState = captured.operationState();
 		if (project.findTransientDocumentState(AggregateWitness.class) != null && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS))
 			throw new IOException("Choose a new file for this read-only aggregate project");
@@ -837,11 +842,11 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 					throw new IOException("Staged aggregate values do not match the source project");
 				if (!aggregateWitnessOf(captured).equals(aggregateWitnessOf(captureModel(project, MpoSidecarJson.serializeProject(project)))))
 					throw new IOException("Read-only aggregate project changed during save");
-				reserveReplacement(captured);
+				reserveReplacement(captured, resolutionGeneration);
 				LegacyCcpmSampleRepair.publishNew(temporary.toPath(), target.toPath());
 				TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
 			} else {
-				reserveReplacement(captured);
+				reserveReplacement(captured, resolutionGeneration);
 				project.requireLastGoodFileKept(target);
 				moveTemporary(temporary.toPath(), target.toPath());
 			}
@@ -862,7 +867,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		MpoTaskValues.Replay acceptedReplay = replay;
 		var committedTaskCellWraps = MpoViewStateJson.taskCellWrapFields(committedCapture.entries().get(LAYOUT_ENTRY));
 		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations,
-			committedCapture, committedTaskCellWraps, captured, acceptedReplay);
+			committedCapture, committedTaskCellWraps, captured, acceptedReplay, resolutionGeneration);
 		if (appliesExternalOperations) runOnModelThread(commit);
 		else commit.run();
 	}
@@ -873,7 +878,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 * replace its file with the stale staged values. Otherwise deny old ACKs
 	 * from now on, even if the move later throws with an uncertain result.
 	 */
-	private void reserveReplacement(MpoCapture captured) throws IOException {
+	private void reserveReplacement(MpoCapture captured, long resolutionGeneration) throws IOException {
+		requireCommittedSnapshot(project);
 		boolean ready;
 		try {
 			ready = ProjectMutationState.coordinated(() -> {
@@ -884,7 +890,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				} catch (IOException failure) {
 					throw new UncheckedIOException(failure);
 				}
-				if (!captured.header().matches(project) || !captured.taskValues().matches(project, false) || !sameLayout) return false;
+				if (!snapshotGenerationMatches(project, resolutionGeneration)
+						|| !captured.header().matches(project) || !captured.taskValues().matches(project, false) || !sameLayout) return false;
 				ticket = new Object();
 				project.getOrCreateTransientDocumentState(LastReplacement.class, LastReplacement::new).ticket = ticket;
 				return true;
@@ -897,12 +904,13 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	private void commitReplacedArchive(File target, MpoMergePreparation merge,
 			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
-			java.util.Set<String> committedTaskCellWraps, MpoCapture captured, MpoTaskValues.Replay replay) throws IOException {
+			java.util.Set<String> committedTaskCellWraps, MpoCapture captured, MpoTaskValues.Replay replay,
+			long resolutionGeneration) throws IOException {
 		try {
 			ProjectMutationState.coordinated(() -> {
 				try {
 					commitReplacedArchiveCoordinated(target, merge, plan, appliesExternalOperations,
-						committedCapture, committedTaskCellWraps, captured, replay);
+						committedCapture, committedTaskCellWraps, captured, replay, resolutionGeneration);
 				} catch (IOException failure) {
 					throw new UncheckedIOException(failure);
 				}
@@ -914,10 +922,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	private void commitReplacedArchiveCoordinated(File target, MpoMergePreparation merge,
 			MpoOperationState plan, boolean appliesExternalOperations, MpoCapture committedCapture,
-			java.util.Set<String> committedTaskCellWraps, MpoCapture captured, MpoTaskValues.Replay replay) throws IOException {
+			java.util.Set<String> committedTaskCellWraps, MpoCapture captured, MpoTaskValues.Replay replay,
+			long resolutionGeneration) throws IOException {
 		// The capture belongs to the original live document, not the detached merged
 		// output. Progress actuals may change without producing a different journal scalar.
-		if (authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project)
+		if (!snapshotGenerationMatches(project, resolutionGeneration)
+				|| authoredProgressChanged(captured.authoredProgressRevision()) || !captured.header().matches(project)
 				|| hasUnjournaledChanges(project) || !captured.taskValues().matches(project, false)
 				|| !layoutMatches(captured.entries().get(LAYOUT_ENTRY))
 				|| !MpoProjectSummaryVisibility.matches(project, captured.entries().get(MpoProjectSummaryVisibility.ENTRY)))
@@ -955,6 +965,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			else extensions.entries.put(key, value.clone());
 		}
 		committedAuthoredProgressRevision = captured.authoredProgressRevision();
+		committedResolutionGeneration = resolutionGeneration;
 		committedHeader = captured.header();
 		capturedGanttAnnotation = captured.ganttAnnotation();
 		committedGanttAnnotation = committedCapture.ganttAnnotation().current();
@@ -998,7 +1009,20 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	* read twice and compared instead, so an edit through any setter is detected
 	* and no list of writers has to be kept complete.
 	*/
+	private static long requireCommittedSnapshot(Project project) throws IOException {
+		try { return project.getMutationState().committedSnapshotGeneration(); }
+		catch (IllegalStateException speculative) {
+			throw new IOException(Messages.getString("Message.saveRevisionNotConfirmed"), speculative);
+		}
+	}
+
+	private static boolean snapshotGenerationMatches(Project project, long generation) {
+		try { return project.getMutationState().committedSnapshotGeneration() == generation; }
+		catch (IllegalStateException speculative) { return false; }
+	}
+
 	private static MpoCapture captureLiveModel(Project project) throws IOException {
+		requireCommittedSnapshot(project);
 		Exception last = null;
 		for (int attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
 			try {
@@ -1018,6 +1042,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	@Override public void preflightSaveCandidate() throws IOException {
 		if (project == null || fileName == null || fileName.isBlank())
 			throw new IOException("MPO save preflight has no project or target");
+		long committedGeneration = requireCommittedSnapshot(project);
 		File target = new File(fileName);
 		if (!target.isFile() || target.length() == 0L) return;
 		followNewerExternalDates(project);
@@ -1028,7 +1053,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		operationState.appendChanges(project);
 		ensureOperationCount(operationState.operations);
 		operationState.remapTaskIds(MpoSidecarJson.readTaskIdentities(base.entries().get(TASK_IDENTITIES_ENTRY)));
-		if (revision != project.getMutationState().authoredProgressRevision()
+		if (committedGeneration != requireCommittedSnapshot(project)
+				|| revision != project.getMutationState().authoredProgressRevision()
 				|| !base.header().matches(project) || !taskValues.matches(project, true)
 				|| !base.fingerprint().equals(fingerprintOf(project)))
 			throw new IOException("The project changed during linked MPO save preflight");
@@ -1042,6 +1068,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	/** @return the capture, or {@code null} when the model changed while it was read */
 	private static MpoCapture captureOnce(Project project) throws IOException {
+		long committedGeneration = requireCommittedSnapshot(project);
 		// Bracket both model reads, including ABA changes, without holding the coordinator during I/O.
 		var taskValues = MpoTaskValues.capture(project);
 		long authoredProgressRevision = ProjectMutationState.coordinated(
@@ -1067,7 +1094,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// both content reads. A detached merge capture must not replace this witness.
 		try {
 			return ProjectMutationState.coordinated(() -> {
-				if (project.getMutationState().authoredProgressRevision() != authoredProgressRevision
+				if (project.getMutationState().committedSnapshotGeneration() != committedGeneration
+						|| project.getMutationState().authoredProgressRevision() != authoredProgressRevision
 						|| !captured.header().matches(project) || !taskValues.matches(project, true))
 					return null;
 				try {
@@ -1128,6 +1156,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	private boolean isSaveCurrentCoordinated() {
 		if (!committed || project == null) return false;
+		if (!snapshotGenerationMatches(project, committedResolutionGeneration)) return false;
 		LastReplacement last = project.findTransientDocumentState(LastReplacement.class);
 		if (last == null
 				|| last.ticket != ticket || authoredProgressChanged(committedAuthoredProgressRevision)
@@ -1143,7 +1172,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	@Override
 	public boolean markSavedAfterConfirmation(Project savedProject) {
-		return savedProject == project && savedProject.markSavedIfCurrent(() -> {
+		if (!committed || savedProject == null || savedProject != project
+				|| !snapshotGenerationMatches(savedProject, committedResolutionGeneration)) return false;
+		return savedProject.markSavedIfCurrent(() -> {
 			if (Thread.currentThread().isInterrupted() || !isSaveCurrentCoordinated()) return false;
 			savedProject.acknowledgeGanttAnnotationSave(capturedGanttAnnotation, committedGanttAnnotation);
 			return true;
@@ -1178,6 +1209,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	@Override
 	public boolean saveProject(Project project, OutputStream out) throws Exception {
+		requireCommittedSnapshot(project);
 		followNewerExternalDates(project);
 		MpoCapture captured = captureLiveModel(project);
 		MpoExternalMerge.writeCapture(captured, out, captured.operationState());
