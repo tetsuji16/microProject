@@ -17,6 +17,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import java.util.Map;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.LinkedSubprojectPathPolicy;
 import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
@@ -57,20 +58,37 @@ final class MpoEmbeddedProjects {
 	static java.util.List<EmbeddedProject> readEmbeddedProjects(java.util.Map<String, String> sourcePaths) throws IOException {
 		java.util.List<EmbeddedProject> embedded = new java.util.ArrayList<EmbeddedProject>();
 		int index = 0;
-		java.util.Set<String> seen = new java.util.LinkedHashSet<String>();
+		java.util.Map<String, String> seen = new java.util.LinkedHashMap<>();
 		for (java.util.Map.Entry<String, String> sourceEntry : sourcePaths.entrySet()) {
 			String sourcePath = sourceEntry.getKey();
 			File source = new File(sourcePath).getCanonicalFile();
 			if (!source.isFile())
 				throw new IOException("Cannot embed linked project or resource pool because its file is unavailable: " + sourcePath);
-			if (!seen.add(source.getPath()))
+			String previous = seen.putIfAbsent(source.getPath(), sourcePath);
+			if (previous != null) {
+				// A manifest entry can store only one authored source key. Distinct
+				// aliases of an extracted file can disappear with the owner, so
+				// accepting such a save would leave an unresolvable reference.
+				if ((LinkedSubprojectPathPolicy.isExtractionPath(previous)
+						|| LinkedSubprojectPathPolicy.isExtractionPath(sourcePath))
+						&& !new File(previous).equals(new File(sourcePath)))
+					throw new IOException("Cannot preserve multiple reference paths to the same extracted project: " + sourcePath);
 				continue;
+			}
 			byte[] contents = Files.readAllBytes(source.toPath());
 			if (contents.length > MpoFileImporter.MAX_ENTRY_BYTES)
 				throw new IOException("Linked subproject exceeds MPOF entry limit: " + sourcePath);
 			String name = source.getName().replaceAll("[^A-Za-z0-9._-]", "_");
 			if (name.isBlank()) name = "project.mpo";
-			embedded.add(new EmbeddedProject(source.getPath(), MpoFileImporter.EMBEDDED_PROJECT_PREFIX + (++index) + "-" + name, contents,
+			// A session-owned extracted reference has already been written into the
+			// master and its child XML parts. A redirected workspace may resolve to a
+			// different physical path while the file exists, and no longer resolve
+			// after the owner closes it. Keep the captured reference as the archive
+			// lookup key; continue reading and deduplicating by the real file.
+			// Ordinary linked files retain their canonical archive paths.
+			String archiveSource = LinkedSubprojectPathPolicy.isExtractionPath(sourcePath)
+				? sourcePath : source.getPath();
+			embedded.add(new EmbeddedProject(archiveSource, MpoFileImporter.EMBEDDED_PROJECT_PREFIX + (++index) + "-" + name, contents,
 					sourceEntry.getValue()));
 		}
 		return embedded;
@@ -335,10 +353,14 @@ final class MpoEmbeddedProjects {
 	static boolean sameCanonicalPath(String first, String second) {
 		if (first == null || second == null)
 			return false;
+		File left = new File(first), right = new File(second);
+		// The literal captured key remains valid even if its backing file is
+		// gone; canonical lookup is the fallback for existing aliases or 8.3 names.
+		if (left.equals(right)) return true;
 		try {
-			return new File(first).getCanonicalFile().equals(new File(second).getCanonicalFile());
+			return left.getCanonicalFile().equals(right.getCanonicalFile());
 		} catch (IOException exception) {
-			return new File(first).getAbsoluteFile().equals(new File(second).getAbsoluteFile());
+			return left.getAbsoluteFile().equals(right.getAbsoluteFile());
 		}
 	}
 	static void validateEmbeddedEntryName(String name) throws IOException {
