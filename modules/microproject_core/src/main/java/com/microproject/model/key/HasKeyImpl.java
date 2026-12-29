@@ -59,8 +59,13 @@ public class HasKeyImpl extends HasUniqueIdImpl implements HasKey{
 	 */
 	public void setName(String name) {
 		if (name != null && name.length() > MAX_NAME_LENGTH) {
-			logger.log(Level.INFO, "Truncating long name from {0} chars to {1} chars", new Object[] {name.length(), MAX_NAME_LENGTH});
-			name = name.substring(0, MAX_NAME_LENGTH);
+			// Retain the existing UTF-16 length limit without cutting a supplementary character in half.
+			int end = MAX_NAME_LENGTH;
+			if (Character.isSurrogatePair(name.charAt(end - 1), name.charAt(end))) {
+				end--;
+			}
+			logger.log(Level.INFO, "Truncating long name from {0} chars to {1} chars", new Object[] {name.length(), end});
+			name = name.substring(0, end);
 		}
 		this.name = name;
 	}

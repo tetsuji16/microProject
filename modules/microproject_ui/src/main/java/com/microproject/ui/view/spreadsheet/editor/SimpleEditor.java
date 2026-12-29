@@ -30,7 +30,6 @@ import java.text.ParseException;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.text.AbstractDocument;
 
 import com.microproject.ui.dialog.util.FixedSizeFilter;
 import com.microproject.ui.view.ChangeAwareTextField;
@@ -88,16 +87,12 @@ public class SimpleEditor extends DefaultCellEditor   {
 		else 
 			stringValue=FieldConverter.toString(value);
 		
+		FixedSizeFilter.install(component, Integer.MAX_VALUE);
 		component.setText(stringValue);
 		if (table.getModel() instanceof SpreadSheetModel) {
 			SpreadSheetModel model  = (SpreadSheetModel) table.getModel();
 			Field field = model.getFieldInViewColumn(column);
 			Field modelField = model.getFieldInColumn(column);
-			int width = field.getTextWidth(null,null);
-			((AbstractDocument)component.getDocument()).setDocumentFilter(null);
-			if (width != Integer.MAX_VALUE) {
-				((AbstractDocument)component.getDocument()).setDocumentFilter(new FixedSizeFilter(width));
-			}
 			component.setHorizontalAlignment(FieldPresentation.horizontalAlignment(field));
 			if (field.isWork()) {
 				// Before the duration case below: work is a Duration too, but a bare number is in the work unit (#3193).
@@ -115,6 +110,7 @@ public class SimpleEditor extends DefaultCellEditor   {
 						component.setText(field.getText(rowObject, model.getFieldContext()));
 				}
 			}
+			FixedSizeFilter.install(component, field.getTextWidth(null, null));
 		} else {		
 			if (table.getModel() instanceof TimeSpreadSheetModel model) {
 				// A time-phased cell's field belongs to its row, not to its column.
@@ -170,6 +166,7 @@ public class SimpleEditor extends DefaultCellEditor   {
 	
 	
 	public boolean stopCellEditing() {
+		FixedSizeFilter.discardPendingTyping(component);
 		if (component.hasChanged()) {
 			boolean result = super.stopCellEditing();
 			if (handledPostErrorFocus())
@@ -182,6 +179,7 @@ public class SimpleEditor extends DefaultCellEditor   {
 	}
 	
 	public void cancelCellEditing() {
+		FixedSizeFilter.discardPendingTyping(component);
 		super.cancelCellEditing();
 	}
 

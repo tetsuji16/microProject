@@ -457,7 +457,7 @@ public class EnterpriseResource implements Resource {
 		// set initials too to first character of name if initials is empty
 		if (getInitials() == null || getInitials().length() == 0) {
 			if (name != null && name.length() > 0)
-				setInitials(name.substring(0,1));
+				setInitials(name.substring(0, name.offsetByCodePoints(0, 1)));
 		}
 		if (workCalendar != null)
 			workCalendar.setName(name);

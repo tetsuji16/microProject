@@ -196,6 +196,11 @@ public class NameCellComponent extends JPanel {
 	 */
 	public void setupNode(CommonSpreadSheetModel model, GraphicNode node, Object value, boolean isSelected) {
 		setText(value == null ? "" : value.toString());
+		setupNodeAppearance(model, node, isSelected);
+	}
+
+	/** The editor has already installed its own value and input policy. */
+	public void setupNodeAppearance(CommonSpreadSheetModel model, GraphicNode node, boolean isSelected) {
 		int nodeLevel = model.getCache().getLevel(node);
 		setLevel((node.isVoid()) ? (nodeLevel + 1) : nodeLevel);
 		setLazy(node.isLazyParent());
