@@ -2225,9 +2225,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		for (int index = 0; index < bandPanels.size(); index++) {
 			bandPanels.get(index).setShowSeparator(index < bandPanels.size() - 1);
 		}
-		int bandRowHeight = Math.max(
-			theme.surfaceHeight(),
-			tallestBand + 6);
+		// Band captions use the configured title font plus one top pixel in their border.
+		int captionHeight = Math.max(theme.bandTitleHeight(), getFontMetrics(theme.bandTitleFont()).getHeight() + 1);
+		int minimumBandHeight = theme.largeButtonHeight() + captionHeight + 2;
+		int bandRowHeight = Math.max(theme.surfaceHeight(), Math.max(tallestBand + 6, minimumBandHeight + 6));
 		int shellHeight = bandRowHeight + 3;
 		recordBandHeight(tabId, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET);
 		int requiredWidth = requiredWidth(bandPanels, bandRow);
