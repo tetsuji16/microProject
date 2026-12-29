@@ -36,7 +36,8 @@ class ResourceCostBreakdownTest {
 	void resourceCostBreakdownSeparatesAllFourKindsAndKeepsTotals() {
 		Configuration.getInstance();
 		Dictionary.getInstance();
-		Project project = fixtureProject();
+		var resources = new java.util.ArrayList<ResourceImpl>();
+		Project project = fixtureProject(resources);
 		ReportDefinition definition = java.util.Arrays.stream(DataSourceProvider.getReportDefinitions())
 			.map(ReportDefinition.class::cast).filter(report -> "Report.ResourceCostBreakdown".equals(report.getId()) )
 			.findFirst().orElse(null);
@@ -52,6 +53,20 @@ class ResourceCostBreakdownTest {
 		assertEquals(List.of("Work", "Machine", "Material", "Cost", "Other resource types", "Total"),
 			report.rows().stream().map(row -> row.get(0)).toList());
 		assertTrue(report.rows().subList(0, 5).stream().allMatch(row -> row.size() == 3));
+		var currency = java.text.NumberFormat.getCurrencyInstance(report.locale());
+		double total = 0;
+		double actual = 0;
+		for (int i = 0; i < resources.size(); i++) {
+			ResourceImpl resource = resources.get(i);
+			double cost = resource.getCost(null);
+			double actualCost = resource.getActualCost(null);
+			assertEquals(currency.format(cost), report.rows().get(i).get(1), resource.getName());
+			assertEquals(currency.format(actualCost), report.rows().get(i).get(2), resource.getName());
+			total += cost;
+			actual += actualCost;
+		}
+		assertEquals(currency.format(total), report.rows().get(5).get(1));
+		assertEquals(currency.format(actual), report.rows().get(5).get(2));
 		String zeroCost = java.text.NumberFormat.getCurrencyInstance(report.locale()).format(0d);
 		assertTrue(report.rows().subList(0, 4).stream().allMatch(row -> !zeroCost.equals(row.get(1))),
 			"every requested category carries an assignment cost: " + report.rows());
@@ -61,7 +76,7 @@ class ResourceCostBreakdownTest {
 		assertTrue(report.title().contains("Cost") || report.title().contains("費用"));
 	}
 
-	private static Project fixtureProject() {
+	private static Project fixtureProject(List<ResourceImpl> resources) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("cost-report", undo), undo);
 		project.initialize(false, false);
@@ -69,6 +84,7 @@ class ResourceCostBreakdownTest {
 			ResourceType.Kind.MATERIAL, ResourceType.Kind.COST, ResourceType.Kind.LOCATION};
 		for (int i = 0; i < kinds.length; i++) {
 			ResourceImpl resource = (ResourceImpl) project.getResourcePool().createScriptedResource();
+			resources.add(resource);
 			resource.setName(kinds[i].name());
 			resource.setResourceType(kinds[i].code());
 			resource.setCostPerUse(kinds[i] == ResourceType.Kind.COST ? 1D : 0D);
