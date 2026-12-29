@@ -136,6 +136,10 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 
 		}
 
+		private Field entryField(int viewColumn) {
+			return ((SpreadSheetModel) getModel()).getFieldInViewColumn(viewColumn);
+		}
+
 		private AssignmentEntry getEntryInRow(int row) {
 			Node node = ((SpreadSheetModel)getModel()).getNode(row).getNode();
 			if (node != null && !node.isVirtual()) 
@@ -148,7 +152,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			if (entry == null)
 				return;
-			Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+			Field field = entryField(column);
 			if (field == AssignmentEntry.getCostAmountField() && !entry.isAssigned() && resourceAssigner != null) {
 				double amount = ((Number)aValue).doubleValue();
 				entry.assignCostAmount(amount, units -> resourceAssigner.assign((Resource)entry.getResource(), units));
@@ -186,7 +190,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			
 			if (entry != null) {
-				Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+				Field field = entryField(column);
 				if (field == AssignmentEntry.getCostAmountField()) {
 					return new CostAmountEditor();
 				}
@@ -207,7 +211,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			
 			if (entry != null) {
-				Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+				Field field = entryField(column);
 				if (field == AssignmentEntry.getRateField()) {
 					if (entry.getTimeUnitLabel() != null) {
 						renderer = new RateRenderer();
@@ -229,7 +233,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			Component component =  super.prepareRenderer(renderer, row, column);
 			AssignmentEntry entry = getEntryInRow(row);
 			component.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
-			Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+			Field field = entryField(column);
 			if (entry != null && field == AssignmentEntry.getCostAmountField() && component instanceof JLabel label) {
 				if (!entry.isCostResource() || !entry.isAssigned()) label.setText("");
 				else if (entry.hasMixedCostAmounts()) label.setText(Field.MULTIPLE_VALUES);
@@ -266,14 +270,14 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			// The sheet finishes active edits before dispatching doDoubleClick.
 			// Start this editor only there, so the initial zero is never committed.
 			if (event instanceof java.awt.event.MouseEvent && !replace && col >= 0
-					&& ((SpreadSheetModel)getModel()).getFieldInColumn(col + 1) == AssignmentEntry.getCostAmountField())
+					&& entryField(col) == AssignmentEntry.getCostAmountField())
 				return false;
 			return super.editCellAt(row, col, event);
 		}
 
 		@Override
 		public void doDoubleClick(int row, int col) {
-			if (!replace && col >= 0 && ((SpreadSheetModel)getModel()).getFieldInColumn(col + 1)
+			if (!replace && col >= 0 && entryField(col)
 					== AssignmentEntry.getCostAmountField()) {
 				if (!isEditing() && isCellEditable(row, col)) editCellAt(row, col);
 				return;

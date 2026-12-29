@@ -816,7 +816,7 @@ class AssignmentDialogGuiAcceptanceTest {
 	private static int fieldColumn(SpreadSheet sheet, com.microproject.field.Field field) {
 		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
 		for (int column = 0; column < sheet.getColumnCount(); column++)
-			if (model.getFieldInColumn(column + 1) == field) return column;
+			if (model.getFieldInViewColumn(column) == field) return column;
 		return -1;
 	}
 
