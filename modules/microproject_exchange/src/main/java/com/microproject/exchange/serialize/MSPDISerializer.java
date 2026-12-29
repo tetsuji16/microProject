@@ -121,23 +121,9 @@ public class MSPDISerializer {
 		return serializer;
 	}
 
-    protected Linker resourceLinker=new ResourceLinker(){
-//    	int count = 0; // unassigned should start at 0
-    	public Object addTransformedObjects(Object child) throws Exception{
-    		Project project=(Project)parent;
-    		ProjectFile projectFile=(ProjectFile)transformedParent;
-    		ResourceImpl resource=(ResourceImpl)child;
-    		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport || standaloneXml ? projectFile : null);
-    		            
-            transformationMap.put(resource,resourceData);
-            return resourceData;
-    	}
-    	public boolean addOutlineElement(Object outlineChild,Object outlineParent,long position){
-    		return true;
-    	}
-    		
-    };
+	/** Source identities, published only after the current project conversion succeeds. */
+	private Map<ResourceImpl, org.mpxj.Resource> exportedResources = Map.of();
+
     protected Linker taskLinker=new TaskLinker(){
     	public Object addTransformedObjects(Object child) throws Exception{
     		Project project=(Project)parent;
@@ -215,29 +201,26 @@ public class MSPDISerializer {
 		return saveResources(project, projectFile, false);
 	}
 
-    @SuppressWarnings("unchecked")
-    private Map<ResourceImpl, org.mpxj.Resource> saveResources(Project project,ProjectFile projectFile,
-			boolean nativeMpoSnapshot) throws Exception{
-
+	private Map<ResourceImpl, org.mpxj.Resource> saveResources(Project project, ProjectFile projectFile,
+			boolean nativeMpoSnapshot) throws Exception {
 		NodeModelUtil.enumerateNonAssignments(project.getResourcePool().getResourceOutline());
-    	resourceLinker.setParent(project);
-    	resourceLinker.setTransformedParent(projectFile);
-		resourceLinker.setArgs(new Object[] {nativeMpoSnapshot});
-    	resourceLinker.init();
-    	resourceLinker.addTransformedObjects(ResourceImpl.getUnassignedInstance());
-    	resourceLinker.addTransformedObjects();
-		// New resources can be assigned before the UI has inserted them into a
-		// resource outline. They are still valid pool members and must be
-		// serialized; otherwise their assignments are exported as unassigned.
-		for (com.microproject.model.resource.Resource resource : project.getResourcePool().getResourceList()) {
-			ResourceImpl resourceImpl = (ResourceImpl) resource;
-			if (!resourceLinker.getTransformationMap().containsKey(resourceImpl)) {
-				resourceLinker.addTransformedObjects(resourceImpl);
-			}
+		Map<ResourceImpl, org.mpxj.Resource> resources = new IdentityHashMap<>();
+		ProjectFile fieldTarget = nativeMpoSnapshot || mppExport || standaloneXml ? projectFile : null;
+		ResourceImpl unassigned = (ResourceImpl) ResourceImpl.getUnassignedInstance();
+		exportResource(project, projectFile, fieldTarget, unassigned, resources);
+		// The canonical traversal includes outline rows first, then detached pool members.
+		for (ResourceImpl resource : ResourceLinker.resourcesInExportOrder(project)) {
+			exportResource(project, projectFile, fieldTarget, resource, resources);
 		}
-    	resourceLinker.addOutline(null);
-        return (Map<ResourceImpl, org.mpxj.Resource>) resourceLinker.getTransformationMap();
-    }
+		return resources;
+	}
+
+	private static void exportResource(Project project, ProjectFile projectFile, ProjectFile fieldTarget,
+			ResourceImpl source, Map<ResourceImpl, org.mpxj.Resource> resources) {
+		org.mpxj.Resource target = projectFile.addResource();
+		MPXConverter.toMPXResource(project, source, target, fieldTarget);
+		resources.put(source, target);
+	}
 
     protected Map<org.mpxj.Task, Task> saveTasks(Project project, ProjectFile projectFile,
 			Map<ResourceImpl, org.mpxj.Resource> resourceMap) throws Exception {
@@ -357,6 +340,7 @@ public class MSPDISerializer {
 		return serializeProject(project, globalIdsOnly, false);
 	}
 	private ProjectFile serializeProject(Project project, boolean globalIdsOnly, boolean nativeMpoSnapshot) throws Exception {
+		exportedResources = Map.of();
 		exportedAssignments.clear();
 		exportedLinkOnlyTasks.clear();
         if (globalIdsOnly) 
@@ -411,7 +395,8 @@ public class MSPDISerializer {
 			else saveTasks(project, projectFile, resourceMap);
 	        if (job!=null) job.setProgress(0.7f);
 
-	        return projectFile;
+			exportedResources = resourceMap;
+			return projectFile;
         } finally {
         	MPXConverter.endExport();
         }
@@ -636,7 +621,7 @@ public class MSPDISerializer {
 
 	/** Resource created for this exact model object in the most recent export. */
 	public org.mpxj.Resource exportedResource(com.microproject.model.resource.Resource resource) {
-		return (org.mpxj.Resource) resourceLinker.getTransformationMap().get(resource);
+		return resource == null ? null : exportedResources.get(resource);
 	}
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
