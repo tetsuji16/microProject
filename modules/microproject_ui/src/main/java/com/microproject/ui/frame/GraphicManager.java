@@ -1615,7 +1615,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/**
 	 * React to selection changed events and forward them on to any bottom window
 	 */
-	protected Node lastNode=null;
+	// Dialog switching needs only the previous selection category, not a node that owns a model.
+	enum SelectionKind {
+		TASK_OR_ASSIGNMENT, RESOURCE, OTHER;
+		static SelectionKind of(Object value) {
+			if (value instanceof Task || value instanceof Assignment) return TASK_OR_ASSIGNMENT;
+			return value instanceof Resource ? RESOURCE : OTHER;
+		}
+	}
+	private SelectionKind lastSelectionKind = SelectionKind.OTHER;
 	public void selectionChanged(SelectionNodeEvent e) {
 		setZoomButtons();
 		assignmentDialogCoordinator.selectionChanged(e);
@@ -1627,16 +1635,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		traceUi("selection changed impl=" + describeUiObject(currentImpl));
 		setButtonState(currentImpl,getCurrentFrame().getProject());
 		// if on resource view, hide task info and vice versa.  Otherwise just show it
-		if (currentNode != null && lastNode!=null&&informationDialogCoordinator.hasTaskDialog()&&(lastNode.getImpl() instanceof Task||lastNode.getImpl() instanceof Assignment)&&currentNode.getImpl() instanceof Resource){
+		SelectionKind currentKind = SelectionKind.of(currentImpl);
+		if (lastSelectionKind == SelectionKind.TASK_OR_ASSIGNMENT
+				&& currentKind == SelectionKind.RESOURCE && informationDialogCoordinator.hasTaskDialog()) {
 			informationDialogCoordinator.hideTaskDialog();
 			doInformationDialog(false);
-		} else if (currentNode != null && lastNode!=null&&informationDialogCoordinator.hasResourceDialog()&&lastNode.getImpl() instanceof Resource&&(currentNode.getImpl() instanceof Task||currentNode.getImpl() instanceof Assignment)){
+		} else if (lastSelectionKind == SelectionKind.RESOURCE
+				&& currentKind == SelectionKind.TASK_OR_ASSIGNMENT && informationDialogCoordinator.hasResourceDialog()) {
 			informationDialogCoordinator.hideResourceDialog();
 			doInformationDialog(false);
 		}else{
 			informationDialogCoordinator.selectionChanged(e);
 		}
-		lastNode=currentNode;
+		lastSelectionKind = currentKind;
 	}
 
 	static void traceUi(String message) {
