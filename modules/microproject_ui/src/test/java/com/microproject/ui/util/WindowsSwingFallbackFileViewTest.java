@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.awt.EventQueue;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,10 +43,11 @@ class WindowsSwingFallbackFileViewTest {
                 assertNotNull(shortcut, "actual FlatLaf places button");
                 assertNotNull(shortcut.getIcon());
                 shortcut.doClick();
-                assertEquals(child.toFile(), chooser.getCurrentDirectory(), "the actual shortcut navigates");
+                assertEquals(realPath(child), realPath(chooser.getCurrentDirectory().toPath()),
+                    "the actual shortcut navigates");
                 chooser.setSelectedFile(file.toFile());
-                assertEquals(child.toFile(), chooser.getCurrentDirectory());
-                assertEquals(file.toFile(), chooser.getSelectedFile());
+                assertEquals(realPath(child), realPath(chooser.getCurrentDirectory().toPath()));
+                assertEquals(realPath(file), realPath(chooser.getSelectedFile().toPath()));
                 assertTrue(chooser.getFileFilter().accept(file.toFile()));
                 assertFalse(chooser.getFileFilter().accept(child.resolve("other.txt").toFile()));
                 int beforePaint = shell.iconQueries.get();
@@ -99,6 +102,14 @@ class WindowsSwingFallbackFileViewTest {
             for (int col = x; col < x + width; col++)
                 if ((image.getRGB(col, row) >>> 24) != 0) return true;
         return false;
+    }
+
+    private static Path realPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     private static javax.swing.JToggleButton shortcutFor(java.awt.Component root, String path) {
