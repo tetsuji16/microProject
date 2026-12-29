@@ -6297,9 +6297,10 @@ class MpoFileImporterTest {
 		private final java.util.List<String> observedReferences = new java.util.ArrayList<>();
 
 		DisappearingExtractionAlias(Path directory) throws IOException {
-			Path real = Files.createDirectory(directory.resolve("physical-workspace"));
-			alias = Files.createSymbolicLink(directory.resolve("redirected-localappdata"), real);
-			nextRoot = directory.resolve("next-workspace");
+			Path canonicalDirectory = directory.toRealPath();
+			Path real = Files.createDirectory(canonicalDirectory.resolve("physical-workspace"));
+			alias = Files.createSymbolicLink(canonicalDirectory.resolve("redirected-localappdata"), real);
+			nextRoot = canonicalDirectory.resolve("next-workspace");
 			MpoFileImporter.setExtractionWorkspaceRoot(alias);
 		}
 
