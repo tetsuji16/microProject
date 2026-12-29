@@ -190,6 +190,9 @@ public class FixedSizeFilter extends DocumentFilter {
 	 * and programmatic document edits never enter this action.
 	 */
 	private static final class CompleteCharacterTyping extends AbstractAction {
+		@java.io.Serial
+		private static final long serialVersionUID = 1L;
+
 		private final JTextComponent input;
 		private final Action original;
 		private record OriginalBinding(Object key, Action action, boolean local) {}
