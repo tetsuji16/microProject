@@ -33,7 +33,8 @@ public class ProjectEvent extends EventObject {
 
 	public enum Kind {
 		NAME_CHANGED(1),
-		GROUP_DIRTY_CHANGED(2);
+		GROUP_DIRTY_CHANGED(2),
+		RESOURCE_POOL_CHANGED(3);
 
 		private final int code;
 

@@ -89,6 +89,7 @@ public final class SharedResourcePoolService {
 			}, Boolean.TRUE::equals, result -> result, participants);
 		}, Boolean.TRUE::equals, result -> result, participants);
 		if (transaction != null) transaction.snapshots.add(snapshot);
+		else sharer.publishResourcePoolBindingChange(sharerPool, pool);
 	}
 
 	/** Groups successful pool resolutions so an enclosing replacement can undo them as a unit. */
@@ -102,15 +103,28 @@ public final class SharedResourcePoolService {
 	public static final class ResolutionScope implements AutoCloseable {
 		private final ResolutionTransaction transaction;
 		private boolean complete;
+		private boolean committed;
+		private boolean closed;
 		private ResolutionScope(ResolutionTransaction transaction) { this.transaction = transaction; }
-		public void commit() { complete = true; }
+		public void commit() { complete = true; committed = true; }
 		public void rollback() {
+			committed = false;
 			for (int i = transaction.snapshots.size() - 1; i >= 0; i--) transaction.snapshots.get(i).restore();
 			complete = true;
 		}
 		@Override public void close() {
+			if (closed) return;
+			closed = true;
 			if (RESOLUTION_TRANSACTION.get() == transaction) RESOLUTION_TRANSACTION.remove();
 			if (!complete) rollback();
+			if (committed) {
+				// Multiple successful resolutions can change one owner. Publish only its final
+				// binding, with the original pool, when enclosing replacement has succeeded.
+				var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Project, Boolean>());
+				for (SharedPoolSnapshot snapshot : transaction.snapshots)
+					if (seen.add(snapshot.sharer()))
+						snapshot.sharer().publishResourcePoolBindingChange(snapshot.sharerPool(), snapshot.sharer().getResourcePool());
+			}
 		}
 	}
 
