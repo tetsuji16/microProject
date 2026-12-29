@@ -178,6 +178,8 @@ public final class ResourceLevelingService {
 		private final Map<Assignment, Object> assignmentDetailBackups;
 		private final List<ManualDelayChange> manualDelayChanges = new ArrayList<>();
 		private final PlanSourceState sourceState;
+		private final ReplayState replay;
+		private final Object eventSourceToken = new Object();
 
 		private Plan(List<Change> changes, List<Conflict> unresolved, List<Split> splits) {
 			this(changes, unresolved, splits, List.of(), List.of(), List.of(), List.of(), null);
@@ -239,6 +241,7 @@ public final class ResourceLevelingService {
 					}
 				}
 			}
+			this.replay = new ReplayState(this);
 		}
 
 		public List<Change> changes() {
@@ -423,9 +426,52 @@ public final class ResourceLevelingService {
 
 		private void postUndoEdit(EditSupport editSupport) {
 			if (editSupport != null && hasMutations()) {
+				ReplayState replayState = replay;
 				ScheduleEdit.postChange(editSupport, () -> Messages.getString("ResourceLevelingService.PresentationName"),
-					() -> applyChanges(false), () -> applyChanges(true));
+					() -> replayState.applyChanges(false), () -> replayState.applyChanges(true));
 			}
+		}
+
+		private void applyChanges(boolean forward) {
+			replay.applyChanges(forward);
+		}
+
+		private boolean hasMutations() {
+			return replay.hasMutations();
+		}
+
+		public void revert() {
+			applyChanges(false);
+		}
+
+	}
+
+	/** Undo payload without preview-only inputs, conflicts, or project revision snapshots. */
+	private static final class ReplayState {
+		private final List<Change> changes;
+		private final List<Split> splits;
+		private final List<AssignmentSplit> assignmentSplits;
+		private final List<AssignmentChange> assignmentChanges;
+		private final List<NormalTask> clearGeneratedSplits;
+		private final List<Assignment> clearGeneratedAssignmentSplits;
+		private final Map<Task, Object> detailBackups;
+		private final Map<Task, Plan.ManualDates> manualDateChanges;
+		private final Map<Assignment, Object> assignmentDetailBackups;
+		private final List<ManualDelayChange> manualDelayChanges;
+		private final Object eventSourceToken;
+
+		private ReplayState(Plan plan) {
+			this.changes = plan.changes;
+			this.splits = plan.splits;
+			this.assignmentSplits = plan.assignmentSplits;
+			this.assignmentChanges = plan.assignmentChanges;
+			this.clearGeneratedSplits = plan.clearGeneratedSplits;
+			this.clearGeneratedAssignmentSplits = plan.clearGeneratedAssignmentSplits;
+			this.detailBackups = plan.detailBackups;
+			this.manualDateChanges = plan.manualDateChanges;
+			this.assignmentDetailBackups = plan.assignmentDetailBackups;
+			this.manualDelayChanges = plan.manualDelayChanges;
+			this.eventSourceToken = plan.eventSourceToken;
 		}
 
 		private void applyChanges(boolean forward) {
@@ -433,28 +479,28 @@ public final class ResourceLevelingService {
 			if (forward) {
 				for (Split split : splits) {
 					detailBackups.computeIfAbsent(split.task(), Task::backupDetail);
-					ScheduleService.getInstance().splitForLeveling(this, split.task(), split.from(), split.to());
+					ScheduleService.getInstance().splitForLeveling(eventSourceToken, split.task(), split.from(), split.to());
 					addIdentity(projects, split.task().getOwningProject());
 				}
 				for (NormalTask task : clearGeneratedSplits) {
 					detailBackups.computeIfAbsent(task, Task::backupDetail);
-					task.clearLevelingGeneratedSplits(this);
+					task.clearLevelingGeneratedSplits(eventSourceToken);
 					addIdentity(projects, task.getOwningProject());
 				}
 				for (AssignmentSplit split : assignmentSplits) {
 					assignmentDetailBackups.computeIfAbsent(split.assignment(), Assignment::backupDetail);
-					if (!ScheduleService.getInstance().splitForLeveling(this, split.assignment(), split.from(), split.to()))
+					if (!ScheduleService.getInstance().splitForLeveling(eventSourceToken, split.assignment(), split.from(), split.to()))
 						throw new IllegalStateException("The planned assignment-level split could not be applied");
 					addIdentity(projects, split.assignment().getTask().getOwningProject());
 				}
 				for (Assignment assignment : clearGeneratedAssignmentSplits) {
 					assignmentDetailBackups.computeIfAbsent(assignment, Assignment::backupDetail);
-					assignment.clearLevelingGeneratedSplits(this);
+					assignment.clearLevelingGeneratedSplits(eventSourceToken);
 					addIdentity(projects, assignment.getTask().getOwningProject());
 				}
 			} else {
 				for (Map.Entry<Task, Object> backup : detailBackups.entrySet()) {
-					backup.getKey().restoreDetail(this, backup.getValue(), false);
+					backup.getKey().restoreDetail(eventSourceToken, backup.getValue(), false);
 					addIdentity(projects, backup.getKey().getOwningProject());
 				}
 				for (Map.Entry<Assignment, Object> backup : assignmentDetailBackups.entrySet()) {
@@ -465,7 +511,7 @@ public final class ResourceLevelingService {
 			for (Change change : changes) {
 				Task task = change.task();
 				task.setLevelingDelay(forward ? change.newDelay() : change.oldDelay());
-				ManualDates manualDates = manualDateChanges.get(task);
+				Plan.ManualDates manualDates = manualDateChanges.get(task);
 				if (manualDates != null) {
 					if (manualDates.changeDates()) {
 						task.setManualDates(forward ? manualDates.newStart() : manualDates.oldStart(),
@@ -500,9 +546,6 @@ public final class ResourceLevelingService {
 				|| !clearGeneratedAssignmentSplits.isEmpty();
 		}
 
-		public void revert() {
-			applyChanges(false);
-		}
 	}
 
 	/** Captures the mutable scheduling inputs used by a preview so Apply cannot commit a stale plan. */
