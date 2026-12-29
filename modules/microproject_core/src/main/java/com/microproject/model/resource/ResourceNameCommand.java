@@ -57,8 +57,7 @@ public final class ResourceNameCommand {
                 || pool.getProjects().stream().noneMatch(project -> project == owner)) return false;
         var former = pool.getUndoController();
         return former != null && former.isOwnerRetired()
-            && former.getDataFactory() instanceof Project closed
-            && SharedResourcePoolService.isDirectShareOwner(closed)
+            && former.hasRetiredDirectShareOwner()
             && pool.getProjects().stream().allMatch(project -> !project.isReadOnly()
                 && SharedResourcePoolService.isDirectShareOwner(project));
     }
