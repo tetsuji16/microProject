@@ -9,7 +9,10 @@ import java.util.List;
 import com.microproject.configuration.ReportColumns;
 import com.microproject.configuration.ReportDefinition;
 import com.microproject.field.Field;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.Project;
+import com.microproject.node.Node;
 import com.microproject.node.model.WalkersNodeModel;
 import com.microproject.node.transform.filtering.PredicatedNodeFilterIterator;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -52,6 +55,9 @@ public final class ReportModelFactory {
 	public static ReportModel create(ReportDefinition definition, SpreadSheetFieldArray selected,
 			ReportDataSource source, String projectName) {
 		java.util.ArrayList<ReportColumns> columnSets = definition.getColumnsList();
+		if ("Report.ResourceCostBreakdown".equals(definition.getId())) {
+			return resourceCostBreakdown(definition, source, projectName);
+		}
 		if (columnSets.isEmpty()) {
 			java.util.ResourceBundle labelsBundle = java.util.ResourceBundle.getBundle(
 				"com.microproject.reports.model.ReportLabels", source.locale());
@@ -107,6 +113,73 @@ public final class ReportModelFactory {
 		}
 		return new ReportModel(definition.getDisplayName(), columns, rows, widths, groupColumn, groupKeys,
 			projectName, false, false, false, columns.stream().map(Field::getName).toList(), List.of(), source.locale());
+	}
+
+	private static ReportModel resourceCostBreakdown(ReportDefinition definition, ReportDataSource source,
+			String projectName) {
+		Field typeField = com.microproject.configuration.Configuration.getFieldFromId("Field.resourceType");
+		Field costField = com.microproject.configuration.Configuration.getFieldFromId("Field.cost");
+		Field actualCostField = com.microproject.configuration.Configuration.getFieldFromId("Field.actualCost");
+		List<Field> columns = List.of(typeField, costField, actualCostField);
+		java.util.EnumMap<ResourceType.Kind, double[]> totals = new java.util.EnumMap<>(ResourceType.Kind.class);
+		java.util.EnumMap<ResourceType.Kind, Integer> resourceCounts = new java.util.EnumMap<>(ResourceType.Kind.class);
+		for (var kind : ResourceType.Kind.values()) {
+			totals.put(kind, new double[2]);
+			resourceCounts.put(kind, Integer.valueOf(0));
+		}
+		while (source.next()) {
+			Object current = source.currentRow();
+			if (current instanceof Node node) current = node.getImpl();
+			if (!(current instanceof ResourceImpl resource)) continue;
+			ResourceType.Kind kind;
+			try {
+				kind = ResourceType.Kind.fromCode(resource.getResourceType());
+			} catch (IllegalArgumentException ignored) {
+				continue;
+			}
+			double[] amounts = totals.get(kind);
+			resourceCounts.put(kind, Integer.valueOf(resourceCounts.get(kind).intValue() + 1));
+			Object costValue = source.rawValue(costField);
+			Object actualCostValue = source.rawValue(actualCostField);
+			Object[] values = {costValue, actualCostValue};
+			for (int i = 0; i < amounts.length; i++) {
+				if (values[i] instanceof Number amount) amounts[i] += amount.doubleValue();
+			}
+		}
+		java.util.ResourceBundle labels = java.util.ResourceBundle.getBundle(
+			"com.microproject.reports.model.ReportLabels", source.locale());
+		java.util.ResourceBundle messages = java.util.ResourceBundle.getBundle("com.microproject.i18n.client", source.locale());
+		List<ResourceType.Kind> requestedKinds = List.of(ResourceType.Kind.WORK, ResourceType.Kind.MACHINE,
+			ResourceType.Kind.MATERIAL, ResourceType.Kind.COST);
+		java.util.ArrayList<List<Object>> rows = new java.util.ArrayList<>();
+		double[] grandTotal = new double[2];
+		for (var kind : requestedKinds) {
+			double[] amounts = totals.get(kind);
+			grandTotal[0] += amounts[0];
+			grandTotal[1] += amounts[1];
+			rows.add(List.of(messages.getString("ResourceType." + kind.name().charAt(0)
+				+ kind.name().substring(1).toLowerCase(java.util.Locale.ROOT)),
+				source.formatAggregate(costField, amounts[0]), source.formatAggregate(actualCostField, amounts[1])));
+		}
+		double[] other = new double[2];
+		for (var kind : List.of(ResourceType.Kind.LOCATION, ResourceType.Kind.OTHER)) {
+			for (int i = 0; i < other.length; i++) other[i] += totals.get(kind)[i];
+		}
+		if (resourceCounts.get(ResourceType.Kind.LOCATION).intValue() > 0
+				|| resourceCounts.get(ResourceType.Kind.OTHER).intValue() > 0) {
+			grandTotal[0] += other[0];
+			grandTotal[1] += other[1];
+			rows.add(List.of(labels.getString("otherResourceTypes"), source.formatAggregate(costField, other[0]),
+				source.formatAggregate(actualCostField, other[1])));
+		}
+		rows.add(List.of(labels.getString("total"), source.formatAggregate(costField, grandTotal[0]),
+			source.formatAggregate(actualCostField, grandTotal[1])));
+		return new ReportModel(definition.getDisplayName(), columns, rows,
+			new int[] {Math.max(1, typeField.getColumnWidth()), Math.max(1, costField.getColumnWidth()),
+				Math.max(1, actualCostField.getColumnWidth())}, -1, java.util.Collections.nCopies(rows.size(), null),
+			projectName, false, false, true,
+			List.of(labels.getString("category"), labels.getString("cost"), labels.getString("actualCost")),
+			List.of(), source.locale());
 	}
 
 	private static void appendSummary(List<Field> columns,

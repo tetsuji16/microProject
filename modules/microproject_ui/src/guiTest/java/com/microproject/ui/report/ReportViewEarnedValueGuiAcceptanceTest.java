@@ -265,6 +265,24 @@ class ReportViewEarnedValueGuiAcceptanceTest {
 		// 5. The CSV header must name the same columns the preview displayed.
 		assertEquals(model.columns().stream().map(Field::getName).toList(), readCsvHeader(csv),
 			"the exported CSV headers must repeat the preview columns");
+
+		// 6. The categorized cost report must be selectable through this same Reports tab route.
+		int costBreakdown = comboIndex(choices[0], item -> item instanceof ReportDefinition report
+			&& "Report.ResourceCostBreakdown".equals(report.getId()));
+		assertTrue(costBreakdown >= 0, "the resource cost breakdown must be offered: " + comboItems(choices[0]));
+		GuiAcceptanceSupport.selectComboBoxItem(robot, choices[0], costBreakdown);
+		GuiAcceptanceSupport.await(() -> model(view) != null
+			&& Messages.getString("Report.ResourceCostBreakdown").equals(model(view).title())
+			&& model(view).rows().size() >= 5,
+			"the selected resource cost breakdown did not reach the preview model");
+		ReportModel costModel = model(view);
+		assertEquals(List.of("Field.resourceType", "Field.cost", "Field.actualCost"),
+			costModel.columns().stream().map(Field::getId).toList());
+		for (String kind : List.of("Work", "Machine", "Material", "Cost")) {
+			String label = Messages.getString("ResourceType." + kind);
+			assertTrue(costModel.rows().stream().anyMatch(categoryRow -> label.equals(categoryRow.get(0))),
+				"the visible breakdown is missing " + label + ": " + costModel.rows());
+		}
 	}
 
 	private static Project earnedValueProject() {
