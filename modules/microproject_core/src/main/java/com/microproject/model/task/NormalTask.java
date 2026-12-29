@@ -1160,9 +1160,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		// snapshots so one Undo and one Redo return the whole allocation (#2399).
 		edits.beginUpdate();
 		try {
-			edits.postEdit(AllocationSnapshotEdit.before(this, this));
+			var before = AllocationSnapshotEdit.before(this, this);
+			edits.postEdit(before);
 			getAssignments().setAssociations(text, format);
-			edits.postFinalEdit(AllocationSnapshotEdit.after(this, this));
+			edits.postFinalEdit(AllocationSnapshotEdit.after(this, this, before, format.getParameters().isAllowDetailsEntry()));
 		} finally {
 			edits.endUpdate();
 		}

@@ -75,6 +75,66 @@ import com.microproject.schedule.ScheduleService;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TaskCommandGatewayTest {
+
+	@Test
+	void actualAmbiguousInitialsCellCannotSwitchRetainedResource() throws Exception {
+		var f = createDependencyFixture();
+		var edt = new java.util.concurrent.FutureTask<Void>(() -> {
+			var project = f.project();
+			var task = f.task();
+			long hour = 3_600_000L;
+			long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			task.getCurrentSchedule().setStart(start);
+			task.setSchedulingType(SchedulingType.Kind.FIXED_DURATION);
+			task.setEffortDriven(false);
+			task.setDuration(Duration.setAsDays(80 * hour));
+			project.recalculate();
+			task.setActualWork(8 * hour, null);
+			project.recalculate();
+			var alpha = project.getResourcePool().createScriptedResource();
+			alpha.setName("Alpha");
+			alpha.setInitials("XX");
+			var bravo = project.getResourcePool().createScriptedResource();
+			bravo.setName("Bravo");
+			bravo.setInitials("XX");
+			var charlie = project.getResourcePool().createScriptedResource();
+			charlie.setName("Charlie");
+			charlie.setInitials("CC");
+			task.setResourceNames("Bravo[50%]");
+			project.recalculate();
+			var kept = task.findAssignment(bravo);
+			assertNotNull(kept);
+			var field = FieldDictionary.getInstance().getFieldFromId("Field.resourceInitials");
+			var sheet = f.sheet();
+			var fields = ((com.microproject.view.configuration.SpreadSheetFieldArray) sheet.getFieldArray()).clone();
+			fields = fields.insertField(1, field);
+			var context = ((SpreadSheetModel) sheet.getModel()).getFieldContext();
+			sheet.setCache(f.cache(), fields, fields.getCellStyle(), fields.getActionList());
+			var model = (SpreadSheetModel) sheet.getModel();
+			model.setFieldContext(context);
+			f.cache().update();
+			var node = project.getTaskModel().search(task);
+			int row = sheet.convertRowIndexToView(model.findGraphicNodeRow(f.cache().getGraphicNode(node)));
+			int col = sheet.convertColumnIndexToView(model.getModelColumnForField(field));
+			assertTrue(row >= 0 && col >= 0);
+			assertTrue(sheet.editCellAt(row, col));
+			((javax.swing.text.JTextComponent) sheet.getEditorComponent()).setText("XX;CC");
+			assertTrue(sheet.getCellEditor().stopCellEditing());
+			assertFalse(sheet.isEditing());
+			assertSame(kept, task.findAssignment(bravo));
+			assertSame(kept, bravo.findAssignment(task));
+			assertEquals(0.5D, kept.getUnits());
+			assertEquals(8L * hour, kept.getActualWork(null));
+			assertNotNull(task.findAssignment(charlie));
+			assertNull(task.findAssignment(alpha));
+			return null;
+		});
+		SwingUtilities.invokeAndWait(edt);
+		edt.get();
+	}
+
 	@Test
 	void actualInitialsCellEditorCommitsAndReplaysTheSameAssignments() throws Exception {
 		var f = createDependencyFixture();

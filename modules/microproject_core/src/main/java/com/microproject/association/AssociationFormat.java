@@ -43,6 +43,12 @@ public abstract class AssociationFormat extends java.text.Format{
 		return parameters;
 	}
 	
+	/** Optional batch admission hook, before any individual token may create a model object. */
+	protected void prepareElements(String[] elements) throws java.text.ParseException { }
+
+	/** Releases any per-list resolution plan, including after a rejected token. */
+	protected void finishElements() { }
+
 	protected abstract Collection<?> getContainer(boolean left);
 	protected abstract Object createNewObject(boolean left);
 }

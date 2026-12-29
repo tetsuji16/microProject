@@ -27,6 +27,11 @@ import java.text.FieldPosition;
 import java.text.ParseException;
 import java.text.ParsePosition;
 import java.util.Collection;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -118,6 +123,70 @@ public class AssignmentFormat extends AssociationFormat {
 		return matcher.group(1) + "[" + com.microproject.util.FullWidthInput.normalize(matcher.group(2)) + "]" + matcher.group(3);
 	}
 
+	// The formatter is scoped to one association edit. Record an identity plan only
+	// for ambiguous labels; unique and newly created labels follow their normal path.
+	private transient Map<String, ArrayDeque<Resource>> ambiguousTargets;
+
+	@Override
+	protected void prepareElements(String[] elements) throws ParseException {
+		ambiguousTargets = new TreeMap<>((a, b) -> parameters.getIdField().getComparator().compare(a, b));
+		if (!(parameters.getThisObject() instanceof NormalTask task) || !parameters.isLeftAssociation()) return;
+		var counts = new TreeMap<String, Integer>((a, b) -> parameters.getIdField().getComparator().compare(a, b));
+		for (String element : elements) {
+			Matcher matcher = pattern.matcher(normalizeUnitsSyntax(element));
+			if (!matcher.matches()) throw new ParseException(getErrorMessage(element), 0);
+			counts.merge(matcher.group(1), 1, Integer::sum);
+		}
+		var resources = getContainer(true);
+		for (var entry : counts.entrySet()) {
+			Object[] matches = parameters.getIdField().findAllInCollection(entry.getKey(), resources);
+			if (matches.length < 2) continue;
+			List<Resource> retained = retainedMatches(task, matches);
+			if (retained.isEmpty() || retained.size() != entry.getValue()
+					|| (parameters.isAllowDetailsEntry() && retained.size() != 1))
+				throw ambiguousIdentifier();
+			ambiguousTargets.put(entry.getKey(), new ArrayDeque<>(retained));
+		}
+	}
+
+	@Override
+	protected void finishElements() {
+		ambiguousTargets = null;
+	}
+
+	private static List<Resource> retainedMatches(NormalTask task, Object[] matches) {
+		List<Resource> retained = new ArrayList<>();
+		for (Object match : matches) {
+			Resource resource = (Resource) match;
+			if (task.findAssignment(resource) != null) retained.add(resource);
+		}
+		return retained;
+	}
+
+	private ParseException ambiguousIdentifier() {
+		return new ParseException(Messages.getString("Message.ambiguousAssignmentResource"), 0);
+	}
+
+	private Object resolveTypedResource(String identifier) throws ParseException {
+		if (ambiguousTargets != null) {
+			var targets = ambiguousTargets.get(identifier);
+			if (targets != null) {
+				if (targets.isEmpty()) throw ambiguousIdentifier();
+				return targets.removeFirst();
+			}
+		}
+		if (parameters.getThisObject() instanceof NormalTask task && parameters.isLeftAssociation()) {
+			Object[] matches = parameters.getIdField().findAllInCollection(identifier, getContainer(true));
+			if (matches.length > 1) {
+				List<Resource> retained = retainedMatches(task, matches);
+				if (retained.size() != 1) throw ambiguousIdentifier();
+				return retained.getFirst();
+			}
+			return matches.length == 0 ? null : matches[0];
+		}
+		return parameters.getIdField().find(identifier, getContainer(parameters.isLeftAssociation()));
+	}
+
 	private Object doParse(String string, ParsePosition pos) throws ParseException {
 		Matcher matcher = pattern.matcher(normalizeUnitsSyntax(string.substring(pos.getIndex())));
 		if (!matcher.matches())
@@ -127,7 +196,7 @@ public class AssignmentFormat extends AssociationFormat {
 		// group 2 is percent
 
 		
-		Object found = parameters.getIdField().find(matcher.group(1),getContainer(parameters.isLeftAssociation()));
+		Object found = resolveTypedResource(matcher.group(1));
  
 		// For preview only, parse a new name as the default work resource, without changing the pool.
 		if (found == null) {
