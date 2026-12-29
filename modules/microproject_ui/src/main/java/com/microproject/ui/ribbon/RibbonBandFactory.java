@@ -403,6 +403,10 @@ final class RibbonBandFactory {
 			buttonStyler.styleActionButton(command, "small");
 			if (constrainWidth) {
 				command.setMaximumSize(new Dimension(260, command.getPreferredSize().height));
+			} else if (command.getMaximumSize().width < command.getPreferredSize().width) {
+				// The popup's BoxLayout honors the UI delegate's maximum even when
+				// the ribbon measured a wider label and check mark.
+				command.setMaximumSize(command.getPreferredSize());
 			}
 			JMenu nestedMenu = RibbonControlPopups.createNestedMenu(command);
 			JMenu nestedSplitMenu = nestedMenu == null ? RibbonControlPopups.createNestedSplitMenu(command) : null;
