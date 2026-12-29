@@ -52,18 +52,16 @@ import com.microproject.util.Environment;
 /** Real Preferences language changes must rebuild user-facing UI text, not just menu strings. */
 class UsabilityLocaleRebuildGuiAcceptanceTest {
 	private enum Language {
-		EN(Locale.US, "en_US", "en", "United States", "Preferences", "Language", "Apply", "Cancel", "Current start"),
-		JA(Locale.JAPAN, "ja_JP", "ja", "Japan", "環境設定", "言語", "適用", "キャンセル", "現在の開始日");
+		EN(Locale.US, "en_US", "Preferences", "Language", "Apply", "Cancel", "Current start"),
+		JA(Locale.JAPAN, "ja_JP", "環境設定", "言語", "適用", "キャンセル", "現在の開始日");
 
 		final Locale locale;
-		final String code, language, country, title, category, apply, cancel, levelingHeader;
+		final String code, title, category, apply, cancel, levelingHeader;
 
-		Language(Locale locale, String code, String language, String country, String title, String category,
+		Language(Locale locale, String code, String title, String category,
 				String apply, String cancel, String levelingHeader) {
 			this.locale = locale;
 			this.code = code;
-			this.language = language;
-			this.country = country;
 			this.title = title;
 			this.category = category;
 			this.apply = apply;
@@ -199,8 +197,8 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 		});
 		click(robot, row);
 		SwingUtilities.invokeAndWait(() -> {
-			selectOption(dialog, target.language);
-			selectOption(dialog, target.country);
+			selectOption(dialog, target.locale.getLanguage());
+			selectOption(dialog, target.locale.getCountry());
 		});
 		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(dialog, visible.apply)));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getGraphicManager() != old
