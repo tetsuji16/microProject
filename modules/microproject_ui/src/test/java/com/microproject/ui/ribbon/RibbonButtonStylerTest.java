@@ -32,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import javax.swing.JLabel;
 import javax.swing.JButton;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
 
@@ -117,14 +119,47 @@ class RibbonButtonStylerTest {
 	}
 
 	@Test
-	void largeButtonsUseTheCompressedThemeHeight() {
-		RibbonButtonStyler styler = new RibbonButtonStyler();
-		JButton button = new JButton("名前を付けて保存");
+	void largeButtonsUseExactlyTheThemeFloorOrMeasuredContentHeight() {
+		assertLargeButtonHeight("名前を付けて保存");
+	}
+
+	@Test
+	void largeButtonHeightOracleExercisesBothThemeFloorAndContentDominance() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			String label = "名前を付けて保存";
+			int measuredContent = assertLargeButtonHeight(label);
+			String heightKey = "MicroProject.ribbonLargeButtonHeight";
+			// Vary only the theme floor; changing the default font could also change
+			// FlatLaf's global scale and would no longer isolate the height branches.
+			Object previousHeight = UIManager.put(heightKey, measuredContent + 10);
+			try {
+				assertEquals(measuredContent, assertLargeButtonHeight(label), "content measurement changed with theme floor");
+				assertTrue(measuredContent < FlatUiSupport.ribbonLargeButtonHeight(), "exercise the theme floor");
+				UIManager.put(heightKey, measuredContent - 10);
+				assertEquals(measuredContent, assertLargeButtonHeight(label), "content measurement changed with theme floor");
+				assertTrue(measuredContent > FlatUiSupport.ribbonLargeButtonHeight(), "exercise the content floor");
+			} finally {
+				UIManager.put(heightKey, previousHeight);
+			}
+		});
+	}
+
+	/** Independent measurement of the styled button's actual icon, text and gap. */
+	private static int assertLargeButtonHeight(String label) {
+		JButton button = new JButton(label);
 		button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, "ribbon.saveAs");
-
-		styler.styleActionButton(button, true);
-
-		assertEquals(com.microproject.ui.util.FlatUiSupport.ribbonLargeButtonHeight(), button.getPreferredSize().height);
+		new RibbonButtonStyler().styleActionButton(button, true);
+		assertNotNull(button.getIcon());
+		JLabel renderedLabel = new JLabel(button.getText());
+		renderedLabel.setFont(button.getFont());
+		int contentHeight = button.getIcon().getIconHeight() + button.getIconTextGap()
+			+ renderedLabel.getPreferredSize().height + FlatUiSupport.ribbonButtonVerticalInset();
+		int expected = Math.max(FlatUiSupport.ribbonLargeButtonHeight(), contentHeight);
+		// Equality, not just a lower bound: both clipping-sized and needlessly tall
+		// geometry must fail. The actual font metrics can differ across platforms.
+		assertEquals(expected, button.getPreferredSize().height, label + " preferred height");
+		assertEquals(expected, button.getMinimumSize().height, label + " minimum height");
+		return contentHeight;
 	}
 
 	@Test
