@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify architecture and naming boundaries
         if: runner.os == 'Linux'
-        run: bash ./gradlew verifyArchitectureBoundaries verifyArchitectureBoundaryFixtures verifyNamingConventions --console=plain
+        run: python scripts/verify_architecture_config_cache.py
 
       - name: Test repository maintenance scripts
         if: runner.os == 'Linux'
