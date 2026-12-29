@@ -53,7 +53,7 @@ The tools expose the saved MSPDI XML projection (`content.xml`), not the complet
 ## If it does not work
 
 - **It opens a blank terminal:** a stdio server waits for requests, not typed questions. Stop the manual run with Ctrl+C; let your MCP client launch the command.
-- **The server exits or no tools appear:** check the Python executable, script path, saved MPO path, file permissions and the client’s server diagnostics. XML, MPP, XLSX and renamed files are not accepted as native MPO. The server accepts a bounded classic ZIP-based MPO (archive up to 32 MiB; `content.xml` up to 8 MiB). Damaged or unsupported archives are refused.
+- **The server exits or no tools appear:** check the Python executable, script path, saved MPO path, file permissions and the client’s server diagnostics. XML, MPP, XLSX and renamed files are not accepted as native MPO. The server accepts a bounded classic ZIP-based MPO (archive up to 32 MiB; `content.xml` up to 8 MiB). Unsupported archives and damage detected in the manifest or read entries (including the content.xml checksum) are refused; unread sidecars are not validated.
 - **The results look incomplete:** confirm the document was saved and the server restarted. These are projected fields from the selected document, not the full file contents, imported subprojects, edit history, or CCPM-specific state.
 
 - **A tool reports invalid arguments:** use an object, not an array or a string. Invalid types or unknown keys produce a tool error; a non-object argument produces JSON-RPC error `-32602`.
@@ -76,7 +76,7 @@ MCPクライアントから、保存済みの計画について「どのタス�
 返すのは保存済みのMSPDI XML（`content.xml`）の一部であり、デスクトップ版と同じ全情報の読み込みではありません。保存されていない項目は省略します。名称は空白も含めて保存された値のまま返します。タスクの期間はXML内の文字列（例：`PT8H0M0S`）のままで、再計算しません。件数は保存レコード数であり、絞り込み後の表示行数や実人数とは限りません。精密なスケジュール情報を持つ補助ファイルやCCPM情報も解釈しません。
 
 - **画面に何も表示されない:** PowerShellから直接起動すると、クライアントの要求を待ちます。Ctrl+Cで終了し、クライアントから起動してください。
-- **起動できない:** 3つのパス、読み取り権限、クライアントの診断ログを確認してください。MPPやXMLの拡張子だけを変えても読めません。破損したファイル、未対応形式、サイズ上限（MPO全体32 MiB、`content.xml` 8 MiB）を超えたファイルも対象外です。
+- **起動できない:** 3つのパス、読み取り権限、クライアントの診断ログを確認してください。MPPやXMLの拡張子だけを変えても読めません。未対応形式や、マニフェスト・読み取った項目（`content.xml` のチェックサムを含む）で検出された破損、サイズ上限（MPO全体32 MiB、`content.xml` 8 MiB）を超えたファイルは対象外です。読み取らないサイドカーの検証は行いません。
 - **編集した内容が反映されない:** microProjectで保存してからサーバーを再起動します。別のファイルは、停止して `--project` のパスを変えてから起動します。添付ファイル、編集履歴、CCPM固有の情報は表示対象外です。
 
 - **引数が不正:** オブジェクト形式で引数を指定してください。項目名や型の誤りはツールエラー、オブジェクト以外はJSON-RPCエラー `-32602` になります。
