@@ -28,6 +28,10 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.KeyStroke;
 import java.awt.event.KeyEvent;
+import java.awt.event.ActionEvent;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.DefaultEditorKit;
+import com.microproject.ui.dialog.util.FixedSizeFilter;
 
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 
@@ -82,7 +86,19 @@ public class ChangeAwareTextField extends JTextField implements DocumentListener
 		// Preserve normal Swing handling first, then make the lost printable input
 		// observable without interfering with IME composition or shortcuts.
 		if (ImeTextInputSupport.isPlainTypedCharacter(event, this) && before.equals(getText())) {
-			replaceSelection(String.valueOf(event.getKeyChar()));
+			if (Character.isSurrogate(event.getKeyChar())
+					&& getDocument() instanceof AbstractDocument doc
+					&& doc.getDocumentFilter() instanceof FixedSizeFilter) {
+				// The bounded editor's typed action holds the first unit without changing text.
+				// Never replay an already handled unit via document insertion.
+				if (!event.isConsumed()) {
+					var typing = getActionMap().get(DefaultEditorKit.defaultKeyTypedAction);
+					if (typing != null) typing.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED,
+							String.valueOf(event.getKeyChar()), event.getWhen(), event.getModifiersEx()));
+				}
+			} else {
+				replaceSelection(String.valueOf(event.getKeyChar()));
+			}
 			event.consume();
 		}
 	}
