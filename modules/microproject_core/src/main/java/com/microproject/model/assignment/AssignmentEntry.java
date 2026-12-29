@@ -142,16 +142,32 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		if (!Double.isFinite(amount) || amount < 0D)
 			throw new IllegalArgumentException("Cost amount must be a finite nonnegative amount");
 		if (!isCostResource() || isAssignmentListEmpty()) return;
+		var changes = new java.util.LinkedHashMap<Assignment, Double>();
 		for (Assignment assignment : assignments) {
 			double unitCost = costPerAssignmentUnit(assignment);
-			if (!(unitCost > 0D) || !Double.isFinite(unitCost))
+			double units = amount / unitCost;
+			if (!(unitCost > 0D) || !Double.isFinite(unitCost) || !Double.isFinite(units))
 				throw new IllegalStateException("This cost resource has no editable assignment rate");
-			assignment.forceUnits(amount / unitCost);
+			if (units != assignment.getUnits()) changes.put(assignment, units);
 		}
+		if (changes.isEmpty()) return;
+		var before = new java.util.LinkedHashMap<Assignment, Object>();
+		var after = new java.util.LinkedHashMap<Assignment, Object>();
+		for (Assignment assignment : changes.keySet()) before.put(assignment, assignment.backupDetail());
+		try {
+			changes.forEach(Assignment::forceUnits);
+			for (Assignment assignment : changes.keySet()) after.put(assignment, assignment.backupDetail());
+		} catch (RuntimeException | Error failure) {
+			before.forEach(Assignment::restoreDetail);
+			throw failure;
+		}
+		if (document instanceof com.microproject.model.task.Project project && project.getUndoController() != null)
+			project.getUndoController().getEditSupport().postEdit(
+				new com.microproject.undo.AssignmentDetailStateEdit(before, after));
 	}
 
 	/** Converts a displayed amount to the units used by the existing cost model. */
-	public double unitsForCostAmount(double amount) {
+	public void assignCostAmount(double amount, java.util.function.DoubleConsumer assign) {
 		if (!Double.isFinite(amount) || amount < 0D)
 			throw new IllegalArgumentException("Cost amount must be a finite nonnegative amount");
 		if (!(resource instanceof ResourceImpl resourceImpl) || !isCostResource())
@@ -159,11 +175,18 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		double unitCost = staticCostPerUnit(resourceImpl);
 		if (unitCost == 0D && canInitializeCostPerUse(resourceImpl)) {
 			resourceImpl.setCostPerUse(1D);
-			unitCost = 1D;
+			try {
+				assign.accept(amount);
+			} finally {
+				if (resourceImpl.getAssignments().isEmpty()) resourceImpl.setCostPerUse(0D);
+			}
+			return;
 		}
 		if (!(unitCost > 0D) || !Double.isFinite(unitCost))
 			throw new IllegalStateException("This cost resource has no editable assignment rate");
-		return amount / unitCost;
+		double units = amount / unitCost;
+		if (!Double.isFinite(units)) throw new IllegalArgumentException("Cost amount exceeds the unit range");
+		assign.accept(units);
 	}
 
 	/** Assignment units are not applicable to a cost resource. */

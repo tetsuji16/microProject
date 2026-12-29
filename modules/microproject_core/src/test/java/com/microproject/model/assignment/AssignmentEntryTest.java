@@ -186,10 +186,18 @@ class AssignmentEntryTest {
 		AssignmentEntry entry = new AssignmentEntry(resource, null, project);
 
 		assertFalse(entry.isReadOnlyCostAmount());
-		assertEquals(42.75D, entry.unitsForCostAmount(42.75D), 0.00001D);
-
+		entry.assignCostAmount(42.75D, units -> assertEquals(42.75D, units, 0.00001D));
+		assertEquals(0D, resource.getCostPerUse(), "rejected assignment must leave the rate untouched");
+		assertThrows(IllegalStateException.class, () -> entry.assignCostAmount(42.75D, units -> {
+			throw new IllegalStateException("assignment failed");
+		}));
+		assertEquals(0D, resource.getCostPerUse());
+		assertEquals(0, resource.getAssignments().size());
+		NormalTask task = createTask(project);
+		entry.assignCostAmount(42.75D, units ->
+			AssignmentService.getInstance().newAssignment(task, resource, units, 0L, this));
 		assertEquals(1D, resource.getCostPerUse(), 0.00001D);
-		assertEquals(0, resource.getAssignments().size(), "the amount-rate encoding must not create an assignment itself");
+		assertEquals(42.75D, task.findAssignment(resource).getCost(null), 0.005D);
 	}
 
 	@Test

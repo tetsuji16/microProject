@@ -121,7 +121,7 @@ class AssignmentDialogGuiAcceptanceTest {
 	}
 
 	@Test
-	void robotEntersAndEditsCostResourceAssignmentAmount() throws Exception {
+	void robotEntersAndEditsCostResourceAssignmentAmount(@TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
@@ -165,14 +165,24 @@ class AssignmentDialogGuiAcceptanceTest {
 			enterAmount(robot, sheet, row, amount, clipboard, "125.50", false);
 			assertNull(task.findAssignment(resource), "Cancel must leave an unassigned Cost resource unchanged");
 			assertEquals(0D, resource.getCostPerUse(), 0.00001D, "Cancel must not install an internal amount rate");
+			sheet = dialog.spreadSheetPane.getSpreadSheet();
 			row = rowForResource(sheet, resource);
 			enterAmount(robot, sheet, row, amount, clipboard, "125.50", true);
 			GuiAcceptanceSupport.await(() -> task.findAssignment(resource) != null
 					&& Math.abs(task.findAssignment(resource).getCost(null) - 125.50D) < 0.005D,
-				"Entering a Cost amount did not create the matching assignment");
+				"Entering a Cost amount did not create the matching assignment: " + (task.findAssignment(resource) == null ? "missing" : task.findAssignment(resource).getCost(null)));
+			sheet = dialog.spreadSheetPane.getSpreadSheet();
 			row = rowForResource(sheet, resource);
 			assertFalse(sheet.isCellEditable(row, units), "Cost Units must remain disabled after assignment");
 			assertTrue(sheet.isCellEditable(row, amount), "Cost amount remains editable after assignment");
+			enterAmount(robot, sheet, row, amount, clipboard, "12oops", true);
+			assertTrue(sheet.isEditing(), "Invalid input must remain available for correction");
+			assertEquals(125.50D, task.findAssignment(resource).getCost(null), 0.005D);
+			click(robot, bounds(dialog.cancelEditorButton));
+			enterAmount(robot, sheet, row, amount, clipboard, "0", true);
+			assertEquals(0D, task.findAssignment(resource).getCost(null), 0.005D);
+			enterAmount(robot, sheet, row, amount, clipboard, "125.50", true);
+			assertEquals(125.50D, task.findAssignment(resource).getCost(null), 0.005D);
 			enterAmount(robot, sheet, row, amount, clipboard, "240.75", true);
 			GuiAcceptanceSupport.await(() -> Math.abs(task.findAssignment(resource).getCost(null) - 240.75D) < 0.005D,
 				"Editing a Cost amount did not update the assignment cost");
@@ -184,6 +194,20 @@ class AssignmentDialogGuiAcceptanceTest {
 			press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
 			GuiAcceptanceSupport.await(() -> Math.abs(task.findAssignment(resource).getCost(null) - 240.75D) < 0.005D,
 				"Redo did not restore the edited Cost amount");
+			Path saved = directory.resolve("cost.mpo");
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setProject(project);
+			writer.setFileName(saved.toString());
+			writer.exportFile();
+			MpoFileImporter importer = new MpoFileImporter();
+			importer.setProjectFactory(ProjectFactory.getInstance());
+			importer.setFileName(saved.toString());
+			importer.importFile();
+			NormalTask restored = (NormalTask) importer.getProject().findByUniqueId(task.getUniqueId());
+			assertNotNull(restored);
+			Assignment restoredAssignment = (Assignment) restored.getAssignments().iterator().next();
+			assertEquals(resource.getUniqueId(), restoredAssignment.getResource().getUniqueId());
+			assertEquals(240.75D, restoredAssignment.getCost(null), 0.005D);
 		} finally {
 			if (previousClipboard != null) clipboard.setContents(previousClipboard, null);
 			if (dialog.isShowing()) SwingUtilities.invokeAndWait(dialog::dispose);
@@ -798,14 +822,21 @@ class AssignmentDialogGuiAcceptanceTest {
 
 	private static void enterAmount(Robot robot, SpreadSheet sheet, int row, int column,
 		java.awt.datatransfer.Clipboard clipboard, String amount, boolean commit) throws Exception {
-		click(robot, cellBounds(sheet, row, column));
-		boolean[] editing = new boolean[1];
-		SwingUtilities.invokeAndWait(() -> editing[0] = sheet.editCellAt(row, column));
-		assertTrue(editing[0], "Cost amount cell should enter edit mode");
+		Rectangle cell = cellBounds(sheet, row, column);
+		robot.mouseMove((int) cell.getCenterX(), (int) cell.getCenterY());
+		for (int i = 0; i < 2; i++) {
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		}
+		GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditingRow() == row
+			&& sheet.getEditingColumn() == column && sheet.getEditorComponent().isShowing()
+			&& SwingUtilities.isDescendingFrom(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), sheet.getEditorComponent()),
+			"Cost amount cell should enter edit mode");
 		clipboard.setContents(new StringSelection(amount), null);
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_A);
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_V);
-		press(robot, commit ? KeyEvent.VK_ENTER : KeyEvent.VK_ESCAPE);
+		AssignmentDialog dialog = (AssignmentDialog) SwingUtilities.getWindowAncestor(sheet);
+		click(robot, bounds(commit ? dialog.stopEditorButton : dialog.cancelEditorButton));
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Cost amount cell commit");
 	}
 

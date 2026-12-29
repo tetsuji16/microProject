@@ -151,6 +151,9 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
     			sp.clearSelection();
     		}
         });
+		// Keep focus in the cell until the button decides whether to commit or cancel.
+		cancelEditorButton.setRequestFocusEnabled(false);
+		stopEditorButton.setRequestFocusEnabled(false);
         setEditorButtonsVisible(false);
         
         documentFrame.getGraphicManager().getPreferences().addObjectListener(this);
