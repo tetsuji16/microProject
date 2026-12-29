@@ -113,6 +113,7 @@ public class MPXConverter {
 
 	public static void beginExport(com.microproject.model.task.Project project) {
 		ExportIdAllocator allocator = new ExportIdAllocator();
+		allocator.resources.reserve(ResourceLinker.resourcesInExportOrder(project));
 		// Reserve persisted UIDs before assigning IDs to new, negative-ID tasks.
 		for (com.microproject.model.task.Task task : project.getTaskList()) {
 			if (task.getUniqueId() > 0 && task.getUniqueId() <= Integer.MAX_VALUE) {
@@ -154,11 +155,23 @@ public class MPXConverter {
 
 	/** Returns the exact MSPDI UID assigned to a resource during the active export. */
 	public static int exportedResourceUniqueId(ResourceImpl resource) {
+		if (resource.isDefault()) return com.microproject.model.resource.EnterpriseResource.UNASSIGNED_ID;
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context != null && context.calendars() != null)
+			return context.ids().resources.uniqueId(resource);
+		// Direct converter callers have no document projection. Keep their numeric
+		// fallback; retaining live Resource objects in that ThreadLocal would leak.
 		long uid = resource.getExternalId();
 		if (uid <= 0L) uid = resource.getUniqueId();
 		if (uid <= 0L) uid = resource.getId();
-		return resource.isDefault() ? com.microproject.model.resource.EnterpriseResource.UNASSIGNED_ID
-			: exportId(IdNamespace.RESOURCE, uid);
+		return exportId(IdNamespace.RESOURCE, uid);
+	}
+
+	private static int exportedResourceRowId(ResourceImpl resource) {
+		ExportContext context = EXPORT_CONTEXT.get();
+		return context != null && context.calendars() != null
+			? context.ids().resources.rowId(resource)
+			: exportId(IdNamespace.RESOURCE_ROW, resource.getId());
 	}
 
 	/** Returns the MSPDI resource identities in the exact order used by ResourceLinker. */
@@ -403,7 +416,7 @@ public class MPXConverter {
 
 		mpxResource.setInitials(sourceResource.getInitials());
 		int resourceId = sourceResource.isDefault() ? 0
-			: exportId(IdNamespace.RESOURCE_ROW, sourceResource.getId());
+			: exportedResourceRowId(sourceResource);
 		mpxResource.setID(resourceId);
 		// The unassigned singleton is a sentinel, not a new resource requiring an ID.
 		mpxResource.setUniqueID(exportedResourceUniqueId(sourceResource));
@@ -1028,7 +1041,55 @@ private static int autoId = 0;
 		return ExternalDuration.ofMillis(Duration.millis(levelingDelay), Duration.isElapsed(levelingDelay)).toMpxj();
 	}
 
+	/** A resource is not its mutable outline row. Reserve imported UIDs before
+	 * allocating local ones, and keep the two ID namespaces independent. */
+	private static final class ResourceExportIds {
+		private final Map<ResourceImpl, Integer> uids = new java.util.IdentityHashMap<>();
+		private final Map<ResourceImpl, Integer> rows = new java.util.IdentityHashMap<>();
+		private final java.util.Set<Integer> usedUids = new java.util.HashSet<>();
+		private final java.util.Set<Integer> usedRows = new java.util.HashSet<>();
+		private int nextUid = 1;
+		private int nextRow = 1;
+
+		private static long preferredUid(ResourceImpl resource) {
+			long external = resource.getExternalId();
+			return external > 0 ? external : resource.getUniqueId();
+		}
+
+		void reserve(List<ResourceImpl> resources) {
+			for (ResourceImpl resource : resources) {
+				if (resource.isDefault()) continue;
+				long preferred = preferredUid(resource);
+				if (preferred > 0 && preferred <= Integer.MAX_VALUE && usedUids.add((int) preferred))
+					uids.put(resource, (int) preferred);
+			}
+			for (ResourceImpl resource : resources)
+				if (!resource.isDefault()) uniqueId(resource);
+		}
+
+		int uniqueId(ResourceImpl resource) {
+			return uids.computeIfAbsent(resource, key -> {
+				long preferred = preferredUid(key);
+				if (preferred > 0 && preferred <= Integer.MAX_VALUE && usedUids.add((int) preferred))
+					return (int) preferred;
+				while (!usedUids.add(nextUid)) nextUid++;
+				return nextUid++;
+			});
+		}
+
+		int rowId(ResourceImpl resource) {
+			return rows.computeIfAbsent(resource, key -> {
+				long preferred = key.getId();
+				if (preferred > 0 && preferred <= Integer.MAX_VALUE && usedRows.add((int) preferred))
+					return (int) preferred;
+				while (!usedRows.add(nextRow)) nextRow++;
+				return nextRow++;
+			});
+		}
+	}
+
 	private static final class ExportIdAllocator {
+		private final ResourceExportIds resources = new ResourceExportIds();
 		private final Map<IdNamespace, Map<Long, Integer>> idsByNamespace = HashMap.newHashMap(IdNamespace.values().length);
 		private final Map<IdNamespace, Integer> nextIds = HashMap.newHashMap(IdNamespace.values().length);
 
