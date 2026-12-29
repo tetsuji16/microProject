@@ -272,7 +272,7 @@ class ReportViewEarnedValueGuiAcceptanceTest {
 		assertTrue(costBreakdown >= 0, "the resource cost breakdown must be offered: " + comboItems(choices[0]));
 		GuiAcceptanceSupport.selectComboBoxItem(robot, choices[0], costBreakdown);
 		GuiAcceptanceSupport.await(() -> model(view) != null
-			&& Messages.getString("Report.ResourceCostBreakdown").equals(model(view).title())
+			&& Messages.getString("Report.name.ResourceCostBreakdown").equals(model(view).title())
 			&& model(view).rows().size() >= 5,
 			"the selected resource cost breakdown did not reach the preview model");
 		ReportModel costModel = model(view);
