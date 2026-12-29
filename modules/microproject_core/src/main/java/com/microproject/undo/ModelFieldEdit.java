@@ -31,6 +31,8 @@ import java.util.logging.Logger;
 
 import com.microproject.field.Field;
 import com.microproject.model.costing.CostRate;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.task.Project;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.transaction.ProjectMutationState;
@@ -55,6 +57,8 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 	private final transient CostRate.LegacyRateRepair legacyRateRepair;
 	private final transient ResourcePool resourcePoolOwner;
 	private final transient ResourceImpl resourceTarget;
+	private final transient Assignment assignmentTarget;
+	private final transient Project assignmentOwner;
 	private transient volatile boolean retiredWhileApplied;
 
 	@Override public void markRetiredWhileApplied() { retiredWhileApplied = true; }
@@ -93,6 +97,9 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		resourcePoolOwner = model != null && model.getDataFactory() instanceof ResourcePool pool && node != null
 			&& node.getImpl() instanceof ResourceImpl ? pool : null;
 		resourceTarget = resourcePoolOwner == null ? null : (ResourceImpl) node.getImpl();
+		assignmentTarget = model != null && model.getDataFactory() instanceof ResourcePool
+			&& node != null && node.getImpl() instanceof Assignment assignment ? assignment : null;
+		assignmentOwner = assignmentTarget == null ? null : assignmentTarget.getOwningProject();
 	}
 	/** Only the actual legacy repair participates in guarded history; ordinary field edits are unchanged. */
 	public static ModelFieldEdit create(NodeModel model, Field field, Node node, Object source,
@@ -126,9 +133,22 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 			&& node.getImpl() instanceof ResourceImpl ? pool : null;
 	}
 
-	@Override public boolean hasResourceFieldHistory() { return resourceHistoryPool() != null; }
+	private Assignment resourceHistoryAssignment() {
+		return assignmentTarget != null ? assignmentTarget
+			: model != null && model.getDataFactory() instanceof ResourcePool
+				&& node != null && node.getImpl() instanceof Assignment assignment ? assignment : null;
+	}
+
+	@Override public boolean hasResourceFieldHistory() {
+		return resourceHistoryPool() != null || resourceHistoryAssignment() != null;
+	}
 
 	@Override public boolean permitsResourceFieldReplay() {
+		Assignment assignment = resourceHistoryAssignment();
+		if (assignment != null)
+			return ProjectMutationState.coordinated(() -> node.getImpl() == assignment
+				&& (assignmentOwner == null || assignment.getOwningProject() == assignmentOwner)
+				&& !assignment.hasRetiredOwningProject());
 		ResourcePool pool = resourceHistoryPool();
 		if (pool == null) return true;
 		return ProjectMutationState.coordinated(() -> {
