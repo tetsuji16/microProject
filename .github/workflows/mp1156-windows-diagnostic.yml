@@ -1,0 +1,47 @@
+name: 'MCP #1156 Windows diagnostic'
+on:
+  push:
+    branches: [diagnostic/mp1156-windows]
+permissions:
+  contents: read
+jobs:
+  windows-mcp-contract:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 30a7e69cc725301f5c3efff926b63cf34eedf07c
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Verify and run exact nine MCP contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType Directory -Force -Path evidence | Out-Null
+          $head = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne '30a7e69cc725301f5c3efff926b63cf34eedf07c') { throw 'Wrong candidate HEAD.' }
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cne '2f36e4eeeac4f6aaed30d63e17a4b3389c40d0e9') { throw 'Wrong candidate tree.' }
+          $server = (git rev-parse 'HEAD:tools/mcp/server.py').Trim()
+          if ($LASTEXITCODE -ne 0 -or $server -cne '6ffd99ceac3b134755aafafbd4046f20947ba7a1') { throw 'Wrong server blob.' }
+          $test = (git rev-parse 'HEAD:scripts/tests/test_mcp_stdio.py').Trim()
+          if ($LASTEXITCODE -ne 0 -or $test -cne 'e88c767087160746c48920a3271d27101fb0442d') { throw 'Wrong test blob.' }
+          if ((git hash-object tools/mcp/server.py).Trim() -cne $server -or (git hash-object scripts/tests/test_mcp_stdio.py).Trim() -cne $test) { throw 'Unexpected worktree bytes.' }
+          $python = python --version
+          if ($LASTEXITCODE -ne 0 -or $python -notmatch '^Python 3\.11\.') { throw 'Wrong Python runtime.' }
+          @("head=$head", "tree=$tree", "server=$server", "test=$test", "$python") | Set-Content evidence/receipt.txt
+          python -I -B -c "import unittest; suite = unittest.defaultTestLoader.discover('scripts/tests', pattern='test_mcp_stdio.py'); result = unittest.TextTestRunner(verbosity=2).run(suite); raise SystemExit(not(result.wasSuccessful() and result.testsRun == 9 and not result.skipped))" 2>&1 | Tee-Object evidence/unittest.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Exactly nine successful, unskipped MCP tests required.' }
+          'PASS tests=9 skipped=0 failed=0' | Add-Content evidence/receipt.txt
+          Get-Content evidence/receipt.txt
+      - name: Archive exact-candidate evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mp1156-windows-evidence
+          path: evidence/
+          if-no-files-found: error
