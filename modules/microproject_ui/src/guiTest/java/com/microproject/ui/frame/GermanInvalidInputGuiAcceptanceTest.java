@@ -83,7 +83,7 @@ class GermanInvalidInputGuiAcceptanceTest {
 				SpreadSheet sheet = SwingUiDispatcher.callAndWait(() -> app.manager().getCurrentFrame().getActiveSpreadSheet());
 				verifyInvalidCell(app, sheet, task, undo, "Field.start", "32.12.26", "Message.invalidDate",
 					new String[] {"Ungültiges Datum", "01.01.27", "1. Januar 1970", "31. Dezember 2049"}, "issue3738-date");
-				// 2.5 Tage is now parsed as grouped 25 days (#3851), not rejected. Use a genuinely invalid suffix.
+				// Before #3851, 2.5 Tage was parsed as grouped 25 days. Keep this test independent by using an invalid suffix.
 				verifyInvalidCell(app, sheet, task, undo, "Field.duration", "2,5 unbekannt", "Message.invalidDuration",
 					new String[] {"Ungültige Dauer", "4h", "12d", "2 ed", "verstrichene Tage"}, "issue3738-duration");
 			}
