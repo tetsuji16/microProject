@@ -351,6 +351,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	/** View rows selected when last seen, and what each showed, so an update can find them again. */
 	private int[] rememberedRows = new int[0];
 	private Object[] rememberedIdentities = new Object[0];
+	private Node[] rememberedNodes = new Node[0];
 	/** What the row that Shift+click extends from showed, or null when that row was not selected. */
 	private Object rememberedAnchor;
 
@@ -359,10 +360,14 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (rows.length == 0)
 			return; // a cleared selection is kept apart: an update that clears it is what we undo
 		Object[] identities = new Object[rows.length];
+		Node[] nodes = new Node[rows.length];
 		for (int i = 0; i < rows.length; i++)
 			identities[i] = rowIdentity(rows[i]);
+		for (int i = 0; i < rows.length; i++)
+			nodes[i] = getNodeAtViewRow(rows[i]);
 		rememberedRows = rows;
 		rememberedIdentities = identities;
+		rememberedNodes = nodes;
 		int anchor = java.util.Arrays.binarySearch(rows, getSelectionModel().getAnchorSelectionIndex());
 		rememberedAnchor = anchor < 0 ? null : identities[anchor];
 	}
@@ -2260,6 +2265,17 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	 */
 	@Override
 	public void tableChanged(javax.swing.event.TableModelEvent event) {
+		if (event != null && event.getFirstRow() >= 0 && hasSelectionModel()
+				&& (event.getType() == javax.swing.event.TableModelEvent.INSERT
+					|| event.getType() == javax.swing.event.TableModelEvent.DELETE)) {
+			int[] selectedRows = getSelectedRows();
+			SheetSelectionShape selectionBeforeProjectionChange = java.util.Arrays.equals(selectedRows, rememberedRows)
+				? SheetSelectionShape.capture(this, rememberedRows, rememberedNodes) : SheetSelectionShape.capture(this);
+			super.tableChanged(event);
+			if (selectionBeforeProjectionChange != null && !selectionBeforeProjectionChange.isEmpty())
+				selectionBeforeProjectionChange.restore(this, true);
+			return;
+		}
 		if (event == null || event.getType() != javax.swing.event.TableModelEvent.UPDATE
 				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 || !hasSelectionModel()) {
 			super.tableChanged(event);
