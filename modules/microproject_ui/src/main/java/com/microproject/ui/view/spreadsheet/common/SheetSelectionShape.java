@@ -67,11 +67,6 @@ public final class SheetSelectionShape {
      * It deliberately remains on the existing document history fallback.
      */
     public static SheetSelectionShape capture(CommonSpreadSheet sheet) {
-        return capture(sheet, null, null);
-    }
-
-    /** Captures a selection whose row indexes still reflect the last observed view. */
-    public static SheetSelectionShape capture(CommonSpreadSheet sheet, int[] rememberedRows, Node[] rememberedNodes) {
         if (sheet == null || sheet.getSelection() == null) return null;
         int rowCount = sheet.getSelectedRowCount(), columnCount = sheet.getSelectedColumnCount();
         Mode mode;
@@ -84,7 +79,7 @@ public final class SheetSelectionShape {
 
         var rowKeys = new ArrayList<RowKey>();
         for (int row : mode == Mode.COLUMN_HEADER ? new int[0] : sheet.getSelectedRows()) {
-            RowKey key = rememberedRowAt(sheet, row, rememberedRows, rememberedNodes);
+            RowKey key = rowAt(sheet, row);
             if (key != null) rowKeys.add(key);
         }
         var columnKeys = new ArrayList<ColumnKey>();
@@ -96,9 +91,8 @@ public final class SheetSelectionShape {
         var rowSelection = sheet.getSelectionModel();
         var columnSelection = sheet.getColumnModel().getSelectionModel();
         return new SheetSelectionShape(sheet, mode, rowKeys, columnKeys,
-            rememberedRowAt(sheet, selection.getActiveRow(), rememberedRows, rememberedNodes),
-            rememberedRowAt(sheet, rowSelection.getAnchorSelectionIndex(), rememberedRows, rememberedNodes),
-            rememberedRowAt(sheet, rowSelection.getLeadSelectionIndex(), rememberedRows, rememberedNodes),
+            rowAt(sheet, selection.getActiveRow()), rowAt(sheet, rowSelection.getAnchorSelectionIndex()),
+            rowAt(sheet, rowSelection.getLeadSelectionIndex()),
             columnAt(sheet, selection.getActiveColumn()), columnAt(sheet, columnSelection.getAnchorSelectionIndex()),
             columnAt(sheet, columnSelection.getLeadSelectionIndex()), selection.hasExplicitCellRange());
     }
@@ -185,14 +179,6 @@ public final class SheetSelectionShape {
 
     private static RowKey rowAt(CommonSpreadSheet sheet, int row) {
         return row < 0 || row >= sheet.getRowCount() ? null : RowKey.of(row, sheet.getNodeAtViewRow(row));
-    }
-
-    private static RowKey rememberedRowAt(CommonSpreadSheet sheet, int row, int[] rememberedRows, Node[] rememberedNodes) {
-        if (rememberedRows != null && rememberedNodes != null && rememberedRows.length == rememberedNodes.length) {
-            int index = Arrays.binarySearch(rememberedRows, row);
-            if (index >= 0) return RowKey.of(row, rememberedNodes[index]);
-        }
-        return rowAt(sheet, row);
     }
 
     private static ColumnKey columnAt(CommonSpreadSheet sheet, int column) {

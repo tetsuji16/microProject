@@ -351,7 +351,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	/** View rows selected when last seen, and what each showed, so an update can find them again. */
 	private int[] rememberedRows = new int[0];
 	private Object[] rememberedIdentities = new Object[0];
-	private Node[] rememberedNodes = new Node[0];
 	/** What the row that Shift+click extends from showed, or null when that row was not selected. */
 	private Object rememberedAnchor;
 
@@ -360,14 +359,10 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (rows.length == 0)
 			return; // a cleared selection is kept apart: an update that clears it is what we undo
 		Object[] identities = new Object[rows.length];
-		Node[] nodes = new Node[rows.length];
 		for (int i = 0; i < rows.length; i++)
 			identities[i] = rowIdentity(rows[i]);
-		for (int i = 0; i < rows.length; i++)
-			nodes[i] = getNodeAtViewRow(rows[i]);
 		rememberedRows = rows;
 		rememberedIdentities = identities;
-		rememberedNodes = nodes;
 		int anchor = java.util.Arrays.binarySearch(rows, getSelectionModel().getAnchorSelectionIndex());
 		rememberedAnchor = anchor < 0 ? null : identities[anchor];
 	}
@@ -2265,18 +2260,9 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	 */
 	@Override
 	public void tableChanged(javax.swing.event.TableModelEvent event) {
-		if (event != null && event.getFirstRow() >= 0 && hasSelectionModel()
-				&& (event.getType() == javax.swing.event.TableModelEvent.INSERT
-					|| event.getType() == javax.swing.event.TableModelEvent.DELETE)) {
-			int[] selectedRows = getSelectedRows();
-			SheetSelectionShape selectionBeforeProjectionChange = java.util.Arrays.equals(selectedRows, rememberedRows)
-				? SheetSelectionShape.capture(this, rememberedRows, rememberedNodes) : SheetSelectionShape.capture(this);
-			super.tableChanged(event);
-			if (selectionBeforeProjectionChange != null && !selectionBeforeProjectionChange.isEmpty())
-				selectionBeforeProjectionChange.restore(this, true);
-			return;
-		}
-		if (event == null || event.getType() != javax.swing.event.TableModelEvent.UPDATE
+		// JTable already shifts selected rows on insertion. Replaying the selection
+		// during outline expansion can select the newly visible children too.
+		if (event == null || event.getType() == javax.swing.event.TableModelEvent.INSERT
 				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 || !hasSelectionModel()) {
 			super.tableChanged(event);
 			return;
@@ -2312,7 +2298,9 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		}
 		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
 		super.tableChanged(event);
-		if (getSelectedRowCount() != 0 || getRowCount() != rowCount || !hasSelectionModel())
+		// On deletion, keep only surviving identities. On update, repair only a cleared selection.
+		if (!hasSelectionModel() || getRowCount() != rowCount
+				|| (event.getType() == javax.swing.event.TableModelEvent.UPDATE && getSelectedRowCount() != 0))
 			return;
 		java.util.Map<Object, Integer> viewRows = new java.util.IdentityHashMap<>();
 		for (int row = 0; row < rowCount; row++) {
