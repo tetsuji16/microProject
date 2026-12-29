@@ -90,19 +90,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 		JobQueue previousSessionJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		SwingFileChooser.select();
-		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
-		AtomicInteger chooserFileNameCalls = new AtomicInteger();
-		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
-		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
-			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
-				chooserFileNameCalls.incrementAndGet();
-				return swingChooser.chooseFileName(save, selectedFileName, parent);
-			}
-			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
-				chooserFileNamesCalls.incrementAndGet();
-				return swingChooser.chooseFileNames(save, selectedFileName, parent);
-			}
-		});
 		Environment.setNewLook(true);
 
 		MainRibbonFrame[] frame = new MainRibbonFrame[1];
@@ -125,6 +112,21 @@ public final class GuiProjectWindow implements AutoCloseable {
 			frame[0].setVisible(true);
 			frame[0].toFront();
 			frame[0].requestFocus();
+		});
+		// FlatLaf installs its provider while the first frame initializes.
+		// Attach the counters afterwards so first-use and warm runs see the same calls.
+		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
+		AtomicInteger chooserFileNameCalls = new AtomicInteger();
+		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				chooserFileNameCalls.incrementAndGet();
+				return swingChooser.chooseFileName(save, selectedFileName, parent);
+			}
+			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+				chooserFileNamesCalls.incrementAndGet();
+				return swingChooser.chooseFileNames(save, selectedFileName, parent);
+			}
 		});
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);

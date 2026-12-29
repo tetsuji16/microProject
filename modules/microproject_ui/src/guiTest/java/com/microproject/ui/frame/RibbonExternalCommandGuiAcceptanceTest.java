@@ -1816,30 +1816,46 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			awaitWithWindowTrace(() -> visibleFileChooserDialog() != null,
 				() -> "File/Open did not show the Swing file chooser; providerStarted=" + chooserCallStarted.get()
 					+ ", providerReturned=" + chooserCallReturned.get() + "\n" + opening.summary());
-		}
-		Window escapeChooser = visibleFileChooserDialog();
-		GuiAcceptanceSupport.await(() -> {
-			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-			return owner != null && SwingUtilities.getWindowAncestor(owner) == escapeChooser;
-		}, "File/Open did not acquire keyboard focus");
-		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() == null,
-			"Escape did not cancel File/Open");
-		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
-			"Escape cancellation must not open a project");
+			Window escapeChooser = visibleFileChooserDialog();
+			GuiAcceptanceSupport.await(() -> {
+				Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+				return owner != null && SwingUtilities.getWindowAncestor(owner) == escapeChooser;
+			}, "File/Open did not acquire keyboard focus");
+			assertFallbackReady(escapeChooser);
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			awaitWithWindowTrace(() -> chooserCallReturned.get() && visibleFileChooserDialog() == null,
+				() -> "Escape did not cancel File/Open\n" + opening.summary());
+			assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
+				"Escape cancellation must not open a project");
 
-		clickBackstageOpenTile(robot);
-		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null,
-			"File/Open did not reopen after Escape cancellation");
-		Window cancelChooser = visibleFileChooserDialog();
-		AbstractButton cancel = findFileChooserCancelButton(cancelChooser);
-		assertTrue(cancel != null && cancel.isShowing(), "File/Open chooser has no visible Cancel button");
-		click(robot, cancel);
-		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() == null,
-			"Physical Cancel did not close File/Open");
-		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
-			"Cancel must not open a project");
+			chooserCallReturned.set(false);
+			clickBackstageOpenTile(robot);
+			GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null,
+				"File/Open did not reopen after Escape cancellation");
+			Window cancelChooser = visibleFileChooserDialog();
+			assertFallbackReady(cancelChooser);
+			AbstractButton cancel = findFileChooserCancelButton(cancelChooser);
+			assertTrue(cancel != null && cancel.isShowing(), "File/Open chooser has no visible Cancel button");
+			click(robot, cancel);
+			awaitWithWindowTrace(() -> chooserCallReturned.get() && visibleFileChooserDialog() == null,
+				() -> "Physical Cancel did not close File/Open\n" + opening.summary());
+			assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
+				"Cancel must not open a project");
+		}
+	}
+
+	private static void assertFallbackReady(Window window) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JFileChooser chooser = findFileChooser(window);
+			assertTrue(chooser.isShowing() && chooser.isEnabled(), "Cancel must target the visible chooser");
+			if (Environment.isWindows()) {
+				assertTrue(chooser.getUI() instanceof com.microproject.ui.util.WindowsSwingFallbackFileChooserUI,
+					"The real Open route must use the non-shell icon delegate");
+				assertEquals(Boolean.FALSE, chooser.getClientProperty("FileChooser.useShellFolder"),
+					"Native shell sorting must stay disabled on reopen");
+			}
+		});
 	}
 
 	/** #398: exercise Escape against the default Windows native chooser, not only FlatLaf's Swing fallback. */
