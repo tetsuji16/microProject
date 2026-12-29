@@ -115,6 +115,8 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		switch (commandId) {
 			case "welcome" -> welcome(args.get(0), result);
 			case "snapshot" -> snapshotInto(result);
+			case "observe-warm-association" -> observeWarmAssociation(args, result);
+			case "discard-warm-association" -> discardWarmAssociation(Path.of(args.get(0)), result);
 			case "await-rows" -> awaitRows(args, result);
 			case "edit-predecessor-2719" -> {
 				if (!"1".equals(args.get(1)) && !"1FS+1d".equals(args.get(1))) throw new IllegalArgumentException("Unexpected 2719 input");
@@ -234,6 +236,126 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		Map<String, Object> snapshot = onEdt(LegacyMpoProbe::readSheet);
 		if (snapshot == null) throw new IllegalStateException("No task sheet is displayed");
 		result.putAll(snapshot);
+	}
+
+	/** Read only the genuine shell-opened visible document; never invoke the Open command. */
+	private void observeWarmAssociation(List<String> args, Map<String, Object> result) throws Exception {
+		requireWarmAssociationScope(Path.of(args.get(0)));
+		Path expected = Path.of(args.get(0)).toRealPath();
+		Map<String, Object> observed = awaitValue("warm shell-opened document and visible named rows", 60, () -> {
+			JTable sheet = findTaskSheet();
+			if (sheet == null) return null;
+			Class<?> gm = Class.forName("com.microproject.ui.frame.GraphicManager", true, sheet.getClass().getClassLoader());
+			Object manager = gm.getMethod("getInstance", Component.class).invoke(null, sheet);
+			Object frame = call(manager, "getCurrentFrame");
+			if (frame == null || call(frame, "getTopSpreadSheet") != sheet) return null;
+			Object project = call(frame, "getProject");
+			String bound = (String)call(project, "getFileName");
+			if (bound == null || !Files.isSameFile(expected, Path.of(bound))) return null;
+			Map<String, Object> snapshot = readSheet();
+			if (snapshot == null) return null;
+			@SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>)snapshot.get("rows");
+			int nameColumn = columnOf(sheet, "Field.name");
+			for (String name : args.subList(1, args.size()))
+				if (!visibleAssociationRow(sheet, nameColumn, rows, name)) return null;
+			List<?> frames = (List<?>)call(call(manager, "getFrameManager"), "getDocumentFrames");
+			int owners = 0;
+			for (Object candidate : frames) {
+				Object model = call(candidate, "getProject");
+				if (model != null && call(model, "getFileName") instanceof String file
+						&& Files.isSameFile(expected, Path.of(file))) owners++;
+			}
+			Object portfolio = call(call(manager, "getProjectFactory"), "getPortfolio");
+			Collection<?> models = (Collection<?>)call(portfolio, "distinctProjects");
+			int registered = 0;
+			for (Object model : models)
+				if (call(model, "getFileName") instanceof String file && Files.isSameFile(expected, Path.of(file))) registered++;
+			snapshot.put("registeredOwnerCount", registered);
+			snapshot.put("registeredModelCount", models.size());
+			snapshot.put("ownerCount", owners);
+			snapshot.put("frameCount", frames.size());
+			snapshot.put("boundPath", Path.of(bound).toRealPath().toString());
+			snapshot.put("projectId", call(project, "getUniqueId"));
+			snapshot.put("projectIdentity", System.identityHashCode(project));
+			snapshot.put("frameIdentity", System.identityHashCode(frame));
+			snapshot.put("dirty", call(project, "needsSaving"));
+			snapshot.put("revision", call(call(project, "getMutationState"), "revision"));
+			Object history = call(project, "getUndoController");
+			snapshot.put("undo", call(history, "getUndoNames", 100));
+			snapshot.put("redo", call(history, "getRedoNames", 100));
+			return snapshot;
+		});
+		result.putAll(observed);
+	}
+
+	static boolean visibleAssociationRow(JTable sheet, int nameColumn, List<Map<String, Object>> rows, String name) {
+		return nameColumn >= 0 && rows.stream().anyMatch(row -> name.equals(row.get("name"))
+			&& row.get("start") instanceof String date && !date.isBlank()
+			&& sheet.getVisibleRect().intersects(sheet.getCellRect((Integer)row.get("row"), nameColumn, true)));
+	}
+
+	private static void requireWarmAssociationScope(Path path) throws Exception {
+		String fixture = System.getenv("MP_QA_WARM_ASSOCIATION_SCOPE");
+		if (fixture == null || !path.toRealPath().startsWith(Path.of(fixture).toRealPath()))
+			throw new IllegalStateException("Warm association receipt requires the owned diagnostic fixture");
+	}
+
+	/** Acknowledge only the actual matching owner's save-confirmation dialog, never Save. */
+	private void discardWarmAssociation(Path expected, Map<String, Object> result) throws Exception {
+		requireWarmAssociationScope(expected);
+		final String fileName = expected.getFileName().toString();
+		Object[] match = awaitValue("owned unsaved association confirmation", 15, () -> {
+			JTable sheet = findTaskSheet();
+			if (sheet == null) return null;
+			Class<?> gm = Class.forName("com.microproject.ui.frame.GraphicManager", true, sheet.getClass().getClassLoader());
+			Object manager = gm.getMethod("getInstance", Component.class).invoke(null, sheet);
+			Object frame = call(manager, "getCurrentFrame");
+			if (frame == null || call(frame, "getTopSpreadSheet") != sheet) return null;
+			Object project = call(frame, "getProject");
+			if (!Files.isSameFile(expected, Path.of((String)call(project, "getFileName")))
+					|| !Boolean.TRUE.equals(call(project, "needsSaving"))) return null;
+			Window owner = SwingUtilities.getWindowAncestor(sheet);
+			Class<?> messages = Class.forName("com.microproject.i18n.Messages", true, sheet.getClass().getClassLoader());
+			Method getString = messages.getMethod("getString", String.class);
+			String prefix = (String)getString.invoke(null, "Message.saveProjectBeforeClosing1");
+			String suffix = (String)getString.invoke(null, "Message.saveProjectBeforeClosing2");
+			Method format = messages.getMethod("format", String.class, Object[].class);
+			String expectedText = (String)format.invoke(null, "Format.threeParts", new Object[]{prefix, fileName, suffix});
+			List<Object[]> found = new ArrayList<>();
+			for (Window candidate : Window.getWindows()) {
+				if (!(candidate instanceof javax.swing.JDialog dialog) || !dialog.isShowing() || dialog.getOwner() != owner) continue;
+				List<javax.swing.JOptionPane> panes = new ArrayList<>();
+				collect(dialog, javax.swing.JOptionPane.class, panes);
+				for (var pane : panes) {
+					if (!expectedText.equals(pane.getMessage())
+							|| pane.getOptionType() != javax.swing.JOptionPane.YES_NO_CANCEL_OPTION) continue;
+					// PopupDialogSupport creates the options in Yes / No / Cancel
+					// order, with a stable mnemonic on the actual No button.
+					Object[] options = pane.getOptions();
+					if (options != null && options.length == 3 && options[1] instanceof AbstractButton button
+							&& button.getMnemonic() == KeyEvent.VK_N && button.isShowing() && button.isEnabled())
+						found.add(new Object[]{dialog, pane, button, expectedText});
+				}
+			}
+			return found.size() == 1 ? found.getFirst() : null;
+		});
+		result.put("expectedFile", expected.toRealPath().toString());
+		result.put("confirmedMessage", match[3]);
+		result.put("decision", "No");
+		result.put("passed", true);
+		// The normal UI can terminate the JVM immediately. Record the owned prompt
+		// and decision before delivering its standard button action.
+		write("discard-receipt.json", render(result));
+		onEdt(() -> {
+			var dialog = (javax.swing.JDialog)match[0];
+			var pane = (javax.swing.JOptionPane)match[1];
+			var button = (AbstractButton)match[2];
+			if (!dialog.isShowing() || !match[3].equals(pane.getMessage()) || !button.isShowing() || !button.isEnabled()
+					|| pane.getOptions() == null || pane.getOptions()[1] != button || button.getMnemonic() != KeyEvent.VK_N)
+				throw new IllegalStateException("The owned save prompt changed before acknowledgement");
+			button.doClick();
+			return null;
+		});
 	}
 
 	private void awaitRows(List<String> names, Map<String, Object> result) throws Exception {

@@ -6,6 +6,7 @@ param(
   [Parameter(ParameterSetName = 'Distribution')][switch] $RequireCanonicalAutoRecovery,
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedZipSha256,
   [switch] $RequireBackwardPlan,
+  [Parameter(ParameterSetName = 'RebuiltCandidate')][switch] $RequireWarmMpoAssociation,
   [Parameter(Mandatory, Position = 1)][string] $ZipPath,
   [Parameter(Mandatory, Position = 2)][string] $ExpectedUiJar,
   [Parameter(Mandatory, Position = 3)][string] $EvidenceDirectory
@@ -277,6 +278,10 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     $caseOrder += 'canonical2719'
   }
   if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
+  if ($RequireWarmMpoAssociation -and ($RequireBackwardPlan -or $RequireCanonicalAutoRecovery -or $env:MP_QA_2719_FULL -ceq '1')) {
+    throw 'The warm association diagnostic has its own disposable candidate route.'
+  }
+  if ($RequireWarmMpoAssociation) { $caseOrder = @('native-warm-association') }
   if ($RequireBackwardPlan) {
     # Add coverage; do not replace any of the selected installed journeys. The writer
     # classes come from the ZIP checked above; the expected dates are fixed separately
@@ -335,7 +340,7 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     expectedUiJarSha256 = $uiHash
     windowsTimeZone = [TimeZoneInfo]::Local.Id
     mpoJourneyCases = $caseOrder
-    scope = 'MSI install + selected journeys (sheet edit, Gantt link, CCPM indicator, Save As, exit, relaunch, reopen) + portable ZIP startup'
+    scope = if ($RequireWarmMpoAssociation) { 'Rebuilt MSI install + native warm .mpo association with unrelated dirty first document + portable ZIP startup' } else { 'MSI install + selected journeys (sheet edit, Gantt link, CCPM indicator, Save As, exit, relaunch, reopen) + portable ZIP startup' }
     msiIdentityScope = if ($identity.mode -eq 'Distribution') { 'MSI bytes matched the independently supplied distribution SHA-256; UI journey and cleanup results are separate.' } else { 'Rebuilt candidate only; not proof of distribution MSI identity.' }
   } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'package-provenance.json')
 
@@ -351,6 +356,11 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     }
     [ordered]@{ productCode = $productCode; installedLocation = $registered; productState = 5 } |
       ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'msi-registration.json')
+    if ($RequireWarmMpoAssociation) {
+      . (Join-Path $PSScriptRoot 'windows-candidate-warm-mpo.ps1')
+      Invoke-NativeWarmMpoAssociation -PackageRoot $installed -Workspace $workspace -Evidence $evidence `
+        -UiHash $uiHash -ProbeJar $probeJar -Fixture $legacyFixture
+    } else {
     # Case A: the legacy MPO fixture. Case B: a new project from the Welcome dialog.
     # Each case runs in two separate application processes of the same installed EXE.
     $journeyScript = Join-Path $PSScriptRoot 'invoke-installed-journey.ps1'
@@ -459,6 +469,7 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
       $caseSummary[$case] | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence "journey-$case-restart.json") -Encoding utf8
     }
     $caseSummary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Encoding utf8
+    }
   } finally {
     if ([int](Invoke-InstallerMember $installer 'ProductState' GetProperty @($productCode)) -eq 5) {
       # Recheck ownership even after an install failure, or if the registered

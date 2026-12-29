@@ -34,5 +34,19 @@ public final class LegacyMpoProbeTest {
 		String actual = (String) fieldId.invoke(null, table, 0);
 		if (!"Field.start".equals(actual)) throw new AssertionError("View column 0 resolved to " + actual);
 		System.out.println("PASS: visible start field resolves through the view column index");
+		JTable rows = new JTable(2, 1) {
+			@Override public java.awt.Rectangle getVisibleRect() { return new java.awt.Rectangle(0, 0, 300, 16); }
+		};
+		rows.setSize(300, 32);
+		var evidence = java.util.List.<java.util.Map<String, Object>>of(
+			java.util.Map.of("name", "visible", "row", 0, "start", "2030-06-03"),
+			java.util.Map.of("name", "hidden", "row", 1, "start", "2030-06-04"),
+			java.util.Map.of("name", "blank", "row", 0, "start", ""));
+		if (!LegacyMpoProbe.visibleAssociationRow(rows, 0, evidence, "visible")
+				|| LegacyMpoProbe.visibleAssociationRow(rows, 0, evidence, "hidden")
+				|| LegacyMpoProbe.visibleAssociationRow(rows, 0, evidence, "blank")
+				|| LegacyMpoProbe.visibleAssociationRow(rows, -1, evidence, "visible"))
+			throw new AssertionError("Association visibility oracle is not selective");
+		System.out.println("PASS: association observer distinguishes visible, hidden and missing cells");
 	}
 }
