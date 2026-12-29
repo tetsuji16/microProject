@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -31,16 +32,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
 import javax.swing.JComponent;
+import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.JMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.microproject.configuration.FieldDictionary;
 
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -55,6 +64,80 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.undo.DataFactoryUndoController;
 
 class SpreadSheetHierarchyNavigationTest {
+	@ParameterizedTest
+	@ValueSource(strings = {"name", "text", "other model"})
+	void reusedNameEditorLoadsTheEntireNextValueBeforeApplyingItsLimit(String target) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createHierarchyFixture();
+			SpreadSheet sheet = fixture.sheet();
+			var fields = FieldDictionary.getInstance();
+			sheet.setFieldArray(new ArrayList<>(List.of(fields.getFieldFromId("Field.id"),
+				fields.getFieldFromId("Field.name"), fields.getFieldFromId("Field.customText1"))));
+			sheet.getCache().update();
+			int row = findRow(sheet, fixture.firstChild());
+			int name = findNameColumn(sheet);
+			int text = ((SpreadSheetModel) sheet.getModel()).getModelColumnForField(fields.getFieldFromId("Field.customText1"));
+			SimpleEditor editor = new SimpleEditor(String.class);
+			editor.getTableCellEditorComponent(sheet, "short", true, row, name);
+			String saved = "長".repeat(253) + "𠮷";
+			boolean ordinarySheet = !target.equals("other model");
+			JTable next = ordinarySheet ? sheet : new JTable();
+			int column = target.equals("name") ? name : ordinarySheet ? sheet.convertColumnIndexToView(text) : 0;
+			JTextField field = (JTextField) editor.getTableCellEditorComponent(
+				next, saved, true, ordinarySheet ? row : 0, column);
+			assertEquals(saved, field.getText());
+			assertEquals(saved, editor.getCellEditorValue());
+			field.setCaretPosition(field.getText().length());
+			field.replaceSelection("X");
+			assertEquals(target.equals("name") ? saved : saved + "X", field.getText());
+		});
+	}
+
+	@Test
+	void actualNameCellLoadsStoredTextWithoutRunningItThroughTheEditLimit() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createHierarchyFixture();
+			SpreadSheet sheet = fixture.sheet();
+			String saved = "長".repeat(253) + "𠮷";
+			fixture.firstChild().setName(saved);
+			assertEquals(saved, fixture.firstChild().getName());
+			fixture.project().setDirty(false);
+			fixture.project().setGroupDirty(false);
+			var history = fixture.project().getUndoController();
+			history.discardAllEdits();
+			int row = findRow(sheet, fixture.firstChild());
+			int name = findNameColumn(sheet);
+			for (int attempt = 0; attempt < 2; attempt++) {
+				assertTrue(sheet.editCellAt(row, name));
+				var editor = (com.microproject.ui.view.spreadsheet.renderer.NameCellComponent) sheet.getEditorComponent();
+				JTextField field = (JTextField) editor.getTextComponent();
+				assertEquals(saved, field.getText());
+				field.setCaretPosition(saved.length());
+				field.replaceSelection("X");
+				assertEquals(saved, field.getText());
+				sheet.getCellEditor().cancelCellEditing();
+				assertEquals(saved, fixture.firstChild().getName());
+				assertFalse(fixture.project().isDirty() || fixture.project().isGroupDirty());
+				assertFalse(history.canUndo());
+			}
+			assertTrue(sheet.editCellAt(row, name));
+			var editor = (com.microproject.ui.view.spreadsheet.renderer.NameCellComponent) sheet.getEditorComponent();
+			JTextField field = (JTextField) editor.getTextComponent();
+			field.select(0, 1);
+			field.replaceSelection("");
+			String shortened = saved.substring(1);
+			assertEquals(shortened, field.getText());
+			assertTrue(sheet.commitPendingEntry());
+			assertEquals(shortened, fixture.firstChild().getName());
+			assertTrue(history.canUndo());
+			assertTrue(fixture.project().isDirty() || fixture.project().isGroupDirty());
+			history.undo();
+			assertEquals(saved, fixture.firstChild().getName());
+			history.redo();
+			assertEquals(shortened, fixture.firstChild().getName());
+		});
+	}
+
 	@Test
 	void ctrlArrowsRemainStandardSheetNavigationInTableAndEditor() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
