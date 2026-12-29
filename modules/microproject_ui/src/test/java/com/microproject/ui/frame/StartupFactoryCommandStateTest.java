@@ -37,13 +37,16 @@ import javax.swing.AbstractButton;
 import javax.swing.JPanel;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.microproject.ui.menu.MenuManager;
 
 class StartupFactoryCommandStateTest {
+	@RegisterExtension final GraphicManagerTestOwners owners = new GraphicManagerTestOwners();
+
 	@Test
 	void initializationWaitReturnsBeforeInitializationBegins() throws Exception {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 		CountDownLatch returned = new CountDownLatch(1);
 		Thread waiter = new Thread(() -> {
 			graphicManager.waitInitialization();
@@ -63,7 +66,7 @@ class StartupFactoryCommandStateTest {
 
 	@Test
 	void initializationWaitBlocksUntilFinishAndReturnsWhenNotified() throws Exception {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 		javax.swing.SwingUtilities.invokeAndWait(graphicManager::beginInitialization);
 		CountDownLatch returned = new CountDownLatch(1);
 		Thread waiter = new Thread(() -> {
@@ -85,7 +88,7 @@ class StartupFactoryCommandStateTest {
 
 	@Test
 	void interruptedInitializationWaitReturnsAndRestoresInterruptStatus() throws Exception {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 		javax.swing.SwingUtilities.invokeAndWait(graphicManager::beginInitialization);
 		CountDownLatch returned = new CountDownLatch(1);
 		AtomicBoolean interrupted = new AtomicBoolean();
@@ -109,14 +112,14 @@ class StartupFactoryCommandStateTest {
 
 	@Test
 	void buttonStateRefreshIsSafeBeforeTheFirstDocumentExists() {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 
 		assertDoesNotThrow(() -> graphicManager.setButtonState(null, null));
 	}
 
 	@Test
 	void localDesktopInitializationRestoresGlobalFileCommandsAfterStartupGate() {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 		MenuManager menuManager = graphicManager.getMenuManager();
 		createFileCommands(menuManager);
 
@@ -130,7 +133,7 @@ class StartupFactoryCommandStateTest {
 
 	@Test
 	void externalFileTabCommandsRemainEnabledWithoutAnOpenDocument() {
-		GraphicManager graphicManager = new GraphicManager(new JPanel());
+		GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 		MenuManager menuManager = graphicManager.getMenuManager();
 		createFileCommands(menuManager);
 

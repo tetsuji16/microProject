@@ -14,18 +14,21 @@ import javax.swing.JPanel;
 import javax.swing.Action;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.microproject.ui.menu.MenuActionConstants;
 
 import sun.misc.Unsafe;
 
 class GraphicManagerSaveStatusTest {
+	@RegisterExtension final GraphicManagerTestOwners owners = new GraphicManagerTestOwners();
+
 	@Test
 	void refreshSaveStatusHandlesAnActiveFrameBeforeItsProjectIsAttached() throws Exception {
 		DocumentFrame initializingFrame = allocateUninitializedDocumentFrame();
-		GraphicManager manager = new GraphicManager(new JPanel()) {
+		GraphicManager manager = owners.own(new GraphicManager(new JPanel()) {
 			@Override public DocumentFrame getCurrentFrame() { return initializingFrame; }
-		};
+		});
 
 		assertDoesNotThrow(() -> manager.refreshSaveStatus(false));
 		assertFalse(manager.getAction(MenuActionConstants.ACTION_SAVE_PROJECT).isEnabled(),
@@ -35,9 +38,9 @@ class GraphicManagerSaveStatusTest {
 	@Test
 	void ganttRibbonRefreshIgnoresAnActiveFrameBeforeItsProjectIsAttached() throws Exception {
 		DocumentFrame initializingFrame = allocateUninitializedDocumentFrame();
-		GraphicManager manager = new GraphicManager(new JPanel()) {
+		GraphicManager manager = owners.own(new GraphicManager(new JPanel()) {
 			@Override public DocumentFrame getCurrentFrame() { return initializingFrame; }
-		};
+		});
 		Action reportStyle = manager.getAction(MenuActionConstants.ACTION_REPORT_TABLE_BANDED_ROWS);
 		reportStyle.setEnabled(true);
 		reportStyle.putValue(Action.SELECTED_KEY, true);

@@ -39,17 +39,21 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.frame.GraphicManagerTestOwners;
 
 class DefaultFrameManagerTest {
+	@RegisterExtension final GraphicManagerTestOwners owners = new GraphicManagerTestOwners();
+
 	@Test
 	void projectSelectorActivatesTheSelectedOpenProjectFrame() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			TrackingPanel container = new TrackingPanel();
 			container.setLayout(new BorderLayout());
 			JPanel emptyPanel = new JPanel();
-			GraphicManager graphicManager = new GraphicManager(new JPanel());
+			GraphicManager graphicManager = owners.own(new GraphicManager(new JPanel()));
 			DefaultFrameManager frameManager = new DefaultFrameManager(container, emptyPanel, graphicManager);
 			TestNamedFrame firstProject = new TestNamedFrame("first", "First project");
 			TestNamedFrame secondProject = new TestNamedFrame("second", "Second project");
@@ -83,7 +87,7 @@ class DefaultFrameManagerTest {
 		SwingUtilities.invokeAndWait(() -> {
 			TrackingPanel container = new TrackingPanel();
 			container.setLayout(new BorderLayout());
-			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), new GraphicManager(container));
+			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), owners.own(new GraphicManager(container)));
 			TestNamedFrame current = new TestNamedFrame("current", "Current");
 			manager.addFrame(current);
 			int adds = container.addCount;
@@ -104,7 +108,7 @@ class DefaultFrameManagerTest {
 	void disposedFrameManagerRejectsQueuedDocumentWindowFocusCallbacks() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			TrackingPanel container = new TrackingPanel();
-			GraphicManager graphicManager = new GraphicManager(container);
+			GraphicManager graphicManager = owners.own(new GraphicManager(container));
 			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), graphicManager);
 			try {
 				java.lang.reflect.Method selector = DefaultFrameManager.class.getDeclaredMethod("getProjectComboBox");
@@ -125,7 +129,7 @@ class DefaultFrameManagerTest {
 		SwingUtilities.invokeAndWait(() -> {
 			TrackingPanel container = new TrackingPanel();
 			container.setLayout(new BorderLayout());
-			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), new GraphicManager(new JPanel()));
+			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), owners.own(new GraphicManager(new JPanel())));
 			TestNamedFrame first = new TestNamedFrame("first", "First");
 			TestNamedFrame second = new TestNamedFrame("second", "Second");
 			manager.addFrame(first);
@@ -152,7 +156,7 @@ class DefaultFrameManagerTest {
 		SwingUtilities.invokeAndWait(() -> {
 			TrackingPanel container = new TrackingPanel();
 			container.setLayout(new BorderLayout());
-			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), new GraphicManager(container));
+			DefaultFrameManager manager = new DefaultFrameManager(container, new JPanel(), owners.own(new GraphicManager(container)));
 			manager.addFrame(new TestNamedFrame("one", "One"));
 			manager.addFrame(new TestNamedFrame("two", "Two"));
 
