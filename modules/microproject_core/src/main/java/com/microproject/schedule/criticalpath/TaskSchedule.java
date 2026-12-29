@@ -35,6 +35,7 @@ import java.util.logging.Logger;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 
 import com.microproject.datatype.Duration;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.node.Node;
 import com.microproject.association.Association;
 import com.microproject.association.AssociationList;
@@ -477,6 +478,10 @@ public final class TaskSchedule implements Cloneable {
 					dep = dependency.calcDependencyDate(forward,newBegin,newEnd,useSooner); // calculate it and store off value
 					if (dependencyCount > 1) // can't just set date directly because more than one
 						dep = needsCalculation; // it will need to be calculated later
+				} else if (forward && preservesEarlierStart(dependencyTask, newBegin)) {
+					// A synthetic project-start link must agree with recomputing the empty
+					// predecessor list. The task's own start window supplies its date.
+					dep = 0L;
 				}
 				dependencyTaskSchedule.setDependencyDate(dep);
 				dependencyTask.setCalculationStateCount(context.stateCount); // need to process successor(predecessor) later on in pass
@@ -563,6 +568,18 @@ public final class TaskSchedule implements Cloneable {
 		setRawDuration(duration);
 	}	
 	
+	private static boolean preservesEarlierStart(Task task, long boundary) {
+		if (!(task instanceof NormalTask normal) || task.getConstraintTypeKind() != ConstraintType.Kind.SNET
+				|| task.getConstraintDate() <= 0L || task.getConstraintDate() >= boundary
+				|| task.getStart() != task.getConstraintDate() || task.getActualStart() != 0L
+				|| task.getWbsParentTask() != null || task.isWbsParent() || task.isInSubproject()
+				|| task.isExternal() || task.isManuallyScheduled() || normal.hasRealAssignments()
+				|| Duration.millis(task.getLevelingDelay()) != 0L)
+			return false;
+		Long input = task.getOwningProject().getNativeScheduleInput();
+		return input != null && input == boundary && task.getOwningProject().isForward();
+	}
+
 /**
  * Calculate the date which predecessors(successors) push this task to start by looping thru all of its predecesors(succ) and choosing the max value
  * @return max date
