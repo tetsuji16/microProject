@@ -152,6 +152,8 @@ and microProject's own automation and extensions remain in scope. Details: the
 
 ## Build from source
 
+For the optional local, read-only MCP server, see the [English/Japanese setup guide](docs/mcp-stdio.md).
+
 Requirements:
 
 - Windows, Linux, or macOS with a full JDK **25 or newer** that includes
