@@ -63,19 +63,33 @@ public final class EditSupport {
 	}
 
 	static boolean permitsReplay(UndoableEdit edit, boolean undo) {
-		return !(edit instanceof ReplayPreflight guard) || guard.permitsReplay(undo);
+		return ResourceFieldHistoryOwnership.permits(edit)
+			&& (!(edit instanceof ReplayPreflight guard) || guard.permitsReplay(undo));
 	}
 
 	/** A history preview owns no mutation: the controller still revalidates under its actual command lock. */
 	public static ReplayPreflight userReplayGuard(UndoableEdit edit) {
+		if (ResourceFieldHistoryOwnership.has(edit) && !ResourceFieldHistoryOwnership.permits(edit)) {
+			return new ReplayPreflight() {
+				@Override public boolean permitsReplay(boolean undo) { return EditSupport.permitsReplay(edit, undo); }
+				@Override public String refusalMessageKey() { return "Message.resourceHistoryOwnerChanged"; }
+			};
+		}
 		return edit instanceof ReplayPreflight guard && guard.refusalMessageKey() != null ? guard : null;
 	}
 
 
 	/** One command with several edits; it names its tasks when every edit does (#2450). */
-	private static class CommandEdit extends CompoundEdit implements UndoEditTargets.Targeted {
+	private static class CommandEdit extends CompoundEdit implements UndoEditTargets.Targeted, ResourceFieldHistoryOwnership {
 		private static final long serialVersionUID = 1L;
-
+		private transient volatile boolean retiredWhileApplied;
+		@Override public void markRetiredWhileApplied() { retiredWhileApplied = true; }
+		@Override public boolean retiredWhileApplied() { return retiredWhileApplied; }
+		@Override public boolean hasResourceFieldHistory() { return ResourceFieldHistoryOwnership.hasAny(edits); }
+		@Override public boolean permitsResourceFieldReplay() { return ResourceFieldHistoryOwnership.permitsAll(edits); }
+		@Override public boolean whollyDetachedFrom(com.microproject.model.resource.ResourcePool previous) {
+			return ResourceFieldHistoryOwnership.whollyDetached(edits, previous);
+		}
 		@Override
 		public java.util.Collection<?> editTargets() {
 			return UndoEditTargets.union(new ArrayList<>(edits));
@@ -83,6 +97,7 @@ public final class EditSupport {
 
 		@Override
 		public void undo() {
+			if (!permitsResourceFieldReplay()) throw new javax.swing.undo.CannotUndoException();
 			try {
 				super.undo();
 			} catch (RuntimeException | Error failure) {
@@ -93,6 +108,7 @@ public final class EditSupport {
 
 		@Override
 		public void redo() {
+			if (!permitsResourceFieldReplay()) throw new javax.swing.undo.CannotRedoException();
 			try {
 				super.redo();
 			} catch (RuntimeException | Error failure) {
@@ -441,7 +457,7 @@ public final class EditSupport {
 		if (failure != null) throw new IllegalStateException("Undo observer failed", failure);
 	}
 
-	private void fireHistorySettled() {
+	void fireHistorySettled() {
 		EditListener[] snapshot = listeners.toArray(new EditListener[0]);
 		Throwable failure = null;
 		for (EditListener listener : snapshot) {

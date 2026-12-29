@@ -33,6 +33,7 @@ import javax.swing.undo.UndoManager;
 import javax.swing.undo.UndoableEdit;
 
 import com.microproject.node.Node;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.model.NodeModel;
 import com.microproject.util.Environment;
 
@@ -89,6 +90,29 @@ public class UndoController extends UndoManager implements EditListener{
 	public synchronized void end() {
 		historyStructureVersion++;
 		super.end();
+	}
+
+	/** Read-only receipt captured at the accepted pool ownership boundary. */
+	synchronized List<UndoableEdit> detachedResourceHistory(ResourcePool previous) {
+		return edits.stream().filter(edit -> ResourceFieldHistoryOwnership.whollyDetached(edit, previous)).toList();
+	}
+
+	/** Remove only the exact previously identified stale standalone/whole-resource steps.
+	 * Swing's own trim adjusts both Undo and Redo cursors; later edits are not in the receipt. */
+	void retireResourceHistory(List<UndoableEdit> receipt) {
+		boolean changed = false;
+		synchronized (this) {
+			for (int i = edits.size() - 1; i >= 0; i--) {
+				UndoableEdit edit = edits.get(i);
+				if (receipt.stream().anyMatch(candidate -> candidate == edit)) {
+					if (edit.canUndo() && edit instanceof ResourceFieldHistoryOwnership owner)
+						owner.markRetiredWhileApplied();
+					trimEdits(i, i);
+					changed = true;
+				}
+			}
+		}
+		if (changed) editSupport.fireHistorySettled();
 	}
 
 	public EditSupport getEditSupport() {
@@ -163,7 +187,7 @@ public class UndoController extends UndoManager implements EditListener{
 
 		/** Whether an edit of the session is in effect; one that the user took back with Undo is not. */
 		public synchronized boolean hasEdits() {
-			return recorded.stream().anyMatch(UndoableEdit::canUndo);
+			return recorded.stream().anyMatch(edit -> edit.canUndo() || ResourceFieldHistoryOwnership.retiredApplied(edit));
 		}
 
         /** Settle a private batch as one history step and enroll that step, not its provisional
@@ -183,9 +207,7 @@ public class UndoController extends UndoManager implements EditListener{
                 if (mine.size()>1) {
                     tail.clear();
                     String name=mine.getLast().getPresentationName();
-                    UndoManager compound=new UndoManager() {
-                        @Override public String getPresentationName() { return name; }
-                    };
+                    UndoManager compound = new DialogCommandEdit(name);
                     compound.setLimit(-1);
                     for (var edit:mine) compound.addEdit(edit);
                     compound.end();
@@ -206,16 +228,23 @@ public class UndoController extends UndoManager implements EditListener{
 		/**
 		 * Undoes the edits of the session and leaves nothing to redo.
 		 *
-		 * @return false when a later edit from elsewhere is in the way, so that some edits of the session remain
+		 * @return false when an edit remains applied (a later edit, retired history, or guarded refusal)
 		 */
 		public boolean rollback() {
 			List<UndoableEdit> mine = close();
 			boolean complete = true;
 			for (UndoableEdit edit : mine.reversed()) {
+				if (ResourceFieldHistoryOwnership.retiredApplied(edit)) {
+					complete = false;
+					break;
+				}
 				if (!edit.canUndo()) continue; // the user took it back already
 				complete = editToBeUndone() == edit && UndoController.this.canUndo();
 				if (!complete) break;
 				UndoController.this.undo();
+				// A guarded replay may return normally without moving the history cursor.
+				complete = !edit.canUndo() && editToBeUndone() != edit;
+				if (!complete) break;
 			}
 			synchronized (UndoController.this) {
 				// the undone session edits are no longer redoable
@@ -233,7 +262,32 @@ public class UndoController extends UndoManager implements EditListener{
 		private synchronized List<UndoableEdit> close() {
 			open = false;
 			editSupport.removeEditListener(this);
-			return new ArrayList<>(recorded);
+			var result = new ArrayList<>(recorded);
+			recorded.clear(); // A completed session must not retain retired resource edits.
+			return result;
+		}
+	}
+
+	private static final class DialogCommandEdit extends UndoManager implements ResourceFieldHistoryOwnership {
+		private static final long serialVersionUID = 1L;
+		private final String name;
+		private transient volatile boolean retiredWhileApplied;
+		@Override public void markRetiredWhileApplied() { retiredWhileApplied = true; }
+		@Override public boolean retiredWhileApplied() { return retiredWhileApplied; }
+		private DialogCommandEdit(String name) { this.name = name; }
+		@Override public String getPresentationName() { return name; }
+		@Override public boolean hasResourceFieldHistory() { return ResourceFieldHistoryOwnership.hasAny(edits); }
+		@Override public boolean permitsResourceFieldReplay() { return ResourceFieldHistoryOwnership.permitsAll(edits); }
+		@Override public boolean whollyDetachedFrom(ResourcePool previous) {
+			return ResourceFieldHistoryOwnership.whollyDetached(edits, previous);
+		}
+		@Override public void undo() {
+			if (!permitsResourceFieldReplay()) throw new javax.swing.undo.CannotUndoException();
+			super.undo();
+		}
+		@Override public void redo() {
+			if (!permitsResourceFieldReplay()) throw new javax.swing.undo.CannotRedoException();
+			super.redo();
 		}
 	}
 

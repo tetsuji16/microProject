@@ -1172,12 +1172,20 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	/** Publishes a committed resource-pool binding change, never an intermediate assignment. */
 	public void publishResourcePoolBindingChange(ResourcePool previous, ResourcePool expected) {
 		if (previous == expected) return;
-		com.microproject.transaction.ProjectMutationState.coordinated(() ->
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			// Only the original pool's exact history owner may retire its detached
+			// resource edits. Capture before publication so a subsequent edit is never
+			// removed, and let rollback withdraw the receipt with the event.
+			if (previous != null && undoController != null && undoController.getDataFactory() == this
+					&& previous.getUndoController() == undoController)
+				com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
+					undoController.prepareDetachedResourceHistoryRetirement(previous));
 			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(() -> {
 				if (getResourcePool() != expected) return;
 				ProjectEvent event = new ProjectEvent(this, ProjectEvent.Kind.RESOURCE_POOL_CHANGED, this, previous);
 				for (ProjectListener listener : projectListenerList) listener.resourcePoolChanged(event);
-			}));
+			});
+		});
 	}
 
 	/** Shared-pool metadata snapshot used only while atomically resolving a stored pool reference. */
