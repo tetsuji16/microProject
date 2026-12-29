@@ -84,6 +84,42 @@ class RibbonMeasuredPriorityCompactionTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "en", "ja" })
+	void tabSwitchingKeepsTheMeasuredRibbonHeightAtAStableWidth(String language) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var previousLaf = UIManager.getLookAndFeel();
+			try {
+				FlatLightLaf.setup();
+				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.forLanguageTag(language));
+				var buttons = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles);
+				var factory = new SwingRibbonFactory(new MenuRibbonCommandSource(buttons), bundles);
+				JPanel host = factory.createPanel(MenuManager.STANDARD_RIBBON, () -> { });
+				var ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+				ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
+				int width = UIScale.scale(1584);
+				assertTrue(ribbon.selectTab("TaskRibbonTask"), language + " could not expose TaskRibbonTask");
+				resize(host, width);
+				int reservedHeight = ribbon.getPreferredSize().height;
+				assertTrue(ribbon.selectTab("ViewRibbonTask"), language + " could not expose ViewRibbonTask");
+				resize(host, width);
+				assertEquals(reservedHeight, ribbon.getPreferredSize().height,
+					language + " selecting ViewRibbonTask must keep the measured ribbon height");
+				for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
+					if ("FileRibbonTask".equals(tab)) continue;
+					assertTrue(ribbon.selectTab(tab), language + " could not expose " + tab);
+					resize(host, width);
+					assertEquals(reservedHeight, ribbon.getPreferredSize().height,
+						language + " selecting " + tab + " must keep the measured ribbon height");
+				}
+			} finally {
+				try { UIManager.setLookAndFeel(previousLaf); }
+				catch (Exception failure) { throw new AssertionError("restore test look and feel", failure); }
+			}
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "en", "ja" })
 	void sharedCompactionKeepsAllTabCommandAndKeyTipTargetsAcrossNarrowAndWideWidths(String language) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var previousLaf = UIManager.getLookAndFeel();
