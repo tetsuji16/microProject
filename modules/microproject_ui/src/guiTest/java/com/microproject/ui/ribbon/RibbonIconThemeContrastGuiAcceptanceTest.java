@@ -5,6 +5,7 @@
  ******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -217,14 +218,27 @@ class RibbonIconThemeContrastGuiAcceptanceTest {
 			&& Math.abs(expected.getBlue() - actual.getBlue()) <= tolerance;
 	}
 
+	@Test
+	void measuringIconInkKeepsSwingOnEdt() {
+		BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+		pixel.setRGB(0, 0, Color.BLUE.getRGB());
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		assertNotNull(recorder.directory(), "GUI recorder must be active");
+		assertEquals(Color.BLUE, dominantInk(new javax.swing.ImageIcon(pixel)));
+		assertEquals(0, recorder.count("edt-violation"));
+	}
+
 	private static Color dominantInk(Icon icon) {
-		BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
-		java.awt.Graphics2D graphics = image.createGraphics();
-		try {
-			icon.paintIcon(new JLabel(), graphics, 0, 0);
-		} finally {
-			graphics.dispose();
-		}
+		BufferedImage image = onEdt(() -> {
+			BufferedImage target = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+			java.awt.Graphics2D graphics = target.createGraphics();
+			try {
+				icon.paintIcon(new JLabel(), graphics, 0, 0);
+			} finally {
+				graphics.dispose();
+			}
+			return target;
+		});
 		Map<Integer, Integer> colors = new HashMap<>();
 		for (int y = 0; y < image.getHeight(); y++) {
 			for (int x = 0; x < image.getWidth(); x++) {
