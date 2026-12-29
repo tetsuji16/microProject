@@ -1008,6 +1008,9 @@ class ResourceLevelingServiceTest {
 		plan.apply(undo.getEditSupport());
 		assertTrue(second.getLevelingDelay() > 0L);
 		assertTrue(undo.canUndo());
+		assertThrows(IllegalStateException.class, plan::apply,
+			"the captured preview is stale after its first successful apply");
+		assertTrue(second.getLevelingDelay() > 0L, "a stale reapply must not disturb the committed result");
 		undo.undo();
 		assertEquals(0L, second.getLevelingDelay());
 		undo.redo();
