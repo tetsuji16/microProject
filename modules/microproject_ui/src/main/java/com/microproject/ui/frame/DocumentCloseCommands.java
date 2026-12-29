@@ -204,11 +204,13 @@ final class DocumentCloseCommands {
 			}
 			frame.onClose();
 			manager.forgetFocusAfterQuestion(frame);
-			DocumentFrame survivor = manager.getCurrentFrame();
-			if (survivor != null && survivor != frame && survivor.getProject().getResourcePool() == project.getResourcePool())
+		}
+		// Detach the retired history listener from every surviving view of this pool,
+		// including an inactive document or a different window manager.
+		for (DocumentFrame survivor : List.copyOf(manager.getOpenDocumentFrames())) {
+			if (survivor != frame && survivor.getProject() != null
+					&& survivor.getProject().getResourcePool() == project.getResourcePool())
 				survivor.refreshUndoButtonsSafely();
-
-
 		}
 		manager.getMenuManager().setActionEnabled(GraphicManager.ACTION_OPEN_PROJECT,true); // no matter what, you can open a project after closing, since if you closed resource pool you can open after
 		manager.getMenuManager().setActionEnabled(GraphicManager.ACTION_RECENT_PROJECTS,true);
