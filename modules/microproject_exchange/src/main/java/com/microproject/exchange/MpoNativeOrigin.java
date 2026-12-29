@@ -42,7 +42,7 @@ final class MpoNativeOrigin {
 				|| project.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return null;
 			if (!("1:" + input).equals(rawBoundary(xml))) return null;
 			Evidence ordinary = ordinaryEvidence(project, input);
-			return ordinary != null ? ordinary : authoredEarlierEvidence(project, input);
+			return ordinary != null ? ordinary : authoredEarlierEvidence(project, input, xml);
 		} catch (RuntimeException unsupported) {
 			return null; // optional evidence; ordinary save remains available
 		}
@@ -75,23 +75,35 @@ final class MpoNativeOrigin {
 
 	/**
 	 * A separate, narrow declaration for an explicitly moved ordinary leaf,
-	 * without links or other schedules that could explain an earlier date.
+	 * with only ordinary same-owner neutral peers and local zero-lag FS links.
 	 * The negative-lead declaration above retains its original gate.
 	 */
-	private static Evidence authoredEarlierEvidence(Project project, long input) {
+	private static Evidence authoredEarlierEvidence(Project project, long input, byte[] xml) {
+		// A local task's negative model ID is not the positive UID written to native XML.
+		// Require the actual export identity mapping before admitting that authored origin.
+		if (project.getTaskList().stream().anyMatch(task -> task.getUniqueId() < 0L)
+				&& !hasCompleteExportedTaskIdentities(project, xml)) return null;
 		boolean earlier = false;
 		boolean authored = false;
+		boolean earlierActual = false;
+		boolean expandedPeers = false;
 		for (var task : project.getTaskList()) {
 			if (!(task instanceof com.microproject.model.task.NormalTask normal) || task.getOwningProject() != project
-				|| task.getUniqueId() <= 0L || task.isExternal() || task.isSubproject() || task.isSummary()
+				|| task.getUniqueId() == 0L || task.isExternal() || task.isSubproject() || task.isSummary()
 				|| task.isInactiveTask() || task.isManuallyScheduled() || normal.isDurationPinnedByScheduleEdit()
 				|| task.isMilestone() || normal.hasHistoricalFlatSchedule()
 				|| com.microproject.datatype.Duration.millis(task.getLevelingDelay()) != 0L
 				|| !normal.getTaskSplitIntervals().isEmpty() || task.getEffectiveWorkCalendar() != project.getEffectiveWorkCalendar()
-				|| !task.getPredecessorList().isEmpty() || !task.getSuccessorList().isEmpty()) return null;
+				|| !ordinaryAuthoredLinks(project, task, input)) return null;
+			if (!task.getPredecessorList().isEmpty() || !task.getSuccessorList().isEmpty()) expandedPeers = true;
 			if (task.getStart() >= input) {
-				if (task.getActualStart() != 0L || normal.hasRealAssignments()) return null;
-				if (task.getConstraintType() == com.microproject.schedule.ConstraintType.ASAP && task.getConstraintDate() == 0L) continue;
+				if (task.getActualStart() != 0L) return null;
+				if (task.getConstraintType() == com.microproject.schedule.ConstraintType.ASAP && task.getConstraintDate() == 0L) {
+					if (!ordinaryNeutralAssignments(project, normal, input)) return null;
+					if (normal.hasRealAssignments()) expandedPeers = true;
+					continue;
+				}
+				if (normal.hasRealAssignments() || !task.getPredecessorList().isEmpty() || !task.getSuccessorList().isEmpty()) return null;
 				// Recalculation may legitimately normalize a planned SNET row back to the project start.
 				// Keep a passive declaration so a later explicit edit still has its authored anchor.
 				if (task.getStart() != input || task.getConstraintTypeKind() != com.microproject.schedule.ConstraintType.Kind.SNET
@@ -108,13 +120,68 @@ final class MpoNativeOrigin {
 					|| !normal.hasRealAssignments() || normal.getAssignments().size() != 1
 					|| !(normal.getAssignments().iterator().next() instanceof com.microproject.model.assignment.Assignment assignment)
 					|| assignment.getTask() != task || assignment.getResource() == null || !assignment.getResource().isLabor()
+					|| project.getResourcePool().getResourceList().stream().noneMatch(resource -> resource == assignment.getResource())
 					|| assignment.hasHistoricalFlatWork() || assignment.getActualWork(null) <= 0L
 					|| assignment.getActualStart() != task.getActualStart()) return null;
+				earlierActual = true;
 			}
 			earlier = true;
 			authored = true;
 		}
-		return authored ? new Evidence(input, false, earlier) : null;
+		return authored && (!expandedPeers || earlierActual) ? new Evidence(input, false, earlier) : null;
+	}
+
+	private static boolean ordinaryNeutralAssignments(Project project, com.microproject.model.task.NormalTask task, long input) {
+		if (!task.hasRealAssignments()) return true;
+		for (Object candidate : task.getAssignments()) {
+			if (!(candidate instanceof com.microproject.model.assignment.Assignment assignment)
+					|| assignment.getTask() != task || assignment.getOwningProject() != project
+					|| assignment.getResource() == null || !assignment.getResource().isLabor()
+					|| project.getResourcePool().getResourceList().stream().noneMatch(resource -> resource == assignment.getResource())
+					|| assignment.hasHistoricalFlatWork() || assignment.getActualStart() != 0L
+					|| assignment.getActualFinish() != 0L || assignment.getActualWork(null) != 0L
+					|| assignment.getRemainingWork(null) != assignment.getWork(null) || assignment.getDelay() != 0L
+					|| assignment.getStart() < input) return false;
+		}
+		return true;
+	}
+
+	private static boolean ordinaryAuthoredLinks(Project project, com.microproject.model.task.Task task, long input) {
+		for (Object candidate : task.getPredecessorList())
+			if (!(candidate instanceof com.microproject.model.dependency.Dependency dependency)
+					|| dependency.getSuccessor() != task || !ordinaryAuthoredLink(project, dependency, input)) return false;
+		for (Object candidate : task.getSuccessorList())
+			if (!(candidate instanceof com.microproject.model.dependency.Dependency dependency)
+					|| dependency.getPredecessor() != task || !ordinaryAuthoredLink(project, dependency, input)) return false;
+		return true;
+	}
+
+	private static boolean ordinaryAuthoredLink(Project project, com.microproject.model.dependency.Dependency dependency, long input) {
+		// An ordinary FS successor at/after the authored boundary cannot account for an
+		// earlier task. Every earlier row still has to prove its explicit input separately.
+		return !dependency.isCrossProject()
+				&& dependency.getDependencyKind() == com.microproject.model.dependency.DependencyType.Kind.FS
+				&& dependency.getLag() == 0L
+				&& dependency.getPredecessor() instanceof com.microproject.model.task.Task predecessor
+				&& predecessor.getOwningProject() == project
+				&& dependency.getSuccessor() instanceof com.microproject.model.task.Task successor
+				&& successor.getOwningProject() == project && successor.getStart() >= input;
+	}
+
+	private static boolean hasCompleteExportedTaskIdentities(Project project, byte[] xml) {
+		try {
+			var identities = MpoSidecarJson.readTaskIdentities(
+				MpoSidecarJson.taskIdentitiesFor(project, xml).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			Set<Long> sourceIds = new java.util.HashSet<>(), exportedIds = new java.util.HashSet<>();
+			for (var task : project.getTaskList()) {
+				long id = task.getUniqueId();
+				Long exported = identities.get(id);
+				if (id == 0L || !sourceIds.add(id) || exported == null || exported <= 0L || !exportedIds.add(exported)) return false;
+			}
+			return true;
+		} catch (IOException invalidMapping) {
+			return false; // No optional override without a valid export identity receipt.
+		}
 	}
 
 	static Long eligible(Project project, byte[] projection) {
