@@ -54,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -63,6 +64,7 @@ import java.util.zip.ZipInputStream;
 
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
+import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.Action;
 import javax.swing.JCheckBox;
@@ -74,6 +76,7 @@ import javax.swing.UIManager;
 import javax.swing.JFrame;
 import javax.swing.JTabbedPane;
 import javax.swing.JScrollPane;
+import javax.swing.JRootPane;
 import javax.swing.JSplitPane;
 import javax.swing.JMenuItem;
 import javax.swing.JMenu;
@@ -3929,6 +3932,36 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		});
 	}
 
+	@Test
+	void classicMenuSetupKeepsSwingMutationsOnEdt() {
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		assertNotNull(recorder.directory(), "the local EDT recorder must be active for this test");
+		int before = recorder.count("edt-violation");
+		JRootPane rootPane = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(JRootPane::new);
+		Action action = new javax.swing.AbstractAction() {
+			@Override public void actionPerformed(java.awt.event.ActionEvent event) { }
+		};
+		JMenu root = installClassicMenu(() -> rootPane, "Task", "TaskModeManual", () -> action, rootPane::revalidate);
+		assertEquals("TaskModeManual", com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+			() -> root.getItem(0).getActionCommand()));
+		assertEquals(before, recorder.count("edt-violation"), "classic menu fixture setup must stay on the EDT");
+	}
+
+	private static JMenu installClassicMenu(Supplier<JRootPane> rootPaneSupplier, String title, String commandId,
+			Supplier<Action> actionSupplier, Runnable validate) {
+		return com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			JMenuBar bar = new JMenuBar();
+			JMenu root = new JMenu(title);
+			JMenuItem item = new JMenuItem(actionSupplier.get());
+			item.setActionCommand(commandId);
+			root.add(item);
+			bar.add(root);
+			rootPaneSupplier.get().setJMenuBar(bar);
+			validate.run();
+			return root;
+		});
+	}
+
 	private static int onEdtInt(java.util.function.IntSupplier value) throws Exception {
 		int[] result = new int[1];
 		SwingUtilities.invokeAndWait(() -> result[0] = value.getAsInt());
@@ -5691,18 +5724,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskModeMenuRouteUsesVisibleMenuItemAndSharedMutationFixture() throws Exception {
 		runTaskModePhysicalRoute("menu", context -> {
-			JMenuBar bar = new JMenuBar();
-			JMenu root = new JMenu("Task");
-			JMenuItem taskMode = new JMenuItem(manager.getMenuManager().getActionFromId("TaskModeManual"));
-			taskMode.setActionCommand("TaskModeManual");
-			root.add(taskMode);
-			bar.add(root);
-			window.setJMenuBar(bar);
-			window.validate();
-			GuiAcceptanceSupport.await(root::isShowing, "Task Mode menu root did not become visible");
+			JMenu root = installClassicMenu(window::getRootPane, "Task", "TaskModeManual",
+				() -> manager.getMenuManager().getActionFromId("TaskModeManual"), window::validate);
+			GuiAcceptanceSupport.await(() -> onEdtBoolean(root::isShowing), "Task Mode menu root did not become visible");
 			click(context.robot(), root);
-			JMenuItem item = GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "TaskModeManual");
-			GuiAcceptanceSupport.await(item::isEnabled, "Task Mode menu item remained disabled");
+			JMenuItem item = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+				() -> GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "TaskModeManual"));
+			GuiAcceptanceSupport.await(() -> onEdtBoolean(item::isEnabled), "Task Mode menu item remained disabled");
 			click(context.robot(), item);
 			return null;
 		});
@@ -5801,15 +5829,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void markOnTrackMenuRouteUsesSharedMutationFixture() throws Exception {
 		runProgressPhysicalRoute("mark-menu", c -> {
-			JMenuBar bar = new JMenuBar();
-			JMenu root = new JMenu("Task");
-			JMenuItem item = new JMenuItem(manager.getMenuManager().getActionFromId("MarkOnTrack"));
-			item.setActionCommand("MarkOnTrack");
-			root.add(item); bar.add(root); window.setJMenuBar(bar); window.validate();
-			GuiAcceptanceSupport.await(root::isShowing, "Mark on Track menu root did not become visible");
+			JMenu root = installClassicMenu(window::getRootPane, "Task", "MarkOnTrack",
+				() -> manager.getMenuManager().getActionFromId("MarkOnTrack"), window::validate);
+			GuiAcceptanceSupport.await(() -> onEdtBoolean(root::isShowing), "Mark on Track menu root did not become visible");
 			click(c.robot(), root);
-			JMenuItem visible = GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "MarkOnTrack");
-			GuiAcceptanceSupport.await(visible::isEnabled, "Mark on Track menu item remained disabled for a selected task");
+			JMenuItem visible = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+				() -> GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "MarkOnTrack"));
+			GuiAcceptanceSupport.await(() -> onEdtBoolean(visible::isEnabled), "Mark on Track menu item remained disabled for a selected task");
 			click(c.robot(), visible);
 			return null;
 		}, () -> contextTask().getPercentComplete() != initialPercentComplete,
@@ -5959,13 +5985,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).containsAll(List.of(task, selectedPeer))
 				&& !manager.getCurrentFrame().getSelectedImpls(false).contains(unselected),
 			"Physical multi-selection did not select only the two Update Project target tasks");
-		JMenuBar bar = new JMenuBar(); JMenu root = new JMenu("Project");
-		JMenuItem item = new JMenuItem(manager.getMenuManager().getActionFromId("UpdateProject"));
-		item.setActionCommand("UpdateProject"); root.add(item); bar.add(root); window.setJMenuBar(bar); window.validate();
-		GuiAcceptanceSupport.await(root::isShowing, "Update Project menu root did not become visible");
+		JMenu root = installClassicMenu(window::getRootPane, "Project", "UpdateProject",
+			() -> manager.getMenuManager().getActionFromId("UpdateProject"), window::validate);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(root::isShowing), "Update Project menu root did not become visible");
 		GuiCommandAcceptanceFixture.verifyDeferredDialog("UpdateProject", () -> {
 			click(robot, root);
-			click(robot, GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "UpdateProject"));
+			JMenuItem item = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(
+				() -> GuiPhysicalRouteAdapter.visiblePopupItem(root.getPopupMenu(), "UpdateProject"));
+			click(robot, item);
 			return null;
 		}, () -> manager.getLastRibbonCommandResult(),
 			() -> java.util.Arrays.stream(Window.getWindows()).anyMatch(w -> w instanceof UpdateProjectDialogBox && w.isShowing()),

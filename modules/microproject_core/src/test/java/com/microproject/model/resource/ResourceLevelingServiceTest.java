@@ -80,6 +80,76 @@ class ResourceLevelingServiceTest {
 	}
 
 	@Test
+	void savedPoolReservationForClosedProjectRemainsFixedCapacity() {
+		DataFactoryUndoController poolUndo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("shared-leveling-test", poolUndo);
+		Project closedProject = Project.createProject(pool, new DataFactoryUndoController());
+		closedProject.initialize(false, false);
+		Project liveProject = Project.createProject(pool, new DataFactoryUndoController());
+		liveProject.initialize(false, false);
+		Project secondLiveProject = Project.createProject(pool, new DataFactoryUndoController());
+		secondLiveProject.initialize(false, false);
+		pool.addProject(closedProject);
+		pool.addProject(liveProject);
+		pool.addProject(secondLiveProject);
+		ResourceImpl resource = pool.newResourceInstance();
+		resource.setName("Shared engineer");
+		NormalTask closedTask = task(closedProject, "Saved external booking", 1L);
+		NormalTask liveTask = task(liveProject, "Open task", 1L);
+		NormalTask secondLiveTask = task(secondLiveProject, "Other open task", 1L);
+		closedTask.setPriority(100);
+		liveTask.setPriority(900);
+		Assignment closedBooking = AssignmentService.getInstance().newAssignment(closedTask, resource, 1D, 0L, this);
+		Assignment liveAssignment = AssignmentService.getInstance().newAssignment(liveTask, resource, 1D, 0L, this);
+		Assignment secondLiveAssignment = AssignmentService.getInstance().newAssignment(secondLiveTask, resource, 1D, 0L, this);
+		closedProject.recalculate();
+		liveProject.recalculate();
+		secondLiveProject.recalculate();
+		long bookingStart = closedBooking.getStart();
+		long bookingEnd = closedBooking.getEnd();
+		long closedRevision = closedProject.getMutationState().revision();
+		closedProject.setGroupDirty(false);
+		ResourceLevelingService service = new ResourceLevelingService();
+		ResourceLevelingService.Plan previewBeforeClose = service.preview(liveProject,
+			List.of(resource), wholeTaskOptions());
+		pool.removeProject(closedProject); // accepted close leaves the saved pool booking in place
+		closedProject.disconnect();
+
+		assertThrows(IllegalStateException.class, previewBeforeClose::apply,
+			"a plan made while the owner was open must become stale at close");
+		ResourceLevelingService.Plan plan = service.preview(liveProject, List.of(resource), wholeTaskOptions());
+
+		assertTrue(plan.isComplete());
+		assertEquals(Set.of(liveTask, secondLiveTask), plan.changes().stream()
+			.map(ResourceLevelingService.Change::task).collect(Collectors.toSet()));
+		assertTrue(plan.unresolved().isEmpty());
+		assertEquals(bookingStart, closedBooking.getStart());
+		assertEquals(bookingEnd, closedBooking.getEnd());
+		var undo = liveProject.getUndoController();
+		undo.clear();
+		plan.apply(undo.getEditSupport());
+		assertTrue(liveAssignment.getStart() >= closedBooking.getEnd());
+		assertTrue(secondLiveAssignment.getStart() >= closedBooking.getEnd());
+		assertEquals(bookingStart, closedBooking.getStart());
+		assertEquals(bookingEnd, closedBooking.getEnd());
+		assertFalse(closedProject.isDirty());
+		assertEquals(closedRevision, closedProject.getMutationState().revision());
+		assertTrue(resource.getAssignments().contains(closedBooking), "the pool keeps its saved external booking");
+		long leveledStart = liveAssignment.getStart();
+		assertTrue(undo.canUndo());
+		undo.undo();
+		assertEquals(0L, liveTask.getLevelingDelay());
+		assertEquals(0L, secondLiveTask.getLevelingDelay());
+		undo.redo();
+		assertEquals(leveledStart, liveAssignment.getStart());
+		assertEquals(bookingStart, closedBooking.getStart());
+		assertEquals(bookingEnd, closedBooking.getEnd());
+		assertTrue(resource.getAssignments().contains(closedBooking));
+		assertFalse(closedProject.isDirty());
+		assertEquals(closedRevision, closedProject.getMutationState().revision());
+	}
+
+	@Test
 	void manuallyScheduledAssignmentsRemainCapacityAndMoveOnlyWhenOptedIn() {
 		// Microsoft exposes a separate “Level manually scheduled tasks” option.
 		// Task-mode guidance says manual dates otherwise remain fixed. This is a
@@ -938,6 +1008,9 @@ class ResourceLevelingServiceTest {
 		plan.apply(undo.getEditSupport());
 		assertTrue(second.getLevelingDelay() > 0L);
 		assertTrue(undo.canUndo());
+		assertThrows(IllegalStateException.class, plan::apply,
+			"the captured preview is stale after its first successful apply");
+		assertTrue(second.getLevelingDelay() > 0L, "a stale reapply must not disturb the committed result");
 		undo.undo();
 		assertEquals(0L, second.getLevelingDelay());
 		undo.redo();

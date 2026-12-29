@@ -726,6 +726,81 @@ class DirectSharedPoolCloseTest {
         }
     }
 
+    @Test
+    void levelingUndoDoesNotRetainClosedUnchangedSharedProject() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            fixture.firstTask.setPriority(900);
+            fixture.secondTask.setPriority(100);
+            fixture.first.recalculate();
+            fixture.second.recalculate();
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.save(fixture.second, fixture.secondFile);
+            byte[] closedDocument = Files.readAllBytes(fixture.firstFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+
+            long closedStart = fixture.firstTask.getStart();
+            long closedFinish = fixture.firstTask.getEnd();
+            long liveStart = fixture.secondTask.getStart();
+            long liveFinish = fixture.secondTask.getEnd();
+            long liveTaskUid = fixture.secondTask.getUniqueId();
+            var liveHistory = fixture.second.getUndoController();
+            var planReference = applyLiveLeveling(fixture, liveHistory);
+            long leveledStart = fixture.secondTask.getStart();
+            long leveledFinish = fixture.secondTask.getEnd();
+            assertTrue(leveledStart > liveStart);
+            assertEquals(closedStart, fixture.firstTask.getStart());
+            assertEquals(closedFinish, fixture.firstTask.getEnd());
+            assertTrue(liveHistory.canUndo());
+
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.save(fixture.second, fixture.secondFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+            var closed = closeAndReleaseOriginal(fixture);
+            assertArrayEquals(closedDocument, Files.readAllBytes(fixture.firstFile));
+            for (int i = 0; i < 40 && closed.stream().anyMatch(reference -> reference.get() != null); i++) {
+                fixture.settle();
+                System.gc();
+                Thread.sleep(25L);
+            }
+            assertAll(() -> assertNull(closed.get(0).get(), "leveling history must not own the closed Project"),
+                () -> assertNull(closed.get(1).get(), "leveling history must not own the closed controller"),
+                () -> assertNull(closed.get(2).get(), "the closed frame must be released"),
+                () -> assertNull(planReference.get(), "undo history must retain only replay data, not the preview plan"));
+
+            HeadlessDocumentFixture.onEdt(liveHistory::undo);
+            fixture.settle();
+            assertEquals(liveStart, fixture.secondTask.getStart());
+            assertEquals(liveFinish, fixture.secondTask.getEnd());
+            HeadlessDocumentFixture.onEdt(liveHistory::redo);
+            fixture.settle();
+            assertEquals(leveledStart, fixture.secondTask.getStart());
+            assertEquals(leveledFinish, fixture.secondTask.getEnd());
+
+            byte[] liveDocument = fixture.save(fixture.second, fixture.secondFile);
+            Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(liveDocument));
+            try {
+                var reloadedTask = reopened.findByUniqueId(liveTaskUid);
+                assertNotNull(reloadedTask);
+                assertEquals(leveledStart, reloadedTask.getStart());
+                assertEquals(leveledFinish, reloadedTask.getEnd());
+                assertEquals(fixture.secondTask.getLevelingDelay(), reloadedTask.getLevelingDelay());
+            } finally { reopened.dispose(); }
+        }
+    }
+
+    private static java.lang.ref.WeakReference<ResourceLevelingService.Plan> applyLiveLeveling(
+        Fixture fixture, DataFactoryUndoController liveHistory) {
+        var plan = fixture.plan();
+        assertEquals(List.of(fixture.secondTask), plan.affectedTasks(),
+            "the lower-priority live task is moved while the closed high-priority task blocks it");
+        liveHistory.clear();
+        plan.apply(liveHistory.getEditSupport());
+        return new java.lang.ref.WeakReference<>(plan);
+    }
+
     private static List<java.lang.ref.WeakReference<?>> closeAndReleaseOriginal(Fixture fixture) throws Exception {
         var owner = fixture.first;
         var retired = owner.getUndoController();

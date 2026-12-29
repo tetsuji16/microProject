@@ -13,8 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import com.microproject.job.JobQueue;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
+import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.session.SessionFactory;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -106,4 +108,89 @@ class ClosedPoolOwnershipTest {
             SessionFactory.getInstance().setJobQueue(previousQueue);
         }
     }
+
+	@Test
+	void acceptedCloseKeepsExplicitPoolReservationFixedDuringSurvivorLeveling() throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var poolFactory = ResourcePoolFactory.getInstance();
+		List<ResourcePool> previousPools = new ArrayList<>(poolFactory.getResourcePools());
+		var globalField = ResourcePool.class.getDeclaredField("globalPool");
+		globalField.setAccessible(true);
+		Object previousGlobal = globalField.get(null);
+		var previousQueue = SessionFactory.getInstance().getJobQueue();
+		SessionFactory.getInstance().setJobQueue(new JobQueue("leveling-closed-reservation-test", false));
+		try {
+			var explicitPool = ResourcePool.createRourcePool("saved-leveling-pool", new DataFactoryUndoController());
+			Project poolOwner = attach(factory, explicitPool, "saved-pool-owner", explicitPool.getUndoController());
+			Project closing = attach(factory, ResourcePool.createRourcePool("closing", new DataFactoryUndoController()),
+				"closing-sharer", new DataFactoryUndoController());
+			Project survivor = attach(factory, ResourcePool.createRourcePool("survivor", new DataFactoryUndoController()),
+				"live-sharer", new DataFactoryUndoController());
+			var poolResource = explicitPool.newResourceInstance();
+			poolResource.setName("Shared engineer");
+			explicitPool.setResourceUniqueId(poolResource, 8101L);
+			var closingResource = closing.getResourcePool().newResourceInstance();
+			closingResource.setName("Shared engineer");
+			closing.getResourcePool().setResourceUniqueId(closingResource, 8101L);
+			var survivorResource = survivor.getResourcePool().newResourceInstance();
+			survivorResource.setName("Shared engineer");
+			survivor.getResourcePool().setResourceUniqueId(survivorResource, 8101L);
+			var closedTask = closing.createScriptedTask();
+			closedTask.setName("Saved booking");
+			closedTask.setPriority(100);
+			var liveTask = survivor.createScriptedTask();
+			liveTask.setName("Open work");
+			liveTask.setPriority(900);
+			var closedBooking = AssignmentService.getInstance().newAssignment(closedTask, closingResource, 1D, 0L, this);
+			var liveAssignment = AssignmentService.getInstance().newAssignment(liveTask, survivorResource, 1D, 0L, this);
+			SharedResourcePoolService.getInstance().share(closing, poolOwner,
+				SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			SharedResourcePoolService.getInstance().share(survivor, poolOwner,
+				SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			assertSame(poolResource, closedBooking.getResource());
+			assertSame(poolResource, liveAssignment.getResource());
+			long bookingStart = closedBooking.getStart(), bookingEnd = closedBooking.getEnd();
+			closing.setGroupDirty(false);
+			survivor.setGroupDirty(false);
+			poolOwner.setGroupDirty(false);
+			byte[] closingFile = Files.readAllBytes(Path.of(closing.getFileName()));
+			var service = new ResourceLevelingService();
+			var oldPlan = service.preview(survivor, List.of(poolResource), ResourceLevelingService.Options.defaults());
+			close(factory, closing);
+			assertNull(closing.getSchedulingAlgorithm());
+			assertThrows(IllegalStateException.class, oldPlan::apply);
+			long revision = closing.getMutationState().revision();
+			long taskStart = closedTask.getStart(), taskEnd = closedTask.getEnd(), delay = closedTask.getLevelingDelay();
+
+			var plan = service.preview(survivor, List.of(poolResource), ResourceLevelingService.Options.defaults());
+			assertTrue(plan.isComplete());
+			assertEquals(List.of(liveTask), plan.changes().stream().map(ResourceLevelingService.Change::task).toList());
+			assertTrue(plan.changes().getFirst().projectedStart() >= bookingEnd);
+			var undo = survivor.getUndoController();
+			undo.clear();
+			plan.apply(undo.getEditSupport());
+			assertTrue(liveAssignment.getStart() >= bookingEnd);
+			assertTrue(poolResource.getAssignments().contains(closedBooking));
+			assertEquals(bookingStart, closedBooking.getStart());
+			assertEquals(bookingEnd, closedBooking.getEnd());
+			assertEquals(taskStart, closedTask.getStart());
+			assertEquals(taskEnd, closedTask.getEnd());
+			assertEquals(delay, closedTask.getLevelingDelay());
+			assertFalse(closing.isDirty());
+			assertEquals(revision, closing.getMutationState().revision());
+			assertArrayEquals(closingFile, Files.readAllBytes(Path.of(closing.getFileName())));
+			assertTrue(undo.canUndo());
+			undo.undo();
+			assertEquals(0L, liveTask.getLevelingDelay());
+			undo.redo();
+			assertTrue(liveTask.getLevelingDelay() > 0L);
+			assertEquals(bookingStart, closedBooking.getStart());
+			assertEquals(bookingEnd, closedBooking.getEnd());
+		} finally {
+			poolFactory.getResourcePools().clear();
+			poolFactory.getResourcePools().addAll(previousPools);
+			globalField.set(null, previousGlobal);
+			SessionFactory.getInstance().setJobQueue(previousQueue);
+		}
+	}
 }

@@ -208,7 +208,14 @@ class RibbonMeasuredPriorityCompactionTest {
 		addCommand(commands, button);
 		if (button.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu popup)
 			for (Component component : UiComponentWalker.flatten(popup))
-				if (component instanceof AbstractButton child) addReachable(commands, child);
+				if (component instanceof AbstractButton child) {
+					if (child.getParent() == popup && child instanceof javax.swing.JToggleButton
+							&& !Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY))) {
+						assertTrue(child.getMaximumSize().width >= child.getPreferredSize().width,
+							() -> child.getText() + " is capped below its measured width in the overflow menu");
+					}
+					addReachable(commands, child);
+				}
 	}
 
 	private static void addCommand(Set<String> commands, AbstractButton button) {
