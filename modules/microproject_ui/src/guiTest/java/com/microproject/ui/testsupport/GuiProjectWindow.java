@@ -90,19 +90,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 		JobQueue previousSessionJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		SwingFileChooser.select();
-		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
-		AtomicInteger chooserFileNameCalls = new AtomicInteger();
-		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
-		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
-			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
-				chooserFileNameCalls.incrementAndGet();
-				return swingChooser.chooseFileName(save, selectedFileName, parent);
-			}
-			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
-				chooserFileNamesCalls.incrementAndGet();
-				return swingChooser.chooseFileNames(save, selectedFileName, parent);
-			}
-		});
 		Environment.setNewLook(true);
 
 		MainRibbonFrame[] frame = new MainRibbonFrame[1];
@@ -126,6 +113,23 @@ public final class GuiProjectWindow implements AutoCloseable {
 			frame[0].toFront();
 			frame[0].requestFocus();
 		});
+
+		// Install the counting file chooser provider after all initialization to avoid
+		// being replaced by any setup that runs during window creation.
+		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
+		AtomicInteger chooserFileNameCalls = new AtomicInteger();
+		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				chooserFileNameCalls.incrementAndGet();
+				return swingChooser.chooseFileName(save, selectedFileName, parent);
+			}
+			@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+				chooserFileNamesCalls.incrementAndGet();
+				return swingChooser.chooseFileNames(save, selectedFileName, parent);
+			}
+		});
+
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
 		GuiProjectWindow opened = new GuiProjectWindow(frame[0], manager[0], project, robot, newLook,
