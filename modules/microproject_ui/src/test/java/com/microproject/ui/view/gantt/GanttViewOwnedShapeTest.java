@@ -219,7 +219,89 @@ class GanttViewOwnedShapeTest {
 		return new double[]{shape.offset(),shape.height()};
 	}
 
+	@Test
+	void actualGanttEndpointShapesIncreasePaintAtBothEndsWithoutChangingTheRoute() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("gantt-endpoints", undo), undo);
+			project.initialize(false, false);
+			var first = project.createScriptedTask();
+			var second = project.createScriptedTask();
+			try {
+				com.microproject.model.dependency.DependencyService.getInstance().newDependency(first, second,
+					com.microproject.model.dependency.DependencyType.FS, 0L, this);
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "gantt-endpoints", null);
+			var format = new BarFormat();
+			var gantt = view(project, cache, PredefinedShape.FULL_HEIGHT, format);
+			try {
+				gantt.setSize(1000, 500);
+				gantt.setRowHeight(50);
+				var renderer = ((GanttUI) gantt.getUI()).getGanttRenderer();
+				var edge = (GraphicDependency) cache.getEdgeElementAt(0);
+				var lineOnly = paintLink(renderer, edge);
+				var linePath = renderer.paintedLinkPath(edge).getBounds2D();
+				var routing = gantt.getRouting();
+				float x0 = routing.getFirstX(), y0 = routing.getFirstY();
+				float x1 = routing.getLastX(), y1 = routing.getLastY();
+				assertFalse(linePath.isEmpty(), "real Gantt link is routed");
+				format.setStart(linkArrow());
+				format.setEnd(linkArrow());
+				var arrows = paintLink(renderer, edge);
+				assertEquals(linePath, renderer.paintedLinkPath(edge).getBounds2D(), "same Gantt link geometry");
+				assertTrue(addedPixels(lineOnly, arrows, x0, y0) > 0, "start arrow adds actual pixels at its endpoint");
+				assertTrue(addedPixels(lineOnly, arrows, x1, y1) > 0, "end arrow adds actual pixels at its endpoint");
+			} finally {
+				gantt.cleanUp(); cache.close(); reference.close(); project.dispose();
+			}
+		});
+	}
+
+	private static TexturedShape linkArrow() {
+		var shape = new TexturedShape();
+		shape.setShapeName("LINK_ARROW1");
+		shape.setColorName("RED");
+		shape.setPaintName("SOLID");
+		shape.setStrokeName("SOLID");
+		shape.setShapeScaleX(10);
+		shape.setShapeScaleY(5);
+		return shape;
+	}
+
+	private static java.awt.image.BufferedImage paintLink(GanttRenderer renderer, GraphicDependency edge) {
+		var image = new java.awt.image.BufferedImage(1000, 500, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		var stroke = new java.awt.BasicStroke(2f);
+		try {
+			graphics.setColor(java.awt.Color.ORANGE);
+			var paint = new java.awt.GradientPaint(0, 0, java.awt.Color.MAGENTA, 20, 20, java.awt.Color.CYAN);
+			graphics.setPaint(paint);
+			graphics.setStroke(stroke);
+			renderer.paintLink(graphics, edge);
+			assertEquals(java.awt.Color.ORANGE, graphics.getColor());
+			assertSame(paint, graphics.getPaint());
+			assertSame(stroke, graphics.getStroke());
+		} finally { graphics.dispose(); }
+		return image;
+	}
+
+	private static int addedPixels(java.awt.image.BufferedImage before, java.awt.image.BufferedImage after, float x, float y) {
+		int count = 0;
+		for (int py = Math.max(0, (int)y-12); py < Math.min(after.getHeight(), (int)y+13); py++)
+			for (int px = Math.max(0, (int)x-12); px < Math.min(after.getWidth(), (int)x+13); px++)
+				if (before.getRGB(px, py) == 0 && after.getRGB(px, py) != 0) count++;
+		return count;
+	}
+
 	private static Gantt view(Project p, NodeModelCache cache, PredefinedShape shape) {
+		return view(p, cache, shape, new BarFormat());
+	}
+
+	private static Gantt view(Project p, NodeModelCache cache, PredefinedShape shape, BarFormat linkFormat) {
 		var g = new Gantt(p,"Gantt");
 		cache.update(); g.setCache(cache); g.setRowHeight(24); g.setCoord(new CoordinatesConverter(p));
 		var format = new BarFormat();
@@ -233,7 +315,6 @@ class GanttViewOwnedShapeTest {
 		texture.setShapeName(shape == PredefinedShape.FULL_HEIGHT ? "FULL_HEIGHT" : "QUARTER_HEIGHT_CENTER");
         texture.setColorName("PURPLE"); texture.setPaintName("DEFAULT"); texture.setStrokeName("FRAMED");
 		format.setMiddle(texture);
-		var linkFormat = new BarFormat();
 		g.setBarStyles(new BarStyles() {
 			@Override public void apply(Object value, java.util.function.Consumer<Object> sink,
 					boolean link,boolean annotation,boolean calendar,boolean grid) {
