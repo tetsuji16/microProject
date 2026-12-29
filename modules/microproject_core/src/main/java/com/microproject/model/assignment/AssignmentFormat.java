@@ -55,6 +55,10 @@ public class AssignmentFormat extends AssociationFormat {
 	}
 	
 	private final boolean preview;
+	// Prospective resources share the read-only default work resource during preview.
+	// Remember whether their typed identifiers actually denote more than one person.
+	private String firstProspectiveIdentifier;
+	private boolean hasSeveralProspectiveResources;
 
 	private AssignmentFormat(AssociationFormatParameters parameters) {
 		this(parameters, false);
@@ -65,14 +69,16 @@ public class AssignmentFormat extends AssociationFormat {
 		this.preview = preview;
 	}
 
-	/** Check the whole edit before the normal parser can create a resource or connect the first name. */
+	/** Validate every token without allocating a resource, before the setter opens an undo group. */
 	public void validateInitialRecordedWork(String text) throws FieldParseException {
-		if (!(parameters.getThisObject() instanceof NormalTask task)
-				|| task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code() || text.trim().isEmpty()) return;
+		if (!(parameters.getThisObject() instanceof NormalTask task) || text.trim().isEmpty()) return;
+		var dryRun = new AssignmentFormat(parameters, true);
+		var proposed = AssociationList.parseValidatedAssociations(text, dryRun);
+		if (task.getSchedulingType() != SchedulingType.Kind.FIXED_WORK.code()) return;
 		Assignment prior = task.findAssignment(ResourceImpl.getUnassignedInstance());
 		if (prior == null || (prior.getActualWork(null) == 0L && task.getActualWork(null) == 0L)) return;
-		var proposed = AssociationList.parseValidatedAssociations(text, new AssignmentFormat(parameters, true));
-		if (proposed.size() != 1 || !AssignmentService.canTransferRecordedWork(task, prior, (Assignment) proposed.getFirst()))
+		if (dryRun.hasSeveralProspectiveResources || proposed.size() != 1
+				|| !AssignmentService.canTransferRecordedWork(task, prior, (Assignment) proposed.getFirst()))
 			throw new FieldParseException(Messages.getString("Message.cannotAssignRecordedWork"));
 	}
 
@@ -128,6 +134,10 @@ public class AssignmentFormat extends AssociationFormat {
 			if (!GeneralOption.getInstance().isAutomaticallyAddNewResourcesAndTasks())
 				throw new ParseException(getErrorMessage(string), pos.getIndex());
 			if (preview) {
+				String identifier = matcher.group(1);
+				if (firstProspectiveIdentifier == null) firstProspectiveIdentifier = identifier;
+				else if (parameters.getIdField().getComparator().compare(firstProspectiveIdentifier, identifier) != 0)
+					hasSeveralProspectiveResources = true;
 				found = ResourceImpl.getUnassignedInstance();
 			} else {
 				found = createNewObject(parameters.isLeftAssociation());
@@ -155,7 +165,10 @@ public class AssignmentFormat extends AssociationFormat {
 			if (!getParameters().isAllowDetailsEntry())
 				throw new ParseException(Messages.getString("Message.cannotEnterUnits"),0);
 			RateFormat format = resource.getRateFormat();
-			rate = (Rate) format.parseObject(matcher.group(2));
+			rate = format.percent ? RateFormat.parseCompletePercent(matcher.group(2))
+				: (Rate) format.parseObject(matcher.group(2));
+			if (rate == null)
+				throw new ParseException(getErrorMessage(string), pos.getIndex());
 			percent = rate.getValue();
 		} else if (resource.isMaterial() || resource.isCost()) {
 			rate = new Rate(1,TimeUnit.NON_TEMPORAL);
