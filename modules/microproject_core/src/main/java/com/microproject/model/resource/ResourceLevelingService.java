@@ -1051,7 +1051,7 @@ public final class ResourceLevelingService {
 		}
 		Comparator<Assignment> assignmentOrder = assignmentComparator(options.order());
 		assignments.sort(Comparator
-			.comparing((Assignment assignment) -> !isFixedConstraint(assignment.getTask(), selectedTasks, options))
+			.comparing((Assignment assignment) -> !isFixedConstraint(assignment.getTask(), resource, selectedTasks, options))
 			.thenComparing(assignmentOrder));
 		List<Scheduled> accepted = scratch.accepted;
 		boolean changed = false;
@@ -1062,7 +1062,7 @@ public final class ResourceLevelingService {
 			Assignment virtualAssignment = scratch.virtualAssignments.get(assignment);
 			LevelingPath sharedPath = previousPath;
 			previousPath = null;
-			if (isFixedConstraint(task, selectedTasks, options)) {
+			if (isFixedConstraint(task, resource, selectedTasks, options)) {
 				Assignment schedule = virtualAssignment == null ? assignment : virtualAssignment;
 				Scheduled scheduled = new Scheduled(assignment, task, schedule.getStart(), schedule.getEnd(),
 					Math.max(0D, assignment.getUnits()));
@@ -1199,11 +1199,19 @@ public final class ResourceLevelingService {
 			&& assignment.getEnd() > options.rangeStart() && assignment.getStart() < options.rangeEnd();
 	}
 
-	private static boolean isFixedConstraint(Task task, Set<Task> selectedTasks, Options options) {
+	private static boolean isFixedConstraint(Task task, Resource resource, Set<Task> selectedTasks, Options options) {
 		return (task instanceof NormalTask normal && normal.hasHistoricalFlatSchedule())
+			|| isRetainedExternalReservation(task, resource)
 			|| (selectedTasks != null && !selectedTasks.contains(task))
 			|| (task.isManuallyScheduled() && !options.levelManuallyScheduledTasks())
 			|| constraintPreventsLeveling(task);
+	}
+
+	/** A saved pool can retain bookings for documents that are no longer open pool owners. */
+	private static boolean isRetainedExternalReservation(Task task, Resource resource) {
+		Project project = task.getOwningProject();
+		if (project == null) return false;
+		return resource.getDocument() instanceof ResourcePool && project.getSchedulingAlgorithm() == null;
 	}
 
 	/**
