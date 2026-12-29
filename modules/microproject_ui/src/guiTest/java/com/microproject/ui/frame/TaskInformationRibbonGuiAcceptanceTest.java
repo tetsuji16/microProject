@@ -859,6 +859,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			&& manager.getCurrentFrame().getSelectedImpls(false).containsAll(List.of(first, second)),
 			"physical Shift-click did not establish the two-task color-format selection");
 		assertTrue(undo.canUndo() == false, "selection alone must not create an Undo edit");
+		verifyInitialDirectColorGalleryKeyboard(robot, project, undo, first, second);
+		ensureCompactColorGalleryMenuRoute(robot);
 		verifyColorGalleryKeyboardAndAccessibility(robot, "RibbonFillColor", first, second, sheet);
 
 		applyPhysicalGalleryColor(robot, "RibbonFillColor", "#00B050");
@@ -970,11 +972,108 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !popup.isShowing(), commandId + " gallery did not close after selection");
 	}
 
+	/** Exercise a fitting direct gallery without sacrificing the separate collapsed-menu route. */
+	private void verifyInitialDirectColorGalleryKeyboard(Robot robot, Project project, DataFactoryUndoController undo,
+		NormalTask first, NormalTask second) throws Exception {
+		boolean strictCompact = "true".equalsIgnoreCase(System.getenv("MICROPROJECT_GUI_REQUIRE_COMPACT_COLOR_GALLERY"));
+		Rectangle initialBounds = boundsOnScreen(window);
+		for (String commandId : List.of("RibbonFillColor", "RibbonFontColor")) {
+			AbstractButton direct = RibbonGuiSupport.findDirectVisibleButton(window.getRibbonPanel(), commandId);
+			if (strictCompact) assertNotNull(direct, "dedicated compact diagnostic requires the fitting direct command: "
+				+ commandId + " at " + initialBounds);
+			com.microproject.ui.testsupport.GuiRunRecorder.step("compact-color-gallery-initial", java.util.Map.of(
+				"command", commandId, "windowWidth", initialBounds.width, "windowHeight", initialBounds.height,
+				"direct", direct != null, "strictCompact", strictCompact));
+			// At other actual desktop widths the same command may already be collapsed.
+			// The required collapsed-menu keyboard route below is never skipped.
+			if (direct == null) continue;
+			Rectangle directBounds = boundsOnScreen(direct);
+			Integer firstFill = first.getFontBackground(), secondFill = second.getFontBackground();
+			Integer firstColor = first.getFontColor(), secondColor = second.getFontColor();
+			boolean dirty = project.isGroupDirty();
+			long revision = project.getMutationState().revision();
+			int edits = undo.getEditNames().size();
+			JPopupMenu popup = galleryPopup(direct);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, commandId + " direct KeyTip readiness");
+			// Product KeyTips H BC / H FC, not an asserted Microsoft Project binding.
+			// Actual Robot keyboard input must open this exact direct button's gallery.
+			press(robot, KeyEvent.VK_ALT);
+			press(robot, KeyEvent.VK_H);
+			press(robot, "RibbonFillColor".equals(commandId) ? KeyEvent.VK_B : KeyEvent.VK_F);
+			press(robot, KeyEvent.VK_C);
+			GuiAcceptanceSupport.await(popup::isShowing, commandId + " direct KeyTip did not open its gallery");
+			assertTrue(popup.getInvoker() == direct, commandId + " keyboard activated a different gallery host");
+			assertGalleryWithinVisibleDisplay(popup, commandId + " direct keyboard gallery");
+			JToggleButton swatch = UiComponentWalker.flatten(popup).stream().filter(JToggleButton.class::isInstance)
+				.map(JToggleButton.class::cast).findFirst().orElseThrow();
+			assertTrue(requestFocus(swatch), commandId + " keyboard swatch did not accept focus");
+			GuiAcceptanceSupport.await(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == swatch,
+				commandId + " direct keyboard gallery did not focus its swatch");
+			press(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !popup.isShowing()
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() == window,
+				commandId + " direct keyboard Escape did not close and restore the owner");
+			assertEquals(firstFill, first.getFontBackground());
+			assertEquals(secondFill, second.getFontBackground());
+			assertEquals(firstColor, first.getFontColor());
+			assertEquals(secondColor, second.getFontColor());
+			assertEquals(dirty, project.isGroupDirty());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(edits, undo.getEditNames().size());
+			assertTrue(manager.getCurrentFrame().getSelectedImpls(false).containsAll(List.of(first, second))
+				&& manager.getCurrentFrame().getSelectedImpls(false).size() == 2, "direct Escape changed selected tasks");
+			com.microproject.ui.testsupport.GuiRunRecorder.step("compact-color-gallery-direct-keyboard", java.util.Map.of(
+				"command", commandId, "width", directBounds.width, "height", directBounds.height,
+				"x", directBounds.x, "y", directBounds.y, "popupShowing", popup.isShowing(), "ownerRestored", true));
+		}
+	}
+
+	/** Choose a supported real frame width where both commands are actual submenu hosts. */
+	private void ensureCompactColorGalleryMenuRoute(Robot robot) throws Exception {
+		Rectangle initial = boundsOnScreen(window);
+		int minimum = MainRibbonFrame.MINIMUM_SIZE.width;
+		for (int width = initial.width; ; width = Math.max(minimum, width - 64)) {
+			int target = width;
+			if (target != initial.width) SwingUtilities.invokeAndWait(() -> window.setSize(target, initial.height));
+			GuiAcceptanceSupport.await(() -> com.microproject.ui.util.SwingUiDispatcher.callAndWait(() ->
+				window.getWidth() == target && window.getRibbonPanel().getWidth() <= target),
+				"compact color-gallery frame did not reach supported width " + target);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "compact color-gallery layout at " + target);
+			boolean menuRoute = com.microproject.ui.util.SwingUiDispatcher.callAndWait(() ->
+				hasCollapsedColorMenu("RibbonFillColor") && hasCollapsedColorMenu("RibbonFontColor"));
+			if (menuRoute) {
+				Rectangle measured = boundsOnScreen(window);
+				assertTrue(measured.width >= minimum && measured.width <= initial.width, "invalid compact frame width " + measured);
+				com.microproject.ui.testsupport.GuiRunRecorder.step("compact-color-gallery-layout", java.util.Map.of(
+					"initialWidth", initial.width, "windowWidth", measured.width, "windowHeight", measured.height,
+					"minimumWidth", minimum, "collapsedMenus", true));
+				return;
+			}
+			if (width <= minimum) throw new AssertionError("No physical collapsed color-gallery route down to supported width " + minimum);
+		}
+	}
+
+	private boolean hasCollapsedColorMenu(String commandId) {
+		for (Component component : UiComponentWalker.flatten(window.getRibbonPanel())) {
+			if (!(component instanceof AbstractButton button) || !button.isShowing() || !button.isEnabled()) continue;
+			if (button.getClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu popup
+				&& UiComponentWalker.flatten(popup).stream().anyMatch(child -> child instanceof JMenu menu
+					&& commandId.equals(RibbonGuiSupport.buttonId(menu)) && menu.isEnabled())) return true;
+		}
+		return false;
+	}
+
 	private void verifyColorGalleryKeyboardAndAccessibility(Robot robot, String commandId,
 		NormalTask first, NormalTask second, SpreadSheet sheet) throws Exception {
 		AbstractButton command = findVisibleOrOverflowButton(robot, commandId);
 		JPopupMenu popup = galleryPopup(command);
 		assertTrue(command instanceof JMenu, commandId + " must expose a keyboard-operable submenu host");
+		assertTrue(command.getParent() instanceof JPopupMenu parent && parent.isShowing(),
+			commandId + " must be mounted inside the physically opened overflow");
+		Rectangle menuBounds = boundsOnScreen(command);
+		com.microproject.ui.testsupport.GuiRunRecorder.step("compact-color-gallery-menu", java.util.Map.of(
+			"command", commandId, "host", command.getClass().getName(), "parentShowing", true,
+			"width", menuBounds.width, "height", menuBounds.height, "x", menuBounds.x, "y", menuBounds.y));
 		openGalleryWithKeyboard(robot, (JMenu) command, popup, commandId);
 		assertGalleryWithinVisibleDisplay(popup, commandId);
 		JToggleButton firstSwatch = UiComponentWalker.flatten(popup).stream()
@@ -1128,7 +1227,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	void taskColorGalleryEscapeFromDirectRibbonButton() throws Exception {
-		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for direct color-gallery Escape acceptance.");
+		boolean strictWide = "true".equalsIgnoreCase(System.getenv("MICROPROJECT_GUI_REQUIRE_WIDE_COLOR_GALLERY"));
+		if (strictWide) {
+			assertTrue(System.getProperty("os.name", "").startsWith("Windows"), "The wide diagnostic requires Windows");
+			assertFalse(GraphicsEnvironment.isHeadless(), "The wide diagnostic requires a physical desktop");
+		} else {
+			Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for direct color-gallery Escape acceptance.");
+		}
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1149,24 +1254,59 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
 		SwingUtilities.invokeAndWait(() -> window.setExtendedState(JFrame.MAXIMIZED_BOTH));
 		robot.waitForIdle();
-		AbstractButton directCommand = findVisibleOrOverflowButton(robot, "RibbonFillColor");
-		Assumptions.assumeFalse(directCommand instanceof JMenu,
-			"Display bounds " + Toolkit.getDefaultToolkit().getScreenSize()
-				+ "; Direct ribbon color gallery requires full-width desktop; overflow coverage is provided by "
+		var config = com.microproject.ui.util.SwingUiDispatcher.callAndWait(window::getGraphicsConfiguration);
+		var scale = config.getDefaultTransform();
+		var screen = Toolkit.getDefaultToolkit().getScreenSize();
+		var windowBounds = com.microproject.ui.util.SwingUiDispatcher.callAndWait(window::getBounds);
+		String display = "screen=" + screen + ", window=" + windowBounds + ", scale=" + scale;
+		com.microproject.ui.testsupport.GuiRunRecorder.step("direct-color-gallery-display", java.util.Map.of(
+			"screenWidth", screen.width, "screenHeight", screen.height, "windowWidth", windowBounds.width,
+			"windowHeight", windowBounds.height, "scaleX", scale.getScaleX(), "scaleY", scale.getScaleY(), "strictWide", strictWide));
+		if (strictWide) {
+			assertEquals(1.0, scale.getScaleX(), 0.001, display);
+			assertEquals(1.0, scale.getScaleY(), 0.001, display);
+			GuiAcceptanceSupport.await(() -> RibbonGuiSupport.findDirectVisibleButton(window.getRibbonPanel(), "RibbonFillColor") != null,
+				"Required direct ribbon color gallery is not physically visible: " + display);
+		}
+		AbstractButton directCommand = RibbonGuiSupport.findDirectVisibleButton(window.getRibbonPanel(), "RibbonFillColor");
+		if (strictWide) assertNotNull(directCommand, "Required direct ribbon command disappeared: " + display);
+		else Assumptions.assumeTrue(directCommand != null,
+			display + "; Direct ribbon color gallery requires full-width desktop; overflow coverage is provided by "
 				+ "taskColorGalleriesApplySelectedTasksWithUndoRedoAndMpoReload");
+		var buttonBounds = boundsOnScreen(directCommand);
+		com.microproject.ui.testsupport.GuiRunRecorder.step("direct-color-gallery-button", java.util.Map.of(
+			"command", RibbonGuiSupport.buttonId(directCommand), "x", buttonBounds.x, "y", buttonBounds.y,
+			"width", buttonBounds.width, "height", buttonBounds.height, "overflow", false));
+		if (strictWide) DialogScreenshotArtifacts.captureScreen(boundsOnScreen(window).intersection(config.getBounds()), "issue3811-direct-before");
+		Integer fillBefore = task.getFontBackground();
+		boolean dirtyBefore = project.isGroupDirty();
+		long revisionBefore = project.getMutationState().revision();
+		int undoBefore = undo.getEditNames().size();
 		JPopupMenu popup = galleryPopup(directCommand);
 		click(robot, directCommand);
 		GuiAcceptanceSupport.await(popup::isShowing, "direct ribbon color command did not open the gallery");
+		assertGalleryWithinVisibleDisplay(popup, "direct color gallery");
 		JToggleButton swatch = UiComponentWalker.flatten(popup).stream().filter(JToggleButton.class::isInstance)
 			.map(JToggleButton.class::cast).findFirst()
 			.orElseThrow(() -> new AssertionError("direct color gallery has no keyboard focus target"));
 		assertTrue(requestFocus(swatch), "direct gallery swatch did not accept keyboard focus");
 		GuiAcceptanceSupport.await(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == swatch,
 			"direct gallery did not deliver keyboard focus to its swatch");
+		if (strictWide) DialogScreenshotArtifacts.captureScreen(boundsOnScreen(window).union(boundsOnScreen(popup)).intersection(config.getBounds()), "issue3811-direct-open");
 		press(robot, KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "direct gallery Escape did not dismiss its popup");
 		GuiAcceptanceSupport.await(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() == window,
 			"direct gallery Escape did not restore focus to the ribbon window");
+		var focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		assertTrue(focus == null || !SwingUtilities.isDescendingFrom(focus, popup), "Escape left focus in the dismissed gallery");
+		assertEquals(fillBefore, task.getFontBackground());
+		assertEquals(dirtyBefore, project.isGroupDirty());
+		assertEquals(revisionBefore, project.getMutationState().revision());
+		assertEquals(undoBefore, undo.getEditNames().size());
+		com.microproject.ui.testsupport.GuiRunRecorder.step("direct-color-gallery-escape", java.util.Map.of(
+			"popupShowing", popup.isShowing(), "ownerWindowRestored", true,
+			"focusOwner", focus == null ? "none" : focus.getClass().getName()));
+		if (strictWide) DialogScreenshotArtifacts.captureScreen(boundsOnScreen(window).intersection(config.getBounds()), "issue3811-direct-after");
 	}
 
 	private void openGalleryWithKeyboard(Robot robot, JMenu command, JPopupMenu popup, String diagnosticName)

@@ -2181,6 +2181,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			presentations = uniformPresentation(tab.getBands().size(), candidate);
 			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
 		}
+		// A measured partial group preserves its primary commands and the overflow
+		// for secondary commands. Try that before replacing a whole group with a
+		// launcher, in the same auxiliary-before-kept order used for collapse.
+		bandPanels = compactMixedPriorityGroups(bandRow, bandConstraints, tab.getBands(), presentations,
+			bandPanels, availableBandWidth);
 		// Office collapses only as many command groups as necessary.  Replacing
 		// every group with a proxy wasted the available ribbon width and could leave
 		// a single lonely button visible.  Preserve the left-hand groups and replace
@@ -2268,6 +2273,31 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			if (current == RibbonDensity.COLLAPSED || current == RibbonDensity.PRIORITY_COMPACT) continue;
 			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
 			result = rebuildBands(row, constraints, bands, presentations, result);
+		}
+		return result;
+	}
+
+	private List<RibbonBandPanel> compactMixedPriorityGroups(JPanel row, GridBagConstraints constraints,
+		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations,
+		List<RibbonBandPanel> bandPanels, int availableWidth) {
+		List<RibbonBandPanel> result = bandPanels;
+		for (int index : collapseOrder(bands)) {
+			if (availableWidth <= 0 || fitsInWidth(result, availableWidth, row)) break;
+			var band = bands.get(index);
+			if (band.isCustomBand() || band.getButtons().stream().noneMatch(button ->
+				!RibbonDensity.PRIORITY_COMPACT.collapses(button.getCollapsePriority()))
+				|| band.getButtons().stream().noneMatch(button ->
+					RibbonDensity.PRIORITY_COMPACT.collapses(button.getCollapsePriority()))) continue;
+			RibbonDensity previous = presentations.get(index);
+			int previousWidth = requiredWidth(result, row);
+			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
+			result = rebuildBands(row, constraints, bands, presentations, result);
+			// An overflow control may be wider than the commands it replaces. Never
+			// retain a presentation that failed to save space.
+			if (requiredWidth(result, row) >= previousWidth) {
+				presentations.set(index, previous);
+				result = rebuildBands(row, constraints, bands, presentations, result);
+			}
 		}
 		return result;
 	}

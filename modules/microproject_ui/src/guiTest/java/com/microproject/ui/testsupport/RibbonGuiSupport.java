@@ -44,6 +44,20 @@ public final class RibbonGuiSupport {
 		return point[0];
 	}
 
+	/** An already visible physical ribbon button, without opening or scrolling any overflow. */
+	public static AbstractButton findDirectVisibleButton(Component ribbon, String commandId) {
+		return com.microproject.ui.util.SwingUiDispatcher.callAndWait(() -> {
+			for (Component component : UiComponentWalker.flatten(ribbon)) {
+				if (component instanceof AbstractButton button && !(button instanceof javax.swing.JMenu)
+						&& SwingUtilities.getAncestorOfClass(JPopupMenu.class, button) == null
+						&& button.isShowing() && button.isEnabled() && button.getWidth() > 0 && button.getHeight() > 0
+						&& fullyVisibleInViewport(button) && fullyInsideUsableScreen(button)
+						&& commandId.equals(buttonId(button))) return button;
+			}
+			return null;
+		});
+	}
+
 	public static AbstractButton findVisibleOrExpand(Robot robot, Component root, String commandId) throws Exception {
 		AtomicReference<AbstractButton> visible = new AtomicReference<>();
 		AtomicReference<AbstractButton> collapsedTrigger = new AtomicReference<>();
