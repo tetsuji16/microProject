@@ -201,6 +201,17 @@ class AssignmentEntryTest {
 	}
 
 	@Test
+	void workAndMachineKeepUnitEditingWithoutCostAmountEditing() {
+		for (var kind : List.of(ResourceType.Kind.WORK, ResourceType.Kind.MACHINE)) {
+			ResourceImpl resource = resourcePool.newResourceInstance();
+			resource.setResourceType(kind.code());
+			AssignmentEntry entry = new AssignmentEntry(resource, null, project);
+			assertFalse(AssignmentEntry.getRateField().isReadOnly(entry, null), kind.name());
+			assertTrue(AssignmentEntry.getCostAmountField().isReadOnly(entry, null), kind.name());
+		}
+	}
+
+	@Test
 	void materialResourceKeepsItsQuantityRateEditorAndDoesNotShowCostAmountEditing() {
 		ResourceImpl resource = resourcePool.newResourceInstance();
 		resource.setResourceType(ResourceType.Kind.MATERIAL.code());
