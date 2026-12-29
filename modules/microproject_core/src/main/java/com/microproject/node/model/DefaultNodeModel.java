@@ -1202,11 +1202,10 @@ public class DefaultNodeModel implements NodeModel {
 			entry.post(project, eventSource);
 			return;
 		}
-		// Initials edit membership only; assignment creation/deletion owns its Undo.
-		// Replaying the text first would create a different assignment on restoration.
-		// Resource Names can change only units and still needs its scalar history.
+		// Resource entry history is identity-owned by assignment edits and allocation snapshots.
+		// Replaying historical display text after a rename or ambiguous lookup is unsafe.
 		if (isUndo(actionType) && undoSupport != null && !FieldContext.isParseOnly(context)
-				&& "Field.resourceInitials".equals(field.getId())
+				&& ("Field.resourceInitials".equals(field.getId()) || "Field.resourceNames".equals(field.getId()))
 				&& node != null && node.getImpl() instanceof NormalTask task && task.getProject() != null
 				&& task.getProject().getUndoController() == getUndoController()) {
 			field.setValue(node, this, eventSource, value, context);
