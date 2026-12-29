@@ -896,7 +896,37 @@ public class DefaultNodeModel implements NodeModel {
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
 		rejectRetiredActualWorkOwner(field, node, context, actionType);
 		boolean topLevelEntry = !ProjectMutationState.isCoordinatorHeldByCurrentThread();
+		FieldContext admitted = context;
+		// A modal EDT can dispatch an independent edit of another document. Ask before any
+		// model-command capture, and carry only a consent for the exact original assignment.
+		if (isUndo(actionType) && isEvent(actionType) && !FieldContext.isParseOnly(context)
+				&& "Field.actualWork".equals(field.getId()) && FieldContext.hasInterval(context)
+				&& node != null && node.getImpl() instanceof Assignment assignment
+				&& assignment.needsEarlierActualWorkConsent(context)) {
+			if (field.isReadOnly(node, this, context)) return;
+			FieldContext fixed = fixedActualWorkContext(context);
+			fixed.setDurationDefaults(context.getDurationDefaults());
+			Long requestedMillis = field.parsedDurationMillis(assignment, value, fixed);
+			if (requestedMillis != null && requestedMillis == 0L && assignment.getActualWork(fixed) == 0L) return;
+			if (requestedMillis == null || requestedMillis <= 0L)
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkUnsupported"));
+			if (!topLevelEntry)
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkSingleEdit"));
+			if (!isLiveEarlierActualWorkOwner(node, assignment, assignment.getProject()))
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkChanged"));
+			if (!assignment.supportsEarlierActualWork(fixed, requestedMillis))
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkUnsupported"));
+			Assignment.EarlierActualWorkConsent consent;
+			try { consent = assignment.confirmEarlierActualWork(fixed, requestedMillis); }
+			catch (Assignment.EarlierActualWorkRejection changed) { throw new FieldParseException(changed.getMessage()); }
+			if (consent == null) return;
+			fixed.setEarlierActualWorkConsent(consent);
+			validateEarlierActualWorkConsent(field, node, fixed);
+			admitted = fixed;
+		}
 		Project project = dataFactory instanceof Project document ? document : null;
+		if (FieldContext.hasInterval(admitted) && admitted.getEarlierActualWorkConsent() != null)
+			project = admitted.getEarlierActualWorkConsent().owner();
 		// An aggregate can never fall through to scalar history or a partial compound edit.
 		if (isAggregateActualWork(field, node, context) && isEvent(actionType) && !FieldContext.isParseOnly(context)) {
 			if (field.isReadOnly(node, this, context)) return;
@@ -908,8 +938,8 @@ public class DefaultNodeModel implements NodeModel {
 		NormalTask resourceOwner = project == null && topLevelEntry
 			? ordinaryActualWorkOwner(field, node, context, actionType) : null;
 		if (resourceOwner != null) project = resourceOwner.getOwningProject();
-		final FieldContext editContext = resourceOwner != null || isAggregateActualWork(field, node, context)
-			? fixedActualWorkContext(context) : context;
+		final FieldContext editContext = resourceOwner != null || isAggregateActualWork(field, node, admitted)
+			? fixedActualWorkContext(admitted) : admitted;
 		if (project == null || !isEvent(actionType) || FieldContext.isParseOnly(editContext)) {
 			rejectRetiredActualWorkOwner(field, node, context, actionType);
 			requireResourceFieldHistory(actionType, context);
@@ -918,6 +948,7 @@ public class DefaultNodeModel implements NodeModel {
 		}
 		Project.ModelCommand<Boolean, FieldParseException> edit = markApplied -> {
 			rejectRetiredActualWorkOwner(field, node, editContext, actionType);
+			validateEarlierActualWorkConsent(field, node, editContext);
 			if (resourceOwner != null && ordinaryActualWorkOwner(field, node, editContext, actionType) != resourceOwner)
 				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.progressHistoryKeptNewerEdits"));
 			markApplied.run();
@@ -929,6 +960,9 @@ public class DefaultNodeModel implements NodeModel {
 				project.runRowCommand(List.of(task), edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
 			else
 				project.runModelCommand(edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		} catch (Assignment.EarlierActualWorkRejection refusal) {
+			if (editContext == null || editContext.getEarlierActualWorkConsent() == null || refusal.getSuppressed().length != 0) throw refusal;
+			throw new FieldParseException(refusal.getMessage());
 		} catch (NormalTask.AggregateActualWorkRejection refusal) {
 			// Schedule-settlement validation happens after the reflective field setter returns.
 			// Project has already rolled the command back. Keep unrelated or failed rollback
@@ -936,6 +970,23 @@ public class DefaultNodeModel implements NodeModel {
 			if (!isAggregateActualWork(field, node, editContext) || refusal.getSuppressed().length != 0) throw refusal;
 			throw new FieldParseException(refusal.getMessage());
 		}
+	}
+
+	private void validateEarlierActualWorkConsent(Field field, Node node, FieldContext context) throws FieldParseException {
+		if (context == null || context.getEarlierActualWorkConsent() == null) return;
+		var consent = context.getEarlierActualWorkConsent();
+		var owner = consent.owner();
+		if (!"Field.actualWork".equals(field.getId()) || node == null || !(node.getImpl() instanceof Assignment assignment)
+				|| !isLiveEarlierActualWorkOwner(node, assignment, owner) || !consent.stillMatches(assignment, context)
+				|| field.isReadOnly(node, this, context))
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkChanged"));
+	}
+
+	private boolean isLiveEarlierActualWorkOwner(Node node, Assignment assignment, Project owner) {
+		return !node.isVoid() && !node.isVirtual() && node.getImpl() == assignment
+			&& assignment.hasLiveEarlierActualWorkOwner(owner)
+			&& (dataFactory == owner || dataFactory == owner.getResourcePool())
+			&& getUndoController() == owner.getUndoController();
 	}
 
 	/** Frequent task fields whose edit writes the task and the dates that follow from it, but no other row. */
@@ -985,6 +1036,9 @@ public class DefaultNodeModel implements NodeModel {
 		var calendar = assignment.getEffectiveWorkCalendar();
 		long start = calendar.adjustInsideCalendar(context.getStart(), false);
 		long end = calendar.adjustInsideCalendar(context.getEnd(), true);
+		var consent = context.getEarlierActualWorkConsent();
+		if (consent != null)
+			return consent.stillMatches(assignment, context) && assignment.supportsEarlierActualWork(context, consent.workMillis()) ? owner : null;
 		return end > start && start >= owner.getProject().getStart() && start >= owner.getStart() ? owner : null;
 	}
 
@@ -1099,6 +1153,8 @@ public class DefaultNodeModel implements NodeModel {
 		if (isAggregateActualWork(field, node, context) && !FieldContext.isParseOnly(context)
 				&& (actualOwner == null || field.isReadOnly(node, this, context)))
 			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.aggregateActualWorkUnsupported"));
+		if (context != null && context.getEarlierActualWorkConsent() != null && actualOwner == null)
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.earlierActualWorkUnsupported"));
 		if (actualOwner != null) {
 			NormalTask owner = actualOwner;
 			Object target = node.getImpl();
@@ -1110,8 +1166,20 @@ public class DefaultNodeModel implements NodeModel {
 			long periodStart = fixed.getStart(), periodEnd = fixed.getEnd();
 			var before = com.microproject.model.task.TaskProgressHistory.captureActualWork(project,
 				java.util.List.of(owner), periodStart, periodEnd);
-			field.setValue(node, this, eventSource, value, fixed);
+			var earlier = fixed.getEarlierActualWorkConsent();
+			long plannedWork = earlier == null ? 0L : ((Assignment) target).getWork(null);
+			long projectStart = project.getStart();
 			Runnable record = () -> {
+				if (earlier != null) {
+					Assignment assignment = (Assignment) target;
+					long accepted = earlier.workMillis();
+					if (assignment.getActualWork(fixed) != accepted || assignment.getActualWork(null) != accepted
+							|| assignment.getWork(null) != plannedWork || assignment.getRemainingWork(null) != plannedWork - accepted
+							|| owner.getWork(null) != plannedWork || owner.getRemainingWork(null) != plannedWork - accepted
+							|| owner.getStart() != earlier.start() || owner.getActualStart() != earlier.start()
+							|| assignment.getStart() != earlier.start() || project.getStart() != projectStart)
+						throw new Assignment.EarlierActualWorkRejection();
+				}
 				var after = com.microproject.model.task.TaskProgressHistory.captureActualWork(project,
 					java.util.List.of(owner), periodStart, periodEnd);
 				ScheduleEdit.postAuthoredProgressEdit(project,
@@ -1120,6 +1188,8 @@ public class DefaultNodeModel implements NodeModel {
 			};
 			if (!project.afterCurrentScheduleSettlement(record))
 				throw new IllegalStateException("Actual work history requires its owner command");
+			try { field.setValue(node, this, eventSource, value, fixed); }
+			finally { fixed.setEarlierActualWorkConsent(null); }
 			return;
 		}
 		if (isUndo(actionType) && getUndoableEditSupport() != null && !FieldContext.isParseOnly(context)

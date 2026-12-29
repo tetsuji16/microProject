@@ -1946,17 +1946,26 @@ public class ProjectFactory {
 
 	private void detachCloseNodes(List<Node> toRemove, boolean resolveExternalPathsHere) {
 		List<Project> closing = new ArrayList<>(toRemove.size());
+		List<Runnable> retiredPoolBoundaries = new ArrayList<>();
 		for (Node node : toRemove) {
 			Project p = (Project) node.getImpl();
+			var pool = p.getResourcePool();
+			var poolHistory = pool.getUndoController();
+			boolean directShareOwner = com.microproject.model.resource.SharedResourcePoolService.isDirectShareOwner(p);
 			if (resolveExternalPathsHere) portfolio.handleExternalTasks(p, false, false);
 			p.getResourcePool().removeProject(p);
 			DirectSharedPoolClose.retireAssignments(p);
 			p.disconnect();
 			if (p.getUndoController() != null) p.getUndoController().retireOwner(p);
-			if (p.getResourcePool().getUndoController() != null) p.getResourcePool().getUndoController().retireOwner(p);
+			if (poolHistory != null) poolHistory.retireOwner(p);
+			if (poolHistory != null && poolHistory.getDataFactory() == p && poolHistory.isOwnerRetired())
+				retiredPoolBoundaries.add(() -> pool.detachClosedHistoryOwner(p, poolHistory, directShareOwner));
 			closing.add(p);
 		}
 		removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
+		// Only publish an inert replacement after the exact branch was removed.
+		for (Runnable boundary : retiredPoolBoundaries)
+			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(boundary);
 		for (Project p : closing)
 			com.microproject.model.resource.ResourcePoolFactory.getInstance().retireClosedPool(p.getResourcePool());
 		for (Project p : closing)

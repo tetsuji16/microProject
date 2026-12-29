@@ -147,6 +147,51 @@ class MpoNativeAuthoredOriginTest {
         assertArrayEquals(bytes, Files.readAllBytes(original));
     }
 
+    @Test void negativeLocalTaskOriginRequiresCompleteUniquePositiveExportedUids() throws Exception {
+        Project source = project(true);
+        try {
+            task(source).setUniqueId(-UID);
+            var neutral = source.createScriptedTask();
+            neutral.setUniqueId(-UID - 1L);
+            neutral.setName("Neutral task");
+            neutral.setDuration(8 * HOUR);
+            source.recalculate();
+            anchor(source);
+            byte[] xml = MpoSidecarJson.serializeProject(source).xml();
+            var mapping = MpoSidecarJson.readTaskIdentities(MpoSidecarJson.taskIdentitiesFor(source, xml)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            long earlierUid = mapping.get(-(long) UID);
+            long neutralUid = mapping.get(-UID - 1L);
+            assertTrue(earlierUid > 0L && neutralUid > 0L && earlierUid != neutralUid);
+            assertEquals(Long.valueOf(MONDAY), MpoNativeOrigin.eligible(source, xml));
+            for (String kind : java.util.List.of("absent", "zero", "nonNumeric", "duplicate")) {
+                byte[] invalid = modifyExportedTaskUid(xml, neutralUid, earlierUid, kind);
+                assertEquals("1:" + MONDAY, MpoNativeOrigin.rawBoundary(invalid), "only task UID projection changes");
+                assertNull(MpoNativeOrigin.eligible(source, invalid), "invalid exported identity must not create an origin: " + kind);
+            }
+        } finally { source.dispose(); }
+    }
+
+    private static byte[] modifyExportedTaskUid(byte[] xml, long target, long other, String kind) {
+        // Keep the real serializer's header bytes, including its authored boundary, exactly intact.
+        String source = new String(xml, java.nio.charset.StandardCharsets.UTF_8);
+        var rows = java.util.regex.Pattern.compile("<Task(?:\\s[^>]*)?>.*?</Task>", java.util.regex.Pattern.DOTALL).matcher(source);
+        while (rows.find()) {
+            String row = rows.group();
+            var uid = java.util.regex.Pattern.compile("<UID>\\s*" + target + "\\s*</UID>").matcher(row);
+            if (!uid.find()) continue;
+            String replacement = "absent".equals(kind) ? "" : row.substring(0, uid.start()) + "<UID>" + switch (kind) {
+                case "zero" -> "0";
+                case "nonNumeric" -> "invalid";
+                case "duplicate" -> Long.toString(other);
+                default -> throw new AssertionError(kind);
+            } + "</UID>" + row.substring(uid.end());
+            return (source.substring(0, rows.start()) + replacement + source.substring(rows.end()))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+        throw new AssertionError("Missing exact exported task UID " + target);
+    }
+
     @Test void optionalMarkerKeepsOldPassiveMeaningAndDisallowsConflictingMeaning() throws Exception {
         var json = MpoFileImporter.JSON.createObjectNode();
         json.put("version", 1);

@@ -24,7 +24,11 @@
 package com.microproject.ui.view.graph;
 
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.Paint;
 import java.awt.Stroke;
+import java.awt.geom.AffineTransform;
 import java.util.List;
 import java.util.ListIterator;
 
@@ -32,6 +36,8 @@ import javax.swing.JComponent;
 
 import com.microproject.ui.view.Renderer;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.view.configuration.BarFormat;
+import com.microproject.view.configuration.TexturedShape;
 import com.microproject.view.configuration.shape.Colors;
 import com.microproject.view.configuration.shape.PredefinedStroke;
 
@@ -45,6 +51,45 @@ public abstract class GraphRenderer extends Renderer{
 	}
 	public GraphRenderer(){
 		super();
+	}
+
+	/** Paint the configured endpoint shapes at the completed route's first/last points.
+	 * The two diagram views deliberately retain their own geometry, palette and fill rules. */
+	@FunctionalInterface
+	protected interface LinkArrowPainter {
+		void paint(AffineTransform transform, TexturedShape shape, double x, double y);
+	}
+
+	protected static void paintLinkEndpoints(BarFormat format, LinkRouting routing, LinkArrowPainter painter) {
+		if (format.getStart() != null) {
+			double theta = routing.getFirstAngle();
+			double x = routing.getFirstX(), y = routing.getFirstY();
+			painter.paint(theta == 0 ? null : AffineTransform.getRotateInstance(theta, x, y),
+				format.getStart(), x, y);
+		}
+		if (format.getEnd() != null) {
+			double theta = routing.getLastAngle();
+			double x = routing.getLastX(), y = routing.getLastY();
+			painter.paint(theta == Math.PI || theta == -Math.PI ? null : AffineTransform.getRotateInstance(Math.PI - theta, x, y),
+				format.getEnd(), x, y);
+		}
+	}
+
+	/** Link painting borrows the caller's graphics; drawing must not leak style into later nodes. */
+	protected static void withLinkPaintState(Graphics2D graphics, Runnable painting) {
+		Color color = graphics.getColor();
+		Paint paint = graphics.getPaint();
+		Stroke stroke = graphics.getStroke();
+		Font font = graphics.getFont();
+		try {
+			painting.run();
+		} finally {
+			// setColor also changes Paint: restore in this order for gradient/pattern callers.
+			graphics.setColor(color);
+			graphics.setPaint(paint);
+			graphics.setStroke(stroke);
+			graphics.setFont(font);
+		}
 	}
 
 	protected final JComponent graphInfoContainer(JComponent currentContainer) {

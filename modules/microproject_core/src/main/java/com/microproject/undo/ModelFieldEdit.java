@@ -33,7 +33,6 @@ import com.microproject.field.Field;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
-import com.microproject.model.task.Project;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
@@ -135,12 +134,8 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		return ProjectMutationState.coordinated(() -> {
 			ResourceImpl resource = resourceTarget != null ? resourceTarget
 				: node.getImpl() instanceof ResourceImpl row ? row : null;
-			if (resource == null || node.getImpl() != resource || model.getDataFactory() != pool
-					|| resource.getResourcePool() != pool
-					|| pool.getResourceList().stream().noneMatch(member -> member == resource)) return false;
-			var history = pool.getUndoController();
-			return history == null || !history.isOwnerRetired()
-				&& (!(history.getDataFactory() instanceof Project owner) || owner.getResourcePool() == pool);
+			return resource != null && node.getImpl() == resource && model.getDataFactory() == pool
+				&& ResourceFieldHistoryOwnership.permitsPoolMembership(pool, resource);
 		});
 	}
 

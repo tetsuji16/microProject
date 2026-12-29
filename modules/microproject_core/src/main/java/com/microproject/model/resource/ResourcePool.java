@@ -550,6 +550,23 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 		this.undoController = undoController;
 	}
 
+	/** After accepted close, detach the exact retired original history from the live pool.
+	 * The closed document still owns its disabled controller and original edit identities. */
+	public void detachClosedHistoryOwner(Project closed, DataFactoryUndoController expected,
+			boolean formerDirectShareOwner) {
+		ProjectMutationState.coordinated(() -> {
+			if (expected == null || undoController != expected || !expected.isOwnerRetired()
+					|| expected.getDataFactory() != closed || projects.isEmpty()
+					|| projects.stream().anyMatch(project -> project == closed)) return;
+			var boundary = DataFactoryUndoController.retiredPoolBoundary(formerDirectShareOwner);
+			undoController = boundary;
+			// Do not instantiate missing outlines or change any separately owned controller.
+			for (NodeModel outline : ((OutlineCollectionImpl) resourceOutlines).getOutlines())
+				if (outline != null && outline.getUndoController() == expected)
+					outline.setUndoController(boundary);
+		});
+	}
+
 	public void rollbackUnvalidated(NodeModel nodeModel, Object object) {
 	}
 	public NodeModelDataFactory getFactoryToUseForChildOfParent(Object impl) {
