@@ -16,11 +16,65 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.PropertyResourceBundle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.i18n.Messages;
+
 class LocaleDialogTest {
+	@Test
+	void localeSettingsHaveTranslationsInEveryBundledLanguage() throws IOException {
+		var keys = List.of("Message.localeChange", "Message.badLocaleDirectory", "Text.Language",
+			"Text.Locales", "Text.Country", "Text.DefaultLocale", "Text.ExternalLocale", "Text.ExternalLocaleUse",
+			"Text.ExternalLocaleDirectory", "Text.ExternalLocaleDirectorySet", "Text.ExternalLocaleDirectoryUpdate",
+			"Text.ExternalLocaleDirectoryExport", "LocaleDialog.ColumnCode", "LocaleDialog.ColumnClient",
+			"LocaleDialog.ColumnMenu", "LocaleDialog.FileStatusOk", "LocaleDialog.FileStatusFormatError",
+			"LocaleDialog.FileStatusMissing", "Text.LocaleDialog");
+		for (String language : "ar cs da de el es fa fi fr gl hi it ja kh km ko nl pt ru sk sv ta th tr uk ur vi zh zh_TW".split(" ")) {
+			String path = "/com/microproject/i18n/client_" + language + ".properties";
+			try (InputStream input = Messages.class.getResourceAsStream(path)) {
+				var bundle = new PropertyResourceBundle(input);
+				for (String key : keys)
+					assertFalse(bundle.getString(key).isBlank(), language + " " + key);
+			}
+		}
+	}
+
+	@Test
+	void languageNamesKeepTheirCodesAndUseTheirOwnLanguage() {
+		assertEquals("日本語 (ja)", LocaleDialog.languageLabel("ja"));
+		assertEquals("Deutsch (de)", LocaleDialog.languageLabel("de"));
+		assertEquals("ខ្មែរ (kh)", LocaleDialog.languageLabel("kh"));
+	}
+
+	@Test
+	void countryAndFileStatusFollowDisplayLanguageChanges() {
+		Locale original = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			Locale.setDefault(Locale.ENGLISH);
+			Messages.reset();
+			assertEquals("Missing file", LocaleDialog.FileStatus.MISSING.toString());
+			assertEquals("Japan", LocaleDialog.localizedCountry("JP").toString());
+			Locale.setDefault(Locale.JAPANESE);
+			Messages.reset();
+			assertEquals("ファイルがありません", LocaleDialog.FileStatus.MISSING.toString());
+			assertEquals("フォーマットエラー", LocaleDialog.FileStatus.ERROR.toString());
+			assertEquals("日本", LocaleDialog.localizedCountry("JP").toString());
+			assertEquals("JP", LocaleDialog.localizedCountry("JP").getCode());
+		} finally {
+			Locale.setDefault(original);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			Messages.reset();
+		}
+	}
+
 	@Test
 	void countryEqualityPreservesNullTypeAndCodeBehavior() {
 		LocaleDialog.Country us = new LocaleDialog.Country("US", "United States");

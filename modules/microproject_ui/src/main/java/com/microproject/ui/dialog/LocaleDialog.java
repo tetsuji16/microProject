@@ -113,18 +113,33 @@ public final class LocaleDialog extends AbstractDialog {
 	ArrayList<LanguageProperties> files=new ArrayList<>();
 	
 	public enum FileStatus {
-	    OK(Messages.getString("LocaleDialog.FileStatusOk")),
-	    MISSING(Messages.getString("LocaleDialog.FileStatusMissing")),
-	    ERROR(Messages.getString("LocaleDialog.FileStatusFormatError"));
+		OK("LocaleDialog.FileStatusOk"),
+		MISSING("LocaleDialog.FileStatusMissing"),
+		ERROR("LocaleDialog.FileStatusFormatError");
 
-	    public final String message;
+		private final String key;
 
-	    private FileStatus(String message) {
-	        this.message = message;
-	    }
+		FileStatus(String key) {
+			this.key = key;
+		}
+
+		@Override
+		public String toString() {
+			return Messages.getString(key);
+		}
 	}
-	
-	
+
+	static Country localizedCountry(String code) {
+		return new Country(code, Locale.of("", code).getDisplayCountry());
+	}
+
+	static String languageLabel(String code) {
+		// Both the legacy kh bundle and the ISO km bundle contain Khmer.
+		Locale language = Locale.forLanguageTag("kh".equals(code) ? "km" : code.replace('_', '-'));
+		String name = language.getDisplayName(language);
+		return name.isBlank() || name.equalsIgnoreCase(code) ? code : name + " (" + code + ")";
+	}
+
 	class LanguageProperties implements Comparable<String>{
 		String code;
 		File client;
@@ -304,8 +319,7 @@ public final class LocaleDialog extends AbstractDialog {
 					"".equals(code))
 				currentCountry=DEFAULT_COUNTRY;
 			else {
-			    Locale locale = new Locale("en", code);
-	        	currentCountry=new Country(code, locale.getDisplayCountry(locale));
+			    currentCountry = localizedCountry(code);
 			}
 		}
 		
@@ -316,8 +330,7 @@ public final class LocaleDialog extends AbstractDialog {
 	        countrySet.add(DEFAULT_COUNTRY);
 	        String[] countryCodes=Locale.getISOCountries();
 	        for (String countryCode: countryCodes) {
-			    Locale locale = new Locale("en", countryCode);
-	        	countrySet.add(new Country(countryCode, locale.getDisplayCountry(locale)));
+			    countrySet.add(localizedCountry(countryCode));
 	        }
 	        for (Country country: countrySet) {
 	        	 countryCombo.addItem(country);
@@ -330,7 +343,7 @@ public final class LocaleDialog extends AbstractDialog {
 			String trans;
 			if ("default".equals(locale))
 				trans=Messages.getString("Text.DefaultLocale"); 
-			else trans=locale;
+			else trans = languageLabel(locale);
 			oriTrans.put(locale, trans);
 			transOri.put(trans, locale);
 		}
