@@ -44,15 +44,14 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Function;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.ArrayList;
 import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -60,6 +59,7 @@ import java.util.regex.Pattern;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.ListCellRenderer;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -96,7 +96,7 @@ public final class LocaleDialog extends AbstractDialog {
 	private static final Logger logger = Logger.getLogger(LocaleDialog.class.getName());
 	private static final long serialVersionUID = 1L;
 	JComboBox<String> languageCombo;
-	JComboBox<Country> countryCombo;
+	JComboBox<String> countryCombo;
 	private String initialLocaleSelection;
 	JCheckBox externalCheckbox=new JCheckBox(Messages.getString("Text.ExternalLocaleUse"));
 	JTextField directoryField=new JTextField();
@@ -113,18 +113,44 @@ public final class LocaleDialog extends AbstractDialog {
 	ArrayList<LanguageProperties> files=new ArrayList<>();
 	
 	public enum FileStatus {
-	    OK(Messages.getString("LocaleDialog.FileStatusOk")),
-	    MISSING(Messages.getString("LocaleDialog.FileStatusMissing")),
-	    ERROR(Messages.getString("LocaleDialog.FileStatusFormatError"));
+		OK("LocaleDialog.FileStatusOk"),
+		MISSING("LocaleDialog.FileStatusMissing"),
+		ERROR("LocaleDialog.FileStatusFormatError");
 
-	    public final String message;
+		private final String key;
 
-	    private FileStatus(String message) {
-	        this.message = message;
-	    }
+		FileStatus(String key) {
+			this.key = key;
+		}
+
+		@Override
+		public String toString() {
+			return Messages.getString(key);
+		}
 	}
-	
-	
+
+	// Keep stable codes in the model even when two translated labels are identical.
+	static JComboBox<String> codeCombo(Function<String, String> label) {
+		JComboBox<String> combo = new JComboBox<>();
+		ListCellRenderer<? super String> renderer = combo.getRenderer();
+		combo.setRenderer((list, code, index, selected, focus) ->
+			renderer.getListCellRendererComponent(list, code == null ? "" : label.apply(code), index, selected, focus));
+		return combo;
+	}
+
+	static String countryLabel(String code) {
+		return code.isEmpty() ? "" : Locale.of("", code).getDisplayCountry();
+	}
+
+	static String languageLabel(String code) {
+		if (ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(code))
+			return Messages.getString("Text.DefaultLocale");
+		// Both the legacy kh bundle and the ISO km bundle contain Khmer.
+		Locale language = Locale.forLanguageTag("kh".equals(code) ? "km" : code.replace('_', '-'));
+		String name = language.getDisplayName(language);
+		return name.isBlank() || name.equalsIgnoreCase(code) ? code : name + " (" + code + ")";
+	}
+
 	class LanguageProperties implements Comparable<String>{
 		String code;
 		File client;
@@ -188,10 +214,7 @@ public final class LocaleDialog extends AbstractDialog {
 	}
 	
 	
-	String[] slocales=Settings.LANGUAGES.split(";", -1);
-	Set<String> allLocales=new TreeSet<>();
-	Map<String, String> transOri=HashMap.newHashMap(slocales.length);
-	Map<String, String> oriTrans=HashMap.newHashMap(slocales.length);
+	private final String[] languages = Settings.LANGUAGES.split(";", -1);
 
 
 	protected boolean bind(boolean get) {
@@ -202,10 +225,7 @@ public final class LocaleDialog extends AbstractDialog {
 			syncCountryChoice();
 			boolean custom=pref.getBoolean("useExternalLocales",false);
 			externalCheckbox.setSelected(custom);
-			directoryField.setEnabled(custom);
-			directorySetButton.setEnabled(custom);
-			directoryUpdateButton.setEnabled(custom);
-			directoryExportButton.setEnabled(custom);
+			syncExternalControls();
 			
 			directoryField.setText(pref.get("externalLocalesDirectory",""));
 		} else {
@@ -222,166 +242,66 @@ public final class LocaleDialog extends AbstractDialog {
 		return true;
 	}
 	
+	private void syncExternalControls() {
+		boolean enabled = externalCheckbox.isSelected();
+		directoryField.setEnabled(enabled);
+		directorySetButton.setEnabled(enabled);
+		directoryUpdateButton.setEnabled(enabled);
+		directoryExportButton.setEnabled(enabled);
+	}
+
 	private String selectedLanguageChoice() {
 		String selected = (String) languageCombo.getSelectedItem();
-		return ConfigurationFile.canonicalLocaleChoice(transOri.getOrDefault(selected, selected));
+		return ConfigurationFile.canonicalLocaleChoice(selected);
 	}
 
 	private String selectedLocaleChoice() {
-		String language = selectedLanguageChoice();
-		if (ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(language)) return language;
-		Country country = (Country) countryCombo.getSelectedItem();
-		return country == null || country.getCode().isEmpty() ? language : language + "_" + country.getCode();
+		return localeChoice(selectedLanguageChoice(), (String) countryCombo.getSelectedItem());
+	}
+
+	// Imported bundles may already include a country and a variant, e.g. pt_BR or en_US_POSIX.
+	private static boolean acceptsCountry(String language) {
+		return !ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(language)
+			&& !language.contains("_") && !language.contains("-");
+	}
+
+	static String localeChoice(String language, String country) {
+		return acceptsCountry(language) && country != null && !country.isEmpty()
+			? language + "_" + country : language;
 	}
 
 	private void syncCountryChoice() {
-		countryCombo.setEnabled(!ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(selectedLanguageChoice()));
+		countryCombo.setEnabled(acceptsCountry(selectedLanguageChoice()));
 	}
 
-	static class Country implements Comparable<Country>{
-		String code;
-		String name;
-		public Country() {
-			super();
-			this.code = "";
-			this.name = "";
-		}
-		/**
-		 * @param code
-		 * @param name
-		 */
-		public Country(String code, String name) {
-			super();
-			this.code = code;
-			this.name = name;
-		}
-		public String getCode() {
-			return code;
-		}
-		public void setCode(String code) {
-			this.code = code;
-		}
-		public String getName() {
-			return name;
-		}
-		public void setName(String name) {
-			this.name = name;
-		}
-		@Override
-		public int hashCode() {
-			return code.hashCode();
-		}
-		@Override
-		public String toString() {
-			return name.toString();
-		}
-		@Override
-		public int compareTo(Country o) {
-			return code.compareTo(o.getCode());
-		}
-		@Override
-		public boolean equals(Object o) {
-			return o instanceof Country country && code.equals(country.getCode());
-		}
-		
-	}
-	
-	public static final Country DEFAULT_COUNTRY=new Country();
-
-	
 	public void updateLocales(boolean init) {
-		String currentLocaleCode = ConfigurationFile.getLocaleChoice();
-		String currentLanguage;
-		Country currentCountry;
-		if ("default".equals(currentLocaleCode)) {
-			currentLanguage=currentLocaleCode;
-			currentCountry=DEFAULT_COUNTRY;
-		}else {
-			String[] codes=ConfigurationFile.getLocaleCodes(currentLocaleCode);
-			currentLanguage=codes[0];
-			String code=codes[1];
-			if (code==null ||
-					"".equals(code))
-				currentCountry=DEFAULT_COUNTRY;
-			else {
-			    Locale locale = new Locale("en", code);
-	        	currentCountry=new Country(code, locale.getDisplayCountry(locale));
-			}
-		}
-		
-		
-		if (init) { //only set once
-	        TreeSet<Country> countrySet=new TreeSet<>();
-
-	        countrySet.add(DEFAULT_COUNTRY);
-	        String[] countryCodes=Locale.getISOCountries();
-	        for (String countryCode: countryCodes) {
-			    Locale locale = new Locale("en", countryCode);
-	        	countrySet.add(new Country(countryCode, locale.getDisplayCountry(locale)));
-	        }
-	        for (Country country: countrySet) {
-	        	 countryCombo.addItem(country);
-	        }
-			countryCombo.setSelectedItem(currentCountry);
+		String selected = selectedLanguageChoice();
+		if (init) {
+			String[] codes = ConfigurationFile.getLocaleCodes(ConfigurationFile.getLocaleChoice());
+			selected = ConfigurationFile.canonicalLocaleChoice(codes[0]);
+			String country = codes[1] == null ? "" : codes[1];
+			TreeSet<String> countries = new TreeSet<>(Arrays.asList(Locale.getISOCountries()));
+			countries.add("");
+			countries.add(country);
+			countryCombo.removeAllItems();
+			countries.forEach(countryCombo::addItem);
+			countryCombo.setSelectedItem(country);
 		}
 
-
-		for (String locale:slocales) {
-			String trans;
-			if ("default".equals(locale))
-				trans=Messages.getString("Text.DefaultLocale"); 
-			else trans=locale;
-			oriTrans.put(locale, trans);
-			transOri.put(trans, locale);
+		TreeSet<String> choices = new TreeSet<>(Arrays.asList(languages));
+		for (LanguageProperties file : files) {
+			if (file.getClientStatus() == FileStatus.OK || file.getMenuStatus() == FileStatus.OK)
+				choices.add(file.code);
 		}
-		String selectedItem;
-		if (init){
-			String trans=oriTrans.get(currentLanguage);
-			selectedItem=trans==null? currentLanguage: trans;
-		}else selectedItem=(String)languageCombo.getSelectedItem();
-				
-             
-			
-				
-		allLocales.clear();		
+		choices.add(selected);
+		choices.remove("");
 		languageCombo.removeAllItems();
-		
-
-
-		for (LanguageProperties file:files) {
-			if (file.getClientStatus()==FileStatus.OK ||
-					file.getMenuStatus()==FileStatus.OK)
-				allLocales.add(file.code);
-		}		
-		
-		boolean found=false;
-		String defaultLocale=null;
-		for (String locale:slocales) {
-			if ("default".equals(locale)) {
-				defaultLocale=locale;
-				continue;
-			}
-			allLocales.add(locale);
-			if (locale.equals(currentLanguage)) {
-				found=true;
-			}
-		}
-		if (!found)
-			allLocales.add(currentLanguage);
-
-		
-		if (defaultLocale!=null)
-				languageCombo.addItem(oriTrans.get(defaultLocale));
-		for (String locale: allLocales) {
-			String trans=oriTrans.get(locale);
-			if (!"default".equals(locale))
-				languageCombo.addItem(trans==null?locale:trans);
-		}
-		
-		languageCombo.setSelectedItem(selectedItem);
-		
+		if (choices.remove(ConfigurationFile.SYSTEM_DEFAULT_LOCALE))
+			languageCombo.addItem(ConfigurationFile.SYSTEM_DEFAULT_LOCALE);
+		choices.forEach(languageCombo::addItem);
+		languageCombo.setSelectedItem(selected);
 	}
-	
+
 	public static LocaleDialog getInstance(GraphicManager graphicManager) {
 		LocaleDialog dialog = new LocaleDialog(graphicManager.getFrame());
 		dialog.setTitle(Messages.getString("Text.LocaleDialog"));
@@ -416,8 +336,8 @@ public final class LocaleDialog extends AbstractDialog {
 
 	private LocaleDialog(Frame owner) {
 		super(owner, "", true);
-		languageCombo=new JComboBox<>();
-		countryCombo=new JComboBox<>();
+		languageCombo = codeCombo(LocaleDialog::languageLabel);
+		countryCombo = codeCombo(LocaleDialog::countryLabel);
 		
 		messageArea=new JTextPane();
 		messageArea.setBackground(null);
@@ -473,15 +393,9 @@ public final class LocaleDialog extends AbstractDialog {
 				displayChangeMessage();
 			}
 		});
-        externalCheckbox.addActionListener(new ActionListener() {		
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				directoryField.setEnabled(externalCheckbox.isSelected());
-				directorySetButton.setEnabled(externalCheckbox.isSelected());
-				directoryUpdateButton.setEnabled(externalCheckbox.isSelected());
-				directoryExportButton.setEnabled(externalCheckbox.isSelected());
-				displayChangeMessage();
-			}
+		externalCheckbox.addActionListener(event -> {
+			syncExternalControls();
+			displayChangeMessage();
 		});
         directoryField.getDocument().addDocumentListener(new DocumentListener() {
 			
@@ -754,7 +668,7 @@ public final class LocaleDialog extends AbstractDialog {
 		}
 		exportResourceFileUTF8(Messages.class,"client");
 		exportResourceFileUTF8(MenuManager.class,"menu");
-		for (String locale:slocales) {
+		for (String locale:languages) {
 			if ("default".equals(locale))
 				continue;
 			exportResourceFileUTF8(Messages.class,"client_"+locale);

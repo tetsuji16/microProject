@@ -186,6 +186,7 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 		String classpath = pathOf(StartupProfileProbe.class) + File.pathSeparator
 			+ pathOf(com.microproject.testsupport.FilePreferencesFactory.class) + File.pathSeparator + libs.toString() + File.separator + "*";
 		var child = new ProcessBuilder(javaExe.toString(), "--enable-native-access=ALL-UNNAMED",
+			"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
 			"-Duser.home=" + home, "-Djava.io.tmpdir=" + tmp, "-Dmicroproject.distribution=store",
 			"-Djava.awt.headless=false", "-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC",
 			"-Djava.util.prefs.PreferencesFactory=" + factory,
@@ -255,6 +256,7 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 			System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
 		String classpath = pathOf(StartupEntryProbe.class) + File.pathSeparator + pathOf(InMemoryPreferencesFactory.class);
 		List<String> command = new ArrayList<>(List.of(java.toString(), "--enable-native-access=ALL-UNNAMED",
+			"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
 			"-Duser.home=" + home, "-Djava.io.tmpdir=" + tmp, "-Dmicroproject.distribution=store",
 			"-Djava.util.prefs.PreferencesFactory=" + InMemoryPreferencesFactory.class.getName(),
 			"-Duser.language=" + System.getProperty("user.language"),

@@ -99,7 +99,7 @@ final class StartupProfileProbe {
 			selectCategory(robot, dialog, "Language");
 			edt(() -> {
 				selectCombo(dialog, "ja");
-				selectCombo(dialog, "Japan");
+				selectCombo(dialog, "JP");
 				return null;
 			});
 			click(robot, edt(() -> buttonWithText(dialog, "Apply")));

@@ -135,12 +135,12 @@ class PreferencesDialogGuiAcceptanceTest {
 			"Preferences language and locale tab");
 		DialogLayoutAssertions.assertWithinUsableScreen(dialog, "Preferences language and locale tab");
 		JComboBox<?> language = findComboWithItem(dialog, "de");
-		JComboBox<?> country = findComboWithItem(dialog, "Germany");
+		JComboBox<?> country = findComboWithItem(dialog, "DE");
 		assertTrue(language != null && country != null, "Language and locale tab must expose language and country selectors");
 		AbstractButton help = findButton(dialog, com.microproject.ui.menu.MenuManager.getMenuString("Help.text"));
 		assertTrue(help != null && help.isShowing() && help.isEnabled(), "Locale Help route must be visible and enabled");
 		selectCombo(robot, language, "de");
-		selectCombo(robot, country, "Germany");
+		selectCombo(robot, country, "DE");
 		click(robot, findButton(dialog, UsabilityStrings.text("preferences.cancel")));
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
 		assertEquals("default", localePreferences.get("locale", "missing"), "Cancel must leave locale unchanged");
@@ -151,9 +151,9 @@ class PreferencesDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findDialog() != null, "Preferences dialog did not reopen");
 		PreferencesDialogBox appliedDialog = findDialog();
 		language = findComboWithItem(appliedDialog, "de");
-		country = findComboWithItem(appliedDialog, "Germany");
+		country = findComboWithItem(appliedDialog, "DE");
 		selectCombo(robot, language, "de");
-		selectCombo(robot, country, "Germany");
+		selectCombo(robot, country, "DE");
 		click(robot, findButton(appliedDialog, UsabilityStrings.text("preferences.apply")));
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Apply");
 		assertEquals("de_DE", localePreferences.get("locale", "missing"), "Apply must persist the selected language and country");
@@ -978,10 +978,20 @@ class PreferencesDialogGuiAcceptanceTest {
 	}
 
 	private static void selectCombo(Robot robot, JComboBox<?> combo, String item) throws Exception {
+		int[] target = { -1 };
+		SwingUtilities.invokeAndWait(() -> {
+			for (int index = 0; index < combo.getItemCount(); index++) {
+				if (item.equals(String.valueOf(combo.getItemAt(index)))) {
+					target[0] = index;
+					break;
+				}
+			}
+		});
+		assertTrue(target[0] >= 0, "Missing combo item " + item);
 		click(robot, combo);
-		for (char character : item.toCharArray()) {
-			int keyCode = KeyEvent.getExtendedKeyCodeForChar(character);
-			robot.keyPress(keyCode); robot.keyRelease(keyCode);
+		robot.keyPress(KeyEvent.VK_HOME); robot.keyRelease(KeyEvent.VK_HOME);
+		for (int index = 0; index < target[0]; index++) {
+			robot.keyPress(KeyEvent.VK_DOWN); robot.keyRelease(KeyEvent.VK_DOWN);
 		}
 		robot.keyPress(KeyEvent.VK_ENTER); robot.keyRelease(KeyEvent.VK_ENTER);
 		robot.waitForIdle();
