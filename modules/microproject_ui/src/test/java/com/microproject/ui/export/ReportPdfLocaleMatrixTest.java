@@ -46,7 +46,7 @@ import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 
 /**
- * M2.4 (#794): each built-in report, rendered to PDF for the same fixture in Japanese and English, must show
+ * M2.4 (#794): each built-in report, rendered to PDF for the same fixture in Japanese, English, German and French, must show
  * every fixture cell in row order, never split a row across pages, repeat the localized table header on every
  * page, and paginate deterministically (landscape and the narrower portrait page).
  */
@@ -58,7 +58,7 @@ class ReportPdfLocaleMatrixTest {
 
 	static List<Object[]> cases() {
 		ArrayList<Object[]> cases = new ArrayList<>();
-		for (Locale locale : List.of(Locale.JAPANESE, Locale.ENGLISH))
+		for (Locale locale : List.of(Locale.JAPANESE, Locale.ENGLISH, Locale.GERMAN, Locale.FRENCH))
 			for (String report : REPORTS) cases.add(new Object[] { locale, report });
 		return cases;
 	}
@@ -192,7 +192,8 @@ class ReportPdfLocaleMatrixTest {
 		}
 	}
 
-	private static String strip(String text) { return text.replaceAll("\\s+", ""); }
+	// PDF extraction can replace a non-breaking space before % with a regular space.
+	private static String strip(String text) { return text.replaceAll("(?U)\\s+", ""); }
 
 	private static boolean hasJapanese(String text) {
 		return text.codePoints().anyMatch(cp -> {
