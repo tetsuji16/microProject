@@ -46,21 +46,15 @@ public class ExtButtonFactory extends ButtonFactory {
 	public final static String VISIBLE_SUFFIX = ".visible";
 	public final static String DOC_SUFFIX = ".doc";
 	public AbstractButton createJToolbarButton(String name) throws MissingResourceException, ResourceFormatException, MissingListenerException {
-		String type = null;
+		String type = getStringOrNull(name + TYPE_SUFFIX);
 		AbstractButton result = null;
-		try {
-			type = getString(name + TYPE_SUFFIX);
-		} catch (MissingResourceException e) {
-		}
 		if (type != null && type.equals("TOGGLE")) {
 			result = new JToggleButton();
 			initializeButton(result, name);
 
 			// is the button selected?
-			try {
-				result.setSelected(getBoolean(name + SELECTED_SUFFIX));
-			} catch (MissingResourceException e) {
-			}
+			Boolean selected = getBooleanOrNull(name + SELECTED_SUFFIX);
+			if (selected != null) result.setSelected(selected);
 
 
 		}

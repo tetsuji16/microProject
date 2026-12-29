@@ -23,12 +23,12 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import com.microproject.ui.menu.resource.ResourceManager;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.Set;
 
@@ -300,14 +300,10 @@ final class RibbonCommandCatalog {
 
 	private static String resolve(String key, ResourceBundle... bundles) {
 		for (ResourceBundle bundle : bundles) {
-			try {
-				String value = bundle.getString(key);
-				if (value != null && !value.isBlank()) {
-					return value.trim();
-				}
-			} catch (MissingResourceException ignored) {
-			}
+			String value = ResourceManager.findString(bundle, key);
+			if (value != null && !value.isBlank()) return value.trim();
 		}
 		return null;
 	}
+
 }

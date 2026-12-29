@@ -163,11 +163,7 @@ public class ToolBarFactory extends ResourceManager {
 			    component.add(new JToolbarSeparator());
 			} else {
 				AbstractButton button =  createJButton(s);
-				boolean visible = true;
-				try {
-					visible = getBoolean(s + ExtButtonFactory.VISIBLE_SUFFIX);
-				} catch (MissingResourceException e) {
-				}
+				boolean visible = getBooleanOrDefault(s + ExtButtonFactory.VISIBLE_SUFFIX, true);
 				if (visible)
 					component.add(button);
 			}
@@ -191,11 +187,7 @@ public class ToolBarFactory extends ResourceManager {
 			ResourceFormatException, MissingListenerException {
 		AbstractButton result = buttonFactory.createJToolbarButton(name);
 		FlatUiSupport.styleToolBarButton(result);
-		String type = null;
-		try {
-			type = getString(name + ExtButtonFactory.TYPE_SUFFIX);
-		} catch (MissingResourceException e) {
-		}
+		String type = getStringOrNull(name + ExtButtonFactory.TYPE_SUFFIX);
 			if (type != null) {
 			if (type.equals("RADIO")) {
 				if (buttonGroup == null)
@@ -221,18 +213,9 @@ public class ToolBarFactory extends ResourceManager {
      * @throws MissingResourceException if key is not the name of a resource
      * @throws ResourceFormatException if the resource is malformed
      */
-    public boolean getBoolean(String key)
-	throws MissingResourceException, ResourceFormatException {
-	String b = getString(key);
+    @Override
+    public boolean getBoolean(String key) throws MissingResourceException, ResourceFormatException {
+        return super.getBoolean(key);
+    }
 
-	if (b.equals("true")) {
-	    return true;
-	} else if (b.equals("false")) {
-	    return false;
-	} else {
-	    throw new ResourceFormatException("Malformed boolean",
-                                              bundleNames,
-                                              key);
-	}
-    }	
 }

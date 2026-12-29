@@ -130,7 +130,7 @@ public class ExtMenuFactory extends MenuFactory {
     }
 
     public String getActionStringFromId(String id) {
-    	return MenuLookupSupport.getActionStringFromId(this::getString, id, ACTION_SUFFIX);
+		return MenuLookupSupport.getActionStringFromId(this::getStringOrNull, id, ACTION_SUFFIX);
     }
     public String getTextForId(String id) {
     	return getString(id+TEXT_SUFFIX);

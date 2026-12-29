@@ -23,10 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.menu;
 
+import com.microproject.ui.menu.resource.ResourceManager;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Locale;
-import java.util.MissingResourceException;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.logging.Level;
@@ -89,22 +89,11 @@ public class MenuManager {
 	}
 
 	public static String getMenuString(String key) {
-		MissingResourceException exception = null;
-		String value = null;
-		for (ResourceBundle bundle : ensureBundles()) {
-			try {
-				value = bundle.getString(key);
-				exception = null;
-			} catch (MissingResourceException e) {
-				exception = e;
-				continue;
-			}
-			if (value != null)
-				break;
-		}
-		if (exception != null)
-			throw exception;
-		return value;
+		return ResourceManager.requireString(ensureBundles(), key);
+	}
+
+	public static String getMenuStringOrNull(String key) {
+		return ResourceManager.findString(ensureBundles(), key);
 	}
 
 	private static synchronized ResourceBundle[] ensureBundles() {
@@ -130,11 +119,7 @@ public class MenuManager {
 	}
 
     public String getStringOrNull(String key) {
-    	try {
-    	   return getString(key);
-    	} catch (MissingResourceException e) {
-    		return null;
-    	}
+        return menuFactory.getStringOrNull(key);
     }
 
 	public String getActionStringFromId(String id) {

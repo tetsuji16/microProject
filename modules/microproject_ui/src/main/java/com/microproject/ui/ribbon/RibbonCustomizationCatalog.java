@@ -8,7 +8,6 @@ package com.microproject.ui.ribbon;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.MissingResourceException;
 
 import com.microproject.ui.menu.MenuManager;
 
@@ -78,10 +77,7 @@ public final class RibbonCustomizationCatalog {
 	}
 
 	private static String lookup(String key) {
-		try {
-			return MenuManager.getMenuString(key);
-		} catch (MissingResourceException missing) {
-			return null;
-		}
+		return MenuManager.getMenuStringOrNull(key);
 	}
+
 }

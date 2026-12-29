@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import com.microproject.ui.menu.resource.ResourceManager;
 import java.awt.BorderLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -538,13 +539,7 @@ public final class SwingRibbonFactory {
 	}
 
 	private String resolveStringOrNull(String key) {
-		for (ResourceBundle bundle : bundles) {
-			try {
-				return bundle.getString(key);
-			} catch (MissingResourceException ex) {
-				// keep searching the fallback chain
-			}
-		}
-		return null;
+		return ResourceManager.findString(bundles, key);
 	}
+
 }
