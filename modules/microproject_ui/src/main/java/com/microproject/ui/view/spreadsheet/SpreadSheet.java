@@ -93,6 +93,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.SheetSelectionShape;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetAction;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferHandler;
@@ -2579,26 +2580,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	 * queued before the deferred document selection restore sees the same cell.
 	 */
 	private void replayColumnLayout(SpreadSheetFieldArray fields, int preferredColumn) {
-		var selection = getSelection();
-		boolean rowHeader = isRowHeaderSelectionActive(), columnHeader = isHeaderColumnSelectionActive();
-		boolean wholeRowHighlight = isWholeRowAroundActiveCell();
-		boolean empty = getSelectedRowCount() == 0 && getSelectedColumnCount() == 0;
-		int row = rowHeader ? getSelectedRow() : selection == null ? -1 : selection.getActiveRow();
-		int column = columnHeader ? getSelectedColumn() : selection == null ? -1 : selection.getActiveColumn();
-		Node activeNode = row >= 0 && getSelectedRowCount() == 1 && getSelectedRow() == row
-			? getNodeAtViewRow(row) : null;
-		String fieldId = visibleFieldId(column);
+		if (!SwingUtilities.isEventDispatchThread()) {
+			SwingUiDispatcher.runAndWait(() -> replayColumnLayout(fields, preferredColumn));
+			return;
+		}
+		SheetSelectionShape shape = SheetSelectionShape.capture(this);
 		setFieldArrayWithWidths(fields);
 		refreshCellWrap();
-		int restoredColumn = wrappedFieldIndex(fieldId) - 1;
-		if (empty) {
-			clearSelection();
-		} else if (rowHeader && activeNode != null && getNodeAtViewRow(row) == activeNode) {
-			restoreRowAndAllColumns(row);
-		} else if (columnHeader && restoredColumn >= 0 && restoredColumn == column) {
-			restoreColumnAndAllRows(restoredColumn);
-		} else if (activeNode != null && getNodeAtViewRow(row) == activeNode && restoredColumn >= 0 && restoredColumn == column) {
-			restoreActiveCellSelection(row, restoredColumn, wholeRowHighlight);
+		if (shape != null) {
+			shape.restore(this, true);
 		} else {
 			int targetColumn = Math.min(preferredColumn, getColumnCount() - 1);
 			if (targetColumn >= 0) restoreColumnAndAllRows(targetColumn);
