@@ -52,7 +52,6 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.ArrayList;
 import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -226,10 +225,7 @@ public final class LocaleDialog extends AbstractDialog {
 			syncCountryChoice();
 			boolean custom=pref.getBoolean("useExternalLocales",false);
 			externalCheckbox.setSelected(custom);
-			directoryField.setEnabled(custom);
-			directorySetButton.setEnabled(custom);
-			directoryUpdateButton.setEnabled(custom);
-			directoryExportButton.setEnabled(custom);
+			syncExternalControls();
 			
 			directoryField.setText(pref.get("externalLocalesDirectory",""));
 		} else {
@@ -246,31 +242,48 @@ public final class LocaleDialog extends AbstractDialog {
 		return true;
 	}
 	
+	private void syncExternalControls() {
+		boolean enabled = externalCheckbox.isSelected();
+		directoryField.setEnabled(enabled);
+		directorySetButton.setEnabled(enabled);
+		directoryUpdateButton.setEnabled(enabled);
+		directoryExportButton.setEnabled(enabled);
+	}
+
 	private String selectedLanguageChoice() {
 		String selected = (String) languageCombo.getSelectedItem();
 		return ConfigurationFile.canonicalLocaleChoice(selected);
 	}
 
 	private String selectedLocaleChoice() {
-		String language = selectedLanguageChoice();
-		if (ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(language)) return language;
-		String country = (String) countryCombo.getSelectedItem();
-		return country == null || country.isEmpty() ? language : language + "_" + country;
+		return localeChoice(selectedLanguageChoice(), (String) countryCombo.getSelectedItem());
+	}
+
+	// Imported bundles may already include a country and a variant, e.g. pt_BR or en_US_POSIX.
+	private static boolean acceptsCountry(String language) {
+		return !ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(language)
+			&& !language.contains("_") && !language.contains("-");
+	}
+
+	static String localeChoice(String language, String country) {
+		return acceptsCountry(language) && country != null && !country.isEmpty()
+			? language + "_" + country : language;
 	}
 
 	private void syncCountryChoice() {
-		countryCombo.setEnabled(!ConfigurationFile.SYSTEM_DEFAULT_LOCALE.equals(selectedLanguageChoice()));
+		countryCombo.setEnabled(acceptsCountry(selectedLanguageChoice()));
 	}
 
 	public void updateLocales(boolean init) {
 		String selected = selectedLanguageChoice();
 		if (init) {
 			String[] codes = ConfigurationFile.getLocaleCodes(ConfigurationFile.getLocaleChoice());
-			selected = codes[0];
+			selected = ConfigurationFile.canonicalLocaleChoice(codes[0]);
 			String country = codes[1] == null ? "" : codes[1];
 			TreeSet<String> countries = new TreeSet<>(Arrays.asList(Locale.getISOCountries()));
 			countries.add("");
 			countries.add(country);
+			countryCombo.removeAllItems();
 			countries.forEach(countryCombo::addItem);
 			countryCombo.setSelectedItem(country);
 		}
@@ -380,15 +393,9 @@ public final class LocaleDialog extends AbstractDialog {
 				displayChangeMessage();
 			}
 		});
-        externalCheckbox.addActionListener(new ActionListener() {		
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				directoryField.setEnabled(externalCheckbox.isSelected());
-				directorySetButton.setEnabled(externalCheckbox.isSelected());
-				directoryUpdateButton.setEnabled(externalCheckbox.isSelected());
-				directoryExportButton.setEnabled(externalCheckbox.isSelected());
-				displayChangeMessage();
-			}
+		externalCheckbox.addActionListener(event -> {
+			syncExternalControls();
+			displayChangeMessage();
 		});
         directoryField.getDocument().addDocumentListener(new DocumentListener() {
 			

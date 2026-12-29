@@ -75,6 +75,15 @@ class LocaleDialogTest {
 	}
 
 	@Test
+	void countryIsAppendedOnlyToBareLanguages() {
+		assertEquals("default", LocaleDialog.localeChoice("default", "DE"));
+		assertEquals("de", LocaleDialog.localeChoice("de", ""));
+		assertEquals("de_DE", LocaleDialog.localeChoice("de", "DE"));
+		assertEquals("zh_TW", LocaleDialog.localeChoice("zh_TW", "JP"));
+		assertEquals("en_US_POSIX", LocaleDialog.localeChoice("en_US_POSIX", "DE"));
+	}
+
+	@Test
 	void identicalLabelsNeverChangeTheSelectedCode() throws Exception {
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
 			var combo = LocaleDialog.codeCombo(code -> "Same");
