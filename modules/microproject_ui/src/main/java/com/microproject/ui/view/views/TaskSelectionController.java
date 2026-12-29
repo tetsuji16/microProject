@@ -7,6 +7,7 @@ package com.microproject.ui.view.views;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
@@ -28,6 +29,8 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 	private boolean applyingChartSelection;
 	private boolean closed;
 	private NodeModelCache listenedCache;
+	private ListSelectionModel listenedSelectionModel;
+	private final java.beans.PropertyChangeListener selectionModelListener = this::selectionModelChanged;
 	private long selectionTopologyRevision = -1L;
 	private long capturedSelectionIntent = -1L;
 	private long capturedHistoryRestore = -1L;
@@ -37,8 +40,9 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 		this.follow = follow;
 		this.gantt = gantt;
 		this.sheet = sheet;
-		if (sheet != null && sheet.getSelectionModel() != null) {
-			sheet.getSelectionModel().addListSelectionListener(this);
+		if (sheet != null) {
+			sheet.addPropertyChangeListener("selectionModel", selectionModelListener);
+			bindSelectionModel(sheet.getSelectionModel());
 			listenedCache = sheet.getCache();
 			if (listenedCache != null) {
 				listenedCache.addNodeModelListener(this);
@@ -49,6 +53,19 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			gantt.setHighlightedRowKeys(selectedKeys);
 			gantt.setBarSelectionListener(this::selectFromChart);
 		}
+	}
+
+	private void selectionModelChanged(java.beans.PropertyChangeEvent event) {
+		if (closed || event.getSource() != sheet) return;
+		bindSelectionModel(sheet.getSelectionModel());
+		captureTableSelection();
+	}
+
+	private void bindSelectionModel(ListSelectionModel selectionModel) {
+		if (listenedSelectionModel == selectionModel) return;
+		if (listenedSelectionModel != null) listenedSelectionModel.removeListSelectionListener(this);
+		listenedSelectionModel = selectionModel;
+		if (listenedSelectionModel != null) listenedSelectionModel.addListSelectionListener(this);
 	}
 
 	@Override
@@ -224,8 +241,9 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			return;
 		}
 		closed = true;
-		if (sheet != null && sheet.getSelectionModel() != null) {
-			sheet.getSelectionModel().removeListSelectionListener(this);
+		if (sheet != null) {
+			sheet.removePropertyChangeListener("selectionModel", selectionModelListener);
+			bindSelectionModel(null);
 		}
 		if (listenedCache != null) {
 			listenedCache.removeNodeModelListener(this);
