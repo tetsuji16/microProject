@@ -712,6 +712,9 @@
 				percent="true" rate="true">
 				<range minimum="0" maximum="99999999" step="0.5" />
 			</field>
+			<field property="costAmount" id="Field.assignmentEntryCostAmount" money="true">
+				<range minimum="0" maximum="999999999" step="0.01" />
+			</field>
 			<field property="assigned"
 				id="Field.assignmentEntryAssigned" readOnly="true" />
 		</class>

@@ -34,6 +34,10 @@ import com.microproject.datatype.TimeUnit;
 import com.microproject.document.Document;
 import com.microproject.field.Field;
 import com.microproject.model.key.HasKey;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.Resource;
+import com.microproject.model.costing.CostRate;
+import com.microproject.model.costing.CostRateIndex;
 import com.microproject.model.task.BelongsToDocument;
 import com.microproject.model.task.Task;
 import com.microproject.util.ClassUtils;
@@ -51,6 +55,13 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		if (rateFieldInstance == null)
 			rateFieldInstance = Configuration.getFieldFromId("Field.assignmentEntryRate");
 		return rateFieldInstance;
+	}
+
+	private static Field costAmountFieldInstance = null;
+	public static Field getCostAmountField() {
+		if (costAmountFieldInstance == null)
+			costAmountFieldInstance = Configuration.getFieldFromId("Field.assignmentEntryCostAmount");
+		return costAmountFieldInstance;
 	}
 
 
@@ -116,6 +127,94 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		else {
 			return commonValue;
 		}
+	}
+
+	/** Cost-resource rows use assignment units as the stored amount (cost per use is one). */
+	public double getCostAmount() {
+		if (!isCostResource() || isAssignmentListEmpty()) return 0D;
+		double amount = assignments.getFirst().getCost(null);
+		for (Assignment assignment : assignments)
+			if (Double.compare(amount, assignment.getCost(null)) != 0) return 0D;
+		return amount;
+	}
+
+	public void setCostAmount(double amount) {
+		if (!Double.isFinite(amount) || amount < 0D)
+			throw new IllegalArgumentException("Cost amount must be a finite nonnegative amount");
+		if (!isCostResource() || isAssignmentListEmpty()) return;
+		for (Assignment assignment : assignments) {
+			double unitCost = costPerAssignmentUnit(assignment);
+			if (!(unitCost > 0D) || !Double.isFinite(unitCost))
+				throw new IllegalStateException("This cost resource has no editable assignment rate");
+			assignment.forceUnits(amount / unitCost);
+		}
+	}
+
+	/** Converts a displayed amount to the units used by the existing cost model. */
+	public double unitsForCostAmount(double amount) {
+		if (!Double.isFinite(amount) || amount < 0D)
+			throw new IllegalArgumentException("Cost amount must be a finite nonnegative amount");
+		if (!(resource instanceof ResourceImpl resourceImpl) || !isCostResource())
+			throw new IllegalStateException("Only cost resources accept assignment amounts");
+		double unitCost = staticCostPerUnit(resourceImpl);
+		if (unitCost == 0D && canInitializeCostPerUse(resourceImpl)) {
+			resourceImpl.setCostPerUse(1D);
+			unitCost = 1D;
+		}
+		if (!(unitCost > 0D) || !Double.isFinite(unitCost))
+			throw new IllegalStateException("This cost resource has no editable assignment rate");
+		return amount / unitCost;
+	}
+
+	/** Assignment units are not applicable to a cost resource. */
+	public boolean isReadOnlyRate() {
+		return isCostResource();
+	}
+
+	/** Only cost-resource rows accept an assignment amount. */
+	public boolean isReadOnlyCostAmount() {
+		return !isEditableCostAmount();
+	}
+
+	public boolean isCostResource() {
+		return resource instanceof Resource actual && actual.isCost();
+	}
+
+	public boolean hasMixedCostAmounts() {
+		if (!isCostResource() || assignments == null || assignments.size() < 2) return false;
+		double first = assignments.getFirst().getCost(null);
+		return assignments.stream().anyMatch(assignment -> Double.compare(first, assignment.getCost(null)) != 0);
+	}
+
+	public boolean isEditableCostAmount() {
+		if (!isCostResource()) return false;
+		if (assignments != null && !assignments.isEmpty())
+			return assignments.stream().allMatch(assignment -> costPerAssignmentUnit(assignment) > 0D);
+		if (resource instanceof ResourceImpl resourceImpl)
+			return staticCostPerUnit(resourceImpl) > 0D || canInitializeCostPerUse(resourceImpl);
+		return false;
+	}
+
+	private double costPerAssignmentUnit(Assignment assignment) {
+		double units = assignment.getUnits();
+		if (units != 0D) {
+			double currentUnitCost = assignment.getCost(null) / units;
+			if (currentUnitCost > 0D && Double.isFinite(currentUnitCost)) return currentUnitCost;
+		}
+		return assignment.getResource() instanceof ResourceImpl resourceImpl ? staticCostPerUnit(resourceImpl) : 0D;
+	}
+
+	private static double staticCostPerUnit(ResourceImpl resource) {
+		var rates = resource.getCostRateTable(CostRateIndex.Kind.A).getList();
+		if (rates.size() != 1 || !(rates.getFirst() instanceof CostRate rate)) return 0D;
+		return rate.getStandardRate().getValue() + rate.getCostPerUse();
+	}
+
+	private static boolean canInitializeCostPerUse(ResourceImpl resource) {
+		if (!resource.getAssignments().isEmpty()) return false;
+		var rates = resource.getCostRateTable(CostRateIndex.Kind.A).getList();
+		if (rates.size() != 1 || !(rates.getFirst() instanceof CostRate rate)) return false;
+		return rate.getStandardRate().getValue() == 0D && rate.getCostPerUse() == 0D;
 	}
 	
 	public void setRate(Rate rate) throws ParseException {

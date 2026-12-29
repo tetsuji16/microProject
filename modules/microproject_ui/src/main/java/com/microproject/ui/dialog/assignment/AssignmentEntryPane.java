@@ -83,6 +83,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 	
 	private static final int REQUEST_DEMAND_TYPE_COLUMN = 0; // hidden now
 	private static final int UNITS_COLUMN = REQUEST_DEMAND_TYPE_COLUMN+1;
+	private static final int COST_AMOUNT_COLUMN = UNITS_COLUMN+1;
 	
 	class AssignmentSpreadSheet extends DialogEntrySpreadSheet {
 		private static final long serialVersionUID = 1L;
@@ -110,10 +111,15 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			if (entry == null)
 				return;
+			Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+			if (field == AssignmentEntry.getCostAmountField() && !entry.isAssigned() && resourceAssigner != null) {
+				double amount = ((Number)aValue).doubleValue();
+				resourceAssigner.assign((Resource)entry.getResource(), entry.unitsForCostAmount(amount));
+				return;
+			}
 			
 			if (!entry.isAssigned()) { // assign it first, then set value
 				if (resourceAssigner != null) {
-					Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
 					double units = 1.0;
 					if (field == AssignmentEntry.getRateField()) {
 						units = ((Rate)aValue).getValue();
@@ -183,6 +189,11 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			Component component =  super.prepareRenderer(renderer, row, column);
 			AssignmentEntry entry = getEntryInRow(row);
 			component.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
+			Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+			if (entry != null && field == AssignmentEntry.getCostAmountField() && component instanceof JLabel label) {
+				if (!entry.isCostResource()) label.setText("");
+				else if (entry.hasMixedCostAmounts()) label.setText(Field.MULTIPLE_VALUES);
+			}
 			
 			if (entry != null) {
 				if (entry.isAssigned()) {
@@ -191,8 +202,9 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 					} else {
 							component.setBackground(ThemeColor.of(FlatUiSupport::assignmentPartialBackground));
 						if (column!=0)  {
-							Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column);
-							if (field == Assignment.getRequestDemandTypeField() || field == AssignmentEntry.getRateField()) {
+							Field displayedField = ((SpreadSheetModel)getModel()).getFieldInColumn(column);
+							if (displayedField == Assignment.getRequestDemandTypeField() || displayedField == AssignmentEntry.getRateField()
+								|| displayedField == AssignmentEntry.getCostAmountField()) {
 								((JLabel)component).setText(Field.MULTIPLE_VALUES);
 							}
 						}
@@ -272,6 +284,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 		
 		if (!replace) { // Keep this width aligned with the spreadsheet definition until it becomes data-driven.
 			spreadSheet.getColumnModel().getColumn(UNITS_COLUMN).setPreferredWidth(50);
+			spreadSheet.getColumnModel().getColumn(COST_AMOUNT_COLUMN).setPreferredWidth(100);
 		}
 
 		JViewport viewport = createViewport();
