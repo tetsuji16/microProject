@@ -154,63 +154,30 @@ public class AssociationList implements List<Association> {
 
 	public AssociationList setAssociations(String associations, AssociationFormat associationFormat) throws FieldParseException {
 		AssociationList result = parseValidatedAssociations(associations, associationFormat);
-		LinkedList<Association> oldList = list;
-		LinkedList<Association> newList = result.list;
-		Iterator<Association> i;
-		Association association;
-
-		// At this point, the newList is valid, so now merge
-        
-		
-		// Go through old list figuring out which elements were removed and updating those that are modified.
-        Association oldAssociation;
-        Association newAssociation;
-        LinkedList<Association> removed = new LinkedList<>();
-        LinkedList<Association> modified = new LinkedList<>();
-        for (i = oldList.iterator(); i.hasNext();) {
-        	oldAssociation = i.next();
-        	if (oldAssociation.isDefault()) // don't treat default association.  It will be removed by later code if needed
-        		continue;
-        	newAssociation = AssociationList.findAssociation(newList,oldAssociation.getLeft(),oldAssociation.getRight(),null);
-        	if (newAssociation == null) { 
-        		removed.add(oldAssociation);
-        	} else {
-        		if (associationFormat.getParameters().isAllowDetailsEntry()) // some fields don't allow you to enter details. In which case, ignore values
-        			modified.add(oldAssociation); // for later use?
-        			oldAssociation.copyPrincipalFieldsFrom(newAssociation);
+		// Keep membership separate from editable details. An initials-only edit
+		// names the retained assignment but says nothing about its units.
+		var retained = java.util.Collections.newSetFromMap(new IdentityHashMap<Association, Boolean>());
+		var removed = new ArrayList<Association>();
+		var modified = new ArrayList<Association>();
+		for (Association existing : list) {
+			if (existing.isDefault()) continue;
+			Association proposed = findAssociation(result.list, existing.getLeft(), existing.getRight(), null);
+			if (proposed == null) {
+				removed.add(existing);
+			} else {
+				retained.add(proposed);
+				if (associationFormat.getParameters().isAllowDetailsEntry()) {
+					existing.copyPrincipalFieldsFrom(proposed);
+					modified.add(existing);
+				}
 			}
-        }
-        
-        // Remove ones that were eliminated
-        for (i = removed.iterator(); i.hasNext();) {
-			i.next().doRemoveService(this); // will remove from real list
-        }
-        
-        
+		}
 
-        
-        // Get a list of added elements
-        LinkedList<Association> added = new LinkedList<>();
-        for (i = newList.iterator(); i.hasNext();) {
-			association = i.next();
-        	if (association.isDefault()) // don't treat default association.  It will be added by later code if needed
-        		continue;
-        	
-        	// see if new one (not in modified list)
-        	if (AssociationList.findAssociation(modified,association.getLeft(),association.getRight(),null) == null) {
-        		added.add(association);
-        	}
-        }		
-        
-        // Add new ones
-        for (i = added.iterator(); i.hasNext();) {
-			i.next().doAddService(this); // will add to the real list
-        }
-        
-        // Signal update of modified ones
-        for (i = modified.iterator(); i.hasNext();) {
-			i.next().doUpdateService(this); // will send update message
-        }        
+		for (Association association : removed) association.doRemoveService(this);
+		for (Association proposed : result.list) {
+			if (!proposed.isDefault() && !retained.contains(proposed)) proposed.doAddService(this);
+		}
+		for (Association association : modified) association.doUpdateService(this);
 		AssociationComparator comparator = new AssociationComparator(associationFormat.getParameters().getIdField());
 		sortRelatedLists(comparator);
 		return result;
