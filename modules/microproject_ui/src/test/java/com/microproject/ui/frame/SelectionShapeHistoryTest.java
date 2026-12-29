@@ -246,6 +246,23 @@ class SelectionShapeHistoryTest {
         }
     }
 
+    @Test void taskSelectionControllerFollowsAReplacedSpreadsheetSelectionModel() throws Exception {
+        try (var f = new HeadlessDocumentFixture("First", "Second")) {
+            var sheet = f.sheet();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var originalSelectionModel = sheet.getSelectionModel();
+                com.microproject.ui.view.spreadsheet.SpreadSheetUtils.setFieldsAndContext(sheet,
+                    ((com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel()).getCache(),
+                    com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory,
+                    "Spreadsheet.Task.entry", true);
+                assertNotSame(originalSelectionModel, sheet.getSelectionModel());
+                int selectedRow = row(sheet, f.task(1));
+                sheet.changeSelection(selectedRow, name(sheet), false, false);
+                assertEquals(java.util.Set.of(selectedRow), f.frame.getGanttView().getGantt().getHighlightedRows());
+            });
+        }
+    }
+
     @Test void queuedRectangleHistoryDoesNotRestoreOntoAnotherDocument() throws Exception {
         try (var f = new HeadlessDocumentFixture("First", "Second", "Third")) {
             var s = f.sheet();
