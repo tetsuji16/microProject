@@ -49,7 +49,6 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.text.AbstractDocument;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.ui.dialog.FieldDialog;
@@ -160,7 +159,7 @@ public class ComponentFactory {
 			if (ImeTextInputSupport.isCompositionActive(input)) return;
 			verifier.setUpdating(true);
 			try {
-				if (!typed.equals(input.getText())) input.setText(typed);
+				if (!typed.equals(input.getText())) FixedSizeFilter.showStoredValue(input, typed);
 				// Keep the value it was typed over, so a change of the same field elsewhere is still a conflict.
 				verifier.setValue(typedOver);
 			} finally { verifier.setUpdating(false); }
@@ -170,7 +169,7 @@ public class ComponentFactory {
 		boolean isMultipleValues = ClassUtils.isMultipleValue(value);
 		component = getFieldComponent(component);
 		if (component instanceof JTextField textField) {
-			textField.setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
+			FixedSizeFilter.showStoredValue(textField, value == null || isMultipleValues ? "" : value.toString());
 			if (textField instanceof ValueTextField valueField) valueField.showStart();
 		}
 		else if (component instanceof JTextArea) 
@@ -337,10 +336,7 @@ public class ComponentFactory {
 				component = new JScrollPane(text);
 			} else {
 				text = new ValueTextField();
-				int width = field.getTextWidth(null,null);
-				if (width != Integer.MAX_VALUE) {
-					((AbstractDocument)text.getDocument()).setDocumentFilter(new FixedSizeFilter(width));
-				}
+				FixedSizeFilter.install(text, field.getTextWidth(null, null));
 
 				component = text;
 			}
