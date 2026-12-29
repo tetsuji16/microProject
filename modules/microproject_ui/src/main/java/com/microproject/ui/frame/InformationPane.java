@@ -281,11 +281,11 @@ final class InformationPane extends JPanel implements Scrollable {
 	}
 
 	/** The name being typed, and the name of the row when typing began. */
-	record Draft(Node row, String original, String text) { }
+	record Draft(Node row, String original, String displayed, String text) { }
 
 	/** @return the draft, or null when there is none; the pane keeps it */
 	Draft captureDraft() {
-		return dirty() ? new Draft(target.node(), original, name.getText()) : null;
+		return dirty() ? new Draft(target.node(), original, displayed, name.getText()) : null;
 	}
 
 	/** Continues the draft of another pane on the same row, which this selects. The pane has to be open. */
@@ -297,8 +297,9 @@ final class InformationPane extends JPanel implements Scrollable {
 		row.restoreSelection();
 		load(row);
 		original = draft.original();
+		displayed = draft.displayed();
 		name.setText(draft.text());
-		displayed = original;
+		updateButtons();
 	}
 
 	private boolean resolve(int choice) {
