@@ -134,14 +134,13 @@ class PreferencesDialogGuiAcceptanceTest {
 		DialogLayoutAssertions.assertTextControlsAtPreferredHeight(dialog.getContentPane(),
 			"Preferences language and locale tab");
 		DialogLayoutAssertions.assertWithinUsableScreen(dialog, "Preferences language and locale tab");
-		String germany = java.util.Locale.GERMANY.getDisplayCountry();
-		JComboBox<?> language = findComboWithItem(dialog, "Deutsch (de)");
-		JComboBox<?> country = findComboWithItem(dialog, germany);
+		JComboBox<?> language = findComboWithItem(dialog, "de");
+		JComboBox<?> country = findComboWithItem(dialog, "DE");
 		assertTrue(language != null && country != null, "Language and locale tab must expose language and country selectors");
 		AbstractButton help = findButton(dialog, com.microproject.ui.menu.MenuManager.getMenuString("Help.text"));
 		assertTrue(help != null && help.isShowing() && help.isEnabled(), "Locale Help route must be visible and enabled");
-		selectCombo(robot, language, "Deutsch (de)");
-		selectCombo(robot, country, germany);
+		selectCombo(robot, language, "de");
+		selectCombo(robot, country, "DE");
 		click(robot, findButton(dialog, UsabilityStrings.text("preferences.cancel")));
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
 		assertEquals("default", localePreferences.get("locale", "missing"), "Cancel must leave locale unchanged");
@@ -151,10 +150,10 @@ class PreferencesDialogGuiAcceptanceTest {
 			restartRequests::incrementAndGet, null, true));
 		GuiAcceptanceSupport.await(() -> findDialog() != null, "Preferences dialog did not reopen");
 		PreferencesDialogBox appliedDialog = findDialog();
-		language = findComboWithItem(appliedDialog, "Deutsch (de)");
-		country = findComboWithItem(appliedDialog, germany);
-		selectCombo(robot, language, "Deutsch (de)");
-		selectCombo(robot, country, germany);
+		language = findComboWithItem(appliedDialog, "de");
+		country = findComboWithItem(appliedDialog, "DE");
+		selectCombo(robot, language, "de");
+		selectCombo(robot, country, "DE");
 		click(robot, findButton(appliedDialog, UsabilityStrings.text("preferences.apply")));
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Apply");
 		assertEquals("de_DE", localePreferences.get("locale", "missing"), "Apply must persist the selected language and country");

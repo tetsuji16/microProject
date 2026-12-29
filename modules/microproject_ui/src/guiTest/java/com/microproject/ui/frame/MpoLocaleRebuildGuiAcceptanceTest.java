@@ -183,9 +183,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
 		if ("ja".equals(desktopStartLocale.getLanguage()))
-			changeLanguage(robot, "en", "United States", "en_US", a.path(), b.path());
+			changeLanguage(robot, "en", "US", "en_US", a.path(), b.path());
 		else
-			changeLanguage(robot, "ja", "Japan", "ja_JP", a.path(), b.path());
+			changeLanguage(robot, "ja", "JP", "ja_JP", a.path(), b.path());
 		LocalePresentation switched = onEdt(MpoLocaleRebuildGuiAcceptanceTest::currentPresentation);
 		assertNotEquals(cold.languageLabel(), switched.languageLabel());
 		assertEquals(cold.shortDate(), switched.shortDate());
@@ -317,7 +317,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		GraphicManager old = onEdt(window::getGraphicManager);
 		var firstFrame = onEdt(() -> old.getFrameForProject(project));
 		Robot robot = new GuiRobot();
-		changeLanguage(robot, "ja", "Japan", "ja_JP", original);
+		changeLanguage(robot, "ja", "JP", "ja_JP", original);
 		GraphicManager current = onEdt(window::getGraphicManager);
 		assertNotSame(old, current);
 		assertSame(project, loaded(original));
@@ -392,7 +392,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		});
 		awaitFrontDocument(robot, front);
 
-		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
+		changeLanguage(robot, "ja", "JP", "ja_JP", first, second);
 		awaitFrontDocument(robot, front);
 		assertNoQuestion();
 		TaskFormView behindForm = onEdt(() -> taskForm(behind));
@@ -446,7 +446,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			paneName(front).setText("Pane draft");
 		});
 
-		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
+		changeLanguage(robot, "ja", "JP", "ja_JP", first, second);
 		awaitFrontDocument(robot, front);
 		assertNoQuestion();
 		assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()));
@@ -469,7 +469,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
 		SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
-		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		changeLanguage(robot, "ja", "JP", "ja_JP", file);
 		assertEquals("Typed in the cell", onEdt(() -> firstTask(project).getName()));
 		assertNoQuestion();
 		assertEquals(List.of(), alerts.errors);
@@ -495,7 +495,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()), "the input is not confirmed yet");
 
 		GraphicManager old = onEdt(window::getGraphicManager);
-		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "Japan");
+		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "JP");
 		TestAwait.awaitTrue(() -> onEdt(() -> question(dialog) != null), Duration.ofSeconds(10), "the question about the input");
 		JDialog question = onEdt(() -> question(dialog));
 		assertEquals(Messages.getString("InformationDialog.RebuildDraft"), onEdt(() -> descendants(question).stream()
@@ -600,7 +600,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals(leaveTheFields, onEdt(() -> project.getUndoController().canUndo()), "leaving a field applies it to the session");
 
 		GraphicManager old = onEdt(window::getGraphicManager);
-		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "Japan");
+		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "JP");
 		String several = Messages.getString("InformationDialog.RebuildSeveralDrafts");
 		TestAwait.awaitTrue(() -> alerts.warnings.contains(several), Duration.ofSeconds(10), "the message about both dialogs");
 		robot.waitForIdle();
@@ -632,7 +632,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> project.getUndoController().getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit()));
 		GraphicManager old = onEdt(window::getGraphicManager);
 		String kept = Messages.getString("InformationDialog.RebuildKeptEdits");
-		applyLanguage(robot, old, "ja", "Japan");
+		applyLanguage(robot, old, "ja", "JP");
 		TestAwait.awaitTrue(() -> onEdt(() -> question(dialog) != null), Duration.ofSeconds(10), "the question about the input");
 		click(robot, screenBounds(buttonOf(question(dialog), InformationPane.text("discard"))));
 		awaitRebuild(old);
@@ -877,7 +877,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			.filter(c -> c instanceof javax.swing.JComponent input && input.getInputVerifier() instanceof FieldVerifier verifier
 				&& verifier.hasUnappliedText(input)).map(Object::toString).toList()), "an untouched field counts as input");
 
-		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		changeLanguage(robot, "ja", "JP", "ja_JP", file);
 		assertNoQuestion();
 		assertEquals(List.of(), onEdt(MpoLocaleRebuildGuiAcceptanceTest::informationDialogs));
 		assertFalse(onEdt(() -> project.getUndoController().canUndo()));
@@ -1079,9 +1079,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
 		if ("ja".equals(desktopStartLocale.getLanguage()))
-			changeLanguage(robot, "en", "United States", "en_US", first);
+			changeLanguage(robot, "en", "US", "en_US", first);
 		else
-			changeLanguage(robot, "ja", "Japan", "ja_JP", first);
+			changeLanguage(robot, "ja", "JP", "ja_JP", first);
 		if (resourceSheetShown) onEdt(() -> {
 			var frame = window.getGraphicManager().findFrameForProjectFile(first.toString());
 			assertTrue(frame.getActiveTopView() instanceof com.microproject.ui.view.views.ResourceView);
@@ -1212,7 +1212,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		PreferencesDialogBox dialog = onEdt(MpoLocaleRebuildGuiAcceptanceTest::showingPreferences);
 		awaitInPlace(dialog);
 		JButton apply = onEdt(() -> {
-			select(dialog, language == null ? Messages.getString("Text.DefaultLocale") : language);
+			select(dialog, language == null ? ConfigurationFile.SYSTEM_DEFAULT_LOCALE : language);
 			if (country != null) select(dialog, country);
 			return descendants(dialog).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
 				.filter(button -> button.isShowing() && applyText.equals(button.getText())).findFirst().orElseThrow();

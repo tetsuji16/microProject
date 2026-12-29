@@ -60,13 +60,12 @@ class LocaleDialogTest {
 			Locale.setDefault(Locale.ENGLISH);
 			Messages.reset();
 			assertEquals("Missing file", LocaleDialog.FileStatus.MISSING.toString());
-			assertEquals("Japan", LocaleDialog.localizedCountry("JP").toString());
+			assertEquals("Japan", LocaleDialog.countryLabel("JP"));
 			Locale.setDefault(Locale.JAPANESE);
 			Messages.reset();
 			assertEquals("ファイルがありません", LocaleDialog.FileStatus.MISSING.toString());
 			assertEquals("フォーマットエラー", LocaleDialog.FileStatus.ERROR.toString());
-			assertEquals("日本", LocaleDialog.localizedCountry("JP").toString());
-			assertEquals("JP", LocaleDialog.localizedCountry("JP").getCode());
+			assertEquals("日本", LocaleDialog.countryLabel("JP"));
 		} finally {
 			Locale.setDefault(original);
 			Locale.setDefault(Locale.Category.DISPLAY, display);
@@ -76,13 +75,17 @@ class LocaleDialogTest {
 	}
 
 	@Test
-	void countryEqualityPreservesNullTypeAndCodeBehavior() {
-		LocaleDialog.Country us = new LocaleDialog.Country("US", "United States");
-
-		assertEquals(us, new LocaleDialog.Country("US", "United States"));
-		assertFalse(us.equals(new LocaleDialog.Country("CA", "Canada")));
-		assertFalse(us.equals(null));
-		assertFalse(us.equals("US"));
+	void identicalLabelsNeverChangeTheSelectedCode() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var combo = LocaleDialog.codeCombo(code -> "Same");
+			combo.addItem("US");
+			combo.addItem("DE");
+			combo.setSelectedIndex(1);
+			assertEquals("DE", combo.getSelectedItem());
+			var component = combo.getRenderer().getListCellRendererComponent(
+				new javax.swing.JList<String>(), "DE", -1, false, false);
+			assertEquals("Same", ((javax.swing.JLabel) component).getText());
+		});
 	}
 
 	@Test
