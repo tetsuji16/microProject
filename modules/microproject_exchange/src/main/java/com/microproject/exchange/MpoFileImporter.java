@@ -1010,6 +1010,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	* and no list of writers has to be kept complete.
 	*/
 	private static long requireCommittedSnapshot(Project project) throws IOException {
+        // The native stream API reports invalid snapshot input as an IOException
+        // with its underlying cause, on both the model thread and other callers.
+        if (project == null)
+            throw new IOException("Unable to serialize mpo project snapshot", new NullPointerException("project"));
 		try { return project.getMutationState().committedSnapshotGeneration(); }
 		catch (IllegalStateException speculative) {
 			throw new IOException(Messages.getString("Message.saveRevisionNotConfirmed"), speculative);

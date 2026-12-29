@@ -26,6 +26,18 @@ import com.microproject.ui.util.SwingUiDispatcher;
 @org.junit.jupiter.api.parallel.Isolated("Real native save and EDT dispatcher")
 class SharedPoolResolutionSaveAdmissionTest {
     @TempDir Path folder;
+    @Test void nullSnapshotRefusalRetainsCauseAndWritesNothingOnEitherThread() throws Exception {
+        var bytes=new ByteArrayOutputStream();
+        var failure=assertThrows(IOException.class,()->new MpoFileImporter().saveProject(null,bytes));
+        assertInstanceOf(NullPointerException.class,failure.getCause());
+        assertEquals(0,bytes.size());
+        HeadlessDocumentFixture.onEdt(()->{
+            var onEdtBytes=new ByteArrayOutputStream();
+            var onEdtFailure=assertThrows(IOException.class,()->new MpoFileImporter().saveProject(null,onEdtBytes));
+            assertInstanceOf(NullPointerException.class,onEdtFailure.getCause());
+            assertEquals(0,onEdtBytes.size());
+        });
+    }
     @Test void speculativeOwnerCannotWriteAnyNativeBytesButSeparateDocumentAndAcceptedShareCanSave() throws Exception {
         var dispatcherField = UiDispatch.class.getDeclaredField("dispatcher");
         dispatcherField.setAccessible(true);
@@ -55,12 +67,24 @@ class SharedPoolResolutionSaveAdmissionTest {
                     assertTrue(reused.confirmSavedState());
                     assertNotNull(reused.getCommittedNativeArchive());
                     var service=SharedResourcePoolService.getInstance();
+                    var ownerState=owner.getMutationState();
+                    var sharerState=sharer.getMutationState();
+                    var otherState=other.getMutationState();
+                    assertEquals(0L,ownerState.committedSnapshotGeneration());
+                    assertEquals(0L,sharerState.committedSnapshotGeneration());
+                    assertEquals(0L,otherState.committedSnapshotGeneration());
                     // Generation, not merely the final model values, invalidates a pre-resolution receipt.
                     try (var scope=service.beginResolutionTransaction()) {
                         service.share(sharer,owner,SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+                        assertThrows(IllegalStateException.class,ownerState::committedSnapshotGeneration);
+                        assertThrows(IllegalStateException.class,sharerState::committedSnapshotGeneration);
+                        assertEquals(0L,otherState.committedSnapshotGeneration());
                         assertFalse(reused.confirmSavedState()); assertFalse(reused.markSavedAfterConfirmation(sharer));
                         scope.rollback();
                     }
+                    assertEquals(2L,ownerState.committedSnapshotGeneration());
+                    assertEquals(2L,sharerState.committedSnapshotGeneration());
+                    assertEquals(0L,otherState.committedSnapshotGeneration());
                     assertFalse(reused.confirmSavedState(),"old successful receipt cannot acknowledge after a later retained operation");
                     assertFalse(reused.markSavedAfterConfirmation(sharer));
                     reused.exportFile(); assertTrue(reused.confirmSavedState());
@@ -97,6 +121,12 @@ class SharedPoolResolutionSaveAdmissionTest {
                         var worker=java.util.concurrent.Executors.newSingleThreadExecutor();
                         try {
                             assertTrue(worker.submit(()-> {
+                                assertThrows(IllegalStateException.class,ownerState::committedSnapshotGeneration);
+                                assertThrows(IllegalStateException.class,sharerState::committedSnapshotGeneration);
+                                assertEquals(0L,otherState.committedSnapshotGeneration());
+                                return true;
+                            }).get(3,java.util.concurrent.TimeUnit.SECONDS));
+                            assertTrue(worker.submit(()-> {
                                 try { writer(sharer,asyncFile).exportFile(); return false; }
                                 catch (IOException refused) { return true; }
                             }).get(3,java.util.concurrent.TimeUnit.SECONDS));
@@ -111,6 +141,11 @@ class SharedPoolResolutionSaveAdmissionTest {
                         finally { independent.dispose(); }
                         scope.rollback();
                     } finally { owner.getResourcePool().removeObjectListener(settlement); }
+                    assertSame(sharerState,sharer.getMutationState());
+                    assertSame(ownerState,owner.getMutationState());
+                    assertEquals(4L,ownerState.committedSnapshotGeneration());
+                    assertEquals(4L,sharerState.committedSnapshotGeneration());
+                    assertEquals(0L,otherState.committedSnapshotGeneration());
                     assertSame(oldPool,sharer.getResourcePool()); assertSame(original,assignment.getResource());
                     assertNull(sharer.getSharedResourcePoolFile());
                     assertArrayEquals(ownerBytes,Files.readAllBytes(ownerFile)); assertArrayEquals(sharerBytes,Files.readAllBytes(sharerFile));

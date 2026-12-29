@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
 
 /** Transient per-project barrier and revision for mutations that publish snapshots. */
@@ -18,8 +20,8 @@ public final class ProjectMutationState {
 	private final Deque<Scope> scopes = new ArrayDeque<>();
 	private volatile long revision;
 	private volatile long authoredProgressRevision;
-	private volatile long retainedEpoch;
-	private volatile int persistenceReservations;
+	private final AtomicLong retainedEpoch = new AtomicLong();
+	private final AtomicInteger persistenceReservations = new AtomicInteger();
 	private static final ThreadLocal<PersistenceReservation> PERSISTENCE_APPLYING = new ThreadLocal<>();
 
 	/** Acquires the project mutation barrier. Scopes must be closed in LIFO order. */
@@ -33,8 +35,8 @@ public final class ProjectMutationState {
 
 	/** A native capture may only observe committed state, not a reversible shared-pool resolution. */
 	public long committedSnapshotGeneration() {
-		long generation = retainedEpoch;
-		if (persistenceReservations != 0 || PERSISTENCE_APPLYING.get() != null || generation != retainedEpoch)
+		long generation = retainedEpoch.get();
+		if (persistenceReservations.get() != 0 || PERSISTENCE_APPLYING.get() != null || generation != retainedEpoch.get())
 			throw new IllegalStateException("Project is participating in shared-pool resolution");
 		return generation;
 	}
@@ -56,8 +58,9 @@ public final class ProjectMutationState {
 			coordinated(() -> {
 				for (ProjectMutationState state : states)
 					if (projects.add(state)) {
-						++state.retainedEpoch;
-						++state.persistenceReservations;
+						// Deny readers before publishing the new generation; release in reverse order.
+                        state.persistenceReservations.incrementAndGet();
+                        state.retainedEpoch.incrementAndGet();
 					}
 			});
 		}
@@ -77,8 +80,8 @@ public final class ProjectMutationState {
 			validate();
 			coordinated(() -> {
 				for (ProjectMutationState state : projects) {
-					++state.retainedEpoch;
-					--state.persistenceReservations;
+					state.retainedEpoch.incrementAndGet();
+                    state.persistenceReservations.decrementAndGet();
 				}
 			});
 			closed = true;
