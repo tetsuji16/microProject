@@ -118,7 +118,7 @@ public final class ModelTransaction {
 			try {
 				steps.restore(snapshot);
 			} catch (Throwable rollbackFailure) {
-				fatal.addSuppressed(rollbackFailure);
+				if (fatal != rollbackFailure) fatal.addSuppressed(rollbackFailure);
 			}
 			throw fatal;
 		}

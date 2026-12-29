@@ -272,7 +272,7 @@ public final class ModelMemento {
 				write(state);
 			} catch (RuntimeException current) {
 				if (failure == null) failure = current;
-				else failure.addSuppressed(current);
+				else if (failure != current) failure.addSuppressed(current);
 			}
 		}
 		return failure;
