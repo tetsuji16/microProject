@@ -1075,7 +1075,8 @@ public class AssignmentService {
 		if (source == replacement) return;
 		ResourcePool sourcePool = resourcePoolOf(source);
 		ResourcePool replacementPool = resourcePoolOf(replacement);
-		if (!task.isAssignable() || task.findAssignment(source) != assignment || source.findAssignment(task) != assignment)
+		boolean retained = assignment.getRetainedPoolReservationIdentity() != null;
+		if ((!retained && !task.isAssignable()) || task.findAssignment(source) != assignment || source.findAssignment(task) != assignment)
 			throw new IllegalStateException("Shared-pool assignment is not attached to its source task and resource");
 		if (replacementPool == null || replacementPool.getResourceList().stream().noneMatch(resource -> resource == replacement))
 			throw new IllegalArgumentException("Replacement resource is not a member of a resource pool");
@@ -1083,6 +1084,10 @@ public class AssignmentService {
 		if (existingDestination != null && existingDestination != assignment)
 			throw new IllegalStateException("Replacement resource already has an assignment for this task");
 		List<Project.AdditionalObjectEventManager> additionalManagers = new ArrayList<>();
+		if (retained) {
+			moveRetainedBooking(assignment, replacement);
+			return;
+		}
 		addPoolRefreshParticipant(additionalManagers, sourcePool, source);
 		addPoolRefreshParticipant(additionalManagers, replacementPool, replacement);
 		project.runAtomicModelCommand(markApplied -> {
@@ -1131,11 +1136,24 @@ public class AssignmentService {
 			assignmentDetail, (NormalTask) assignment.getTask(), taskDetail)));
 	}
 
+	private static void moveRetainedBooking(Assignment assignment, Resource target) {
+		// A detached booking already belongs to a read-only task. Reconnecting the task
+		// as a new assignment would reject it and could recalculate its saved contour.
+		Resource source = assignment.getResource();
+		var task = assignment.getTask();
+		if (source != target) {
+			if (source.findAssignment(task) == assignment) source.removeAssignment(assignment);
+			assignment.setTaskAndResource(task, target);
+		}
+		if (target.findAssignment(task) != assignment) target.addAssignment(assignment);
+	}
+
 	/** Restores a set of rewired assignments, restoring each task snapshot only once. */
 	public void restoreSharedPoolAssignments(java.util.List<SharedPoolAssignmentState> states) {
 		java.util.IdentityHashMap<NormalTask, Object> taskDetails = new java.util.IdentityHashMap<>();
 		for (SharedPoolAssignmentState state : states) {
 			Assignment assignment = state.assignment();
+			if (assignment.getRetainedPoolReservationIdentity() != null) continue;
 			NormalTask task = state.task();
 			Resource resource = assignment.getResource();
 			if (task.findAssignment(resource) == assignment || resource.findAssignment(task) == assignment)
@@ -1143,6 +1161,10 @@ public class AssignmentService {
 			taskDetails.putIfAbsent(task, state.taskDetail());
 		}
 		for (SharedPoolAssignmentState state : states) {
+			if (state.assignment().getRetainedPoolReservationIdentity() != null) {
+				moveRetainedBooking(state.assignment(), state.resource());
+				continue;
+			}
 			state.assignment().setTaskAndResource(state.task(), state.resource());
 			if (!connectInternal(state.assignment(), null, new NodeUndoInfo(false)))
 				throw new IllegalStateException("Could not restore assignment after shared-pool rollback");

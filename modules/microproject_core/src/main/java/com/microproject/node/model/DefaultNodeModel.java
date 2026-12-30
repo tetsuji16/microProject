@@ -1000,7 +1000,8 @@ public class DefaultNodeModel implements NodeModel {
 				|| !"Field.actualWork".equals(field.getId()) || node == null
 				|| !(node.getImpl() instanceof Assignment assignment) || assignment.getTask() == null) return;
 		Project owner = assignment.getTask().getOwningProject();
-		if (owner != null && owner.getUndoController() != null && owner.getUndoController().isOwnerRetired())
+		if (assignment.hasRetiredOwningProject()
+				|| owner != null && owner.getUndoController() != null && owner.getUndoController().isOwnerRetired())
 			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.actualWorkOwnerClosed"));
 	}
 

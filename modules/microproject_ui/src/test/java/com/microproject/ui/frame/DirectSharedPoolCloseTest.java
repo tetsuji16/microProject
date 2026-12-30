@@ -331,6 +331,72 @@ class DirectSharedPoolCloseTest {
     }
 
     @Test
+    void persistedReservationDoesNotRetainClosedProjectBody() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.first, fixture.second,
+                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            var extraResource = (ResourceImpl) fixture.pool.createScriptedResource();
+            extraResource.setName("Second closed booking resource");
+            AssignmentService.getInstance().newAssignment(fixture.firstTask, extraResource, 1D, 0L, this);
+            fixture.first.recalculate();
+            var units = new com.microproject.datatype.DurationDefaults(360D, 1800D, 18D);
+            fixture.first.restoreImportedDurationDefaults(units);
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+            long projectUid = fixture.first.getUniqueId();
+            long taskUid = fixture.firstTask.getUniqueId();
+            long resourceUid = fixture.resource.getUniqueId();
+            long extraResourceUid = extraResource.getUniqueId();
+            long originalResourceWork = fixture.resource.getWork(null);
+            long originalExtraResourceWork = extraResource.getWork(null);
+            String canonicalFile = com.microproject.util.FilePathUtils.canonicalPath(fixture.firstFile.toString());
+            byte[] savedOwner = Files.readAllBytes(fixture.firstFile);
+            var closed = closeAndReleaseOriginal(fixture);
+            for (int i = 0; i < 40 && closed.stream().anyMatch(reference -> reference.get() != null); i++) {
+                fixture.settle();
+                System.gc();
+                Thread.sleep(25L);
+            }
+            assertNull(closed.get(0).get(), "persisted reservation must not own the closed project");
+            assertNull(closed.get(1).get(), "persisted reservation must not own the closed history controller");
+            assertNull(closed.get(2).get(), "persisted reservation must not own the closed frame");
+            assertNull(closed.get(3).get(), "persisted reservation must not own the closed task");
+            assertEquals(List.of(fixture.second), fixture.pool.getProjects());
+            assertArrayEquals(savedOwner, Files.readAllBytes(fixture.firstFile));
+            var reservation = fixture.resource.getAssignments().stream().filter(Assignment.class::isInstance)
+                .map(Assignment.class::cast).filter(assignment -> assignment.getTask().getUniqueId() == taskUid)
+                .findFirst().orElseThrow();
+            var identity = reservation.getRetainedPoolReservationIdentity();
+            assertNotNull(identity);
+            assertEquals(canonicalFile, identity.canonicalFile());
+            assertEquals(projectUid, identity.projectUid());
+            assertEquals(taskUid, identity.taskUid());
+            assertEquals(resourceUid, identity.resourceUid());
+            var secondReservation = extraResource.getAssignments().stream().filter(Assignment.class::isInstance)
+                .map(Assignment.class::cast).filter(assignment -> assignment.getTask().getUniqueId() == taskUid)
+                .findFirst().orElseThrow();
+            var secondIdentity = secondReservation.getRetainedPoolReservationIdentity();
+            assertNotNull(secondIdentity);
+            assertEquals(canonicalFile, secondIdentity.canonicalFile());
+            assertEquals(projectUid, secondIdentity.projectUid());
+            assertEquals(taskUid, secondIdentity.taskUid());
+            assertEquals(extraResourceUid, secondIdentity.resourceUid());
+            assertTrue(reservation.isReadOnly());
+            assertEquals(originalResourceWork, fixture.resource.getWork(null));
+            assertEquals(originalExtraResourceWork, extraResource.getWork(null));
+            assertEquals(projectUid, reservation.getProject().getUniqueId());
+            assertTrue(reservation.getProject().isReadOnly());
+            assertNull(reservation.getProject().getSchedulingAlgorithm());
+            assertEquals(units.minutesPerDay(), reservation.getProject().getDurationDefaults().minutesPerDay());
+            assertEquals(units.minutesPerWeek(), reservation.getProject().getDurationDefaults().minutesPerWeek());
+            assertEquals(units.daysPerMonth(), reservation.getProject().getDurationDefaults().daysPerMonth());
+            assertEquals(6D, reservation.getProject().getCalendarOption().getHoursPerDay());
+        }
+    }
+
+    @Test
     void closedPoolOriginCannotReplayHistoryFromSurvivingResourceView() throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();
@@ -993,17 +1059,21 @@ class DirectSharedPoolCloseTest {
 
     private static List<java.lang.ref.WeakReference<?>> closeAndReleaseOriginal(Fixture fixture) throws Exception {
         var owner = fixture.first;
+        var originalTask = fixture.firstTask;
         var retired = owner.getUndoController();
         var frame = fixture.manager.getFrameForProject(owner);
         var names = retired.getEditNames();
         assertFalse(names.isEmpty());
         var references = List.<java.lang.ref.WeakReference<?>>of(new java.lang.ref.WeakReference<>(owner),
-            new java.lang.ref.WeakReference<>(retired), new java.lang.ref.WeakReference<>(frame));
+            new java.lang.ref.WeakReference<>(retired), new java.lang.ref.WeakReference<>(frame),
+            new java.lang.ref.WeakReference<>(originalTask));
         fixture.close(owner);
         assertTrue(retired.isOwnerRetired());
         assertEquals(names, retired.getEditNames(), "no concrete retired history is cleared");
         assertSame(owner, retired.getDataFactory());
         assertTrue(fixture.firstTask.getAssignments().contains(fixture.firstAssignment));
+        assertSame(owner, originalTask.getProject(), "closing the owner must not rebind the original task");
+        assertSame(owner, originalTask.getOwningProject(), "closing the owner must not change task ownership");
         fixture.first = null;
         fixture.firstTask = null;
         fixture.firstAssignment = null;

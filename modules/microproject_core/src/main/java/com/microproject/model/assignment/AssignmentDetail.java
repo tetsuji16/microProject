@@ -1292,6 +1292,11 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
     public void setTask(Task task) {
         this.task = task;
     }
+
+	void rebindTaskForRetainedPoolReservation(Task task) {
+		this.task = task;
+		if (taskSchedule != null) taskSchedule = (TaskSchedule) taskSchedule.cloneWithTask(task);
+	}
     
     boolean hasDuration() {
     	return duration != 0;

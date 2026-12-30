@@ -30,8 +30,9 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.undo.DataFactoryUndoController;
 
 class SharedPoolResolutionMpoRollbackTest {
-	@Test
-	void injectedMpoResolutionFailureRestoresDirtyRevisionHistoryAndFiles(@TempDir Path folder) throws Exception {
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void injectedMpoResolutionFailureRestoresDirtyRevisionHistoryAndFiles(boolean poolWins, @TempDir Path folder) throws Exception {
 		Path ownerFile = folder.resolve("assignment-owner.mpo");
 		Path poolFile = folder.resolve("shared-pool.mpo");
 		Project savedOwner = newProject("owner", ownerFile, 4101L);
@@ -42,7 +43,7 @@ class SharedPoolResolutionMpoRollbackTest {
 		addAssignment(savedOwner, ownerResource, 6102L, "Second task");
 		savedOwner.setSharedResourcePoolFile(poolFile.toString());
 		savedOwner.setSharedResourcePoolProjectId(savedPool.getUniqueId());
-		savedOwner.setResourcePoolTakesPrecedence(true);
+		savedOwner.setResourcePoolTakesPrecedence(poolWins);
 		save(savedPool, poolFile);
 		save(savedOwner, ownerFile);
 
@@ -65,9 +66,14 @@ class SharedPoolResolutionMpoRollbackTest {
 			sessions.setJobQueue(previousQueue);
 		}
 		org.junit.jupiter.api.Assertions.assertNull(factory.findFromId(savedOwner.getUniqueId()));
+		var reservations = assignments(savedOwner);
+		var reservedResource = reservations.getFirst().getResource();
+		assertEquals(2, reservations.size());
+		long reservedWork = reservedResource.getWork(null);
 		var retiredDirty = savedOwner.captureDirtyState();
 		long retiredRevision = savedOwner.getMutationState().revision();
 		Project candidate = load(ownerFile);
+		candidate.setResourcePoolTakesPrecedence(poolWins);
 		candidate.markSaved();
 		destination.markSaved();
 		List<Assignment> candidateAssignments = assignments(candidate);
@@ -91,6 +97,7 @@ class SharedPoolResolutionMpoRollbackTest {
 				IllegalStateException failure = assertThrows(IllegalStateException.class,
 					() -> SharedResourcePoolService.getInstance().resolve(candidate, List.of(candidate, destination)));
 				assertEquals("injected", failure.getMessage());
+				if (failure.getSuppressed().length != 0) throw failure;
 			} finally {
 				SharedResourcePoolService.failAfterFirstRewireForTest(null);
 			}
@@ -98,6 +105,11 @@ class SharedPoolResolutionMpoRollbackTest {
 
 		assertTrue(candidate.getResourcePool().getResourceList().contains(candidateAssignments.get(0).getResource()));
 		assertEquals(originalResources, candidateAssignments.stream().map(Assignment::getResource).toList());
+		assertEquals(reservedWork, reservedResource.getWork(null));
+		for (Assignment reservation : reservations) {
+			assertSame(reservedResource, reservation.getResource());
+			assertSame(reservation, reservedResource.findAssignment(reservation.getTask()));
+		}
 		assertEquals(retiredDirty, savedOwner.captureDirtyState());
 		assertEquals(retiredRevision, savedOwner.getMutationState().revision());
 		assertEquals(candidateDirty, candidate.captureDirtyState());

@@ -125,12 +125,20 @@ import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
+import com.microproject.util.FilePathUtils;
 /**
  * Class representing resource assignments
  * @stereotype thing
  */
 public final class Assignment implements Schedule, Association, Allocation, Delayable, HasTimeDistributedData, TimeDistributedFields, UsageDetailFields, EarnedValueValues, EarnedValueFields, AssignmentSpecificFields, HasKey, BelongsToDocument, HasRequestDemandType,UpdatesFromTimesheet, CanSupplyRateUnit, HasCostRateIndex, Cloneable, DataObject  {
 	static final long serialVersionUID = 56779404923241L;
+	/** Stable source identity for an in-memory retained shared-pool booking. */
+	public record RetainedPoolReservationIdentity(String canonicalFile, long projectUid, long taskUid, long resourceUid) {
+		public RetainedPoolReservationIdentity {
+			canonicalFile = FilePathUtils.canonicalPath(canonicalFile);
+		}
+	}
+	private transient RetainedPoolReservationIdentity retainedPoolReservationIdentity;
 	AssignmentDetail detail = null;
 	private transient AssignmentImportedProfile importedProfile = new AssignmentImportedProfile();
 	private transient HasKeyImpl hasKey = new HasKeyImpl(true,this); //local ids only for assignments
@@ -200,12 +208,43 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public boolean isReadOnly() {
-		return recordedTotals() != null || getTask().isReadOnly() || hasRetiredOwningProject();
+		return recordedTotals() != null || getTask().isReadOnly() || hasRetiredOwningProject()
+			|| retainedPoolReservationIdentity != null;
+	}
+
+	/** Stable source keys for reconciling this detached booking when its document is reopened. */
+	public RetainedPoolReservationIdentity getRetainedPoolReservationIdentity() {
+		return retainedPoolReservationIdentity;
+	}
+
+	/** Rebinds this saved booking to a small read-only owner after its document closes. */
+	public void retainAsPoolReservation(Project closedOwner, Project reservationOwner, Task reservationTask) {
+		if (closedOwner == null || reservationOwner == null || reservationTask == null || getOwningProject() != closedOwner)
+			throw new IllegalArgumentException("A retained pool reservation requires its exact closed owner");
+		if (retainedPoolReservationIdentity != null)
+			throw new IllegalStateException("Assignment is already a retained pool reservation");
+		Task task = getTask();
+		Resource resource = getResource();
+		if (reservationTask.getUniqueId() != task.getUniqueId() || !(reservationTask instanceof NormalTask normalTask))
+			throw new IllegalArgumentException("A retained pool reservation requires a matching normal task snapshot");
+		var taskAssignments = normalTask.getAssignments();
+		var copiedAssociation = taskAssignments.find(false, resource);
+		if (!(copiedAssociation instanceof Assignment copiedAssignment))
+			throw new IllegalStateException("The reservation task snapshot does not contain its resource assignment");
+		int position = taskAssignments.indexOf(copiedAssignment);
+		retainedPoolReservationIdentity = new RetainedPoolReservationIdentity(closedOwner.getFileName(),
+			closedOwner.getUniqueId(), task.getUniqueId(), resource.getUniqueId());
+		taskAssignments.remove(copiedAssignment);
+		detail.rebindTaskForRetainedPoolReservation(reservationTask);
+		reservationTask.setProject(reservationOwner);
+		reservationTask.setOwningProject(reservationOwner);
+		taskAssignments.add(position, this);
 	}
 
 	/** A persisted shared-pool booking still occupies capacity after its document closes,
 	 * but it is no longer an editable row in a surviving document. */
 	public boolean hasRetiredOwningProject() {
+		if (retainedPoolReservationIdentity != null) return true;
 		Project owner = getOwningProject();
 		return owner != null && owner.getUndoController() != null && owner.getUndoController().isOwnerRetired();
 	}
