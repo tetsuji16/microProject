@@ -43,6 +43,163 @@ class DirectSharedPoolCloseTest {
     @TempDir Path folder;
 
 
+    private enum CloseOrder {
+        MASTER_FIRST, CHILD_FIRST, AS_BRANCH,
+        DISTINCT_MASTER_FIRST, DISTINCT_CHILD_FIRST, DISTINCT_AS_BRANCH;
+
+        boolean distinctPool() {
+            return this == DISTINCT_MASTER_FIRST || this == DISTINCT_CHILD_FIRST || this == DISTINCT_AS_BRANCH;
+        }
+
+        boolean childFirst() { return this == CHILD_FIRST || this == DISTINCT_CHILD_FIRST; }
+        boolean masterFirst() { return this == MASTER_FIRST || this == DISTINCT_MASTER_FIRST; }
+        boolean asBranch() { return this == AS_BRANCH || this == DISTINCT_AS_BRANCH; }
+    }
+
+    private record ClosedBranch(List<java.lang.ref.WeakReference<?>> references, long childUid, long taskUid,
+            long work, long revision, Object survivorUndoStep, byte[] childFile, byte[] masterFile) {}
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(CloseOrder.class)
+    void closingAnInsertedSavedBookingKeepsCapacityButNotEitherDocument(CloseOrder order) throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            Path childPath = folder.resolve("inserted.mpo");
+            ClosedBranch closed = insertSavedSharerAndClose(fixture, childPath, order);
+            for (int i = 0; i < 40 && closed.references().stream().anyMatch(ref -> ref.get() != null); i++) {
+                fixture.settle();
+                System.gc();
+                Thread.sleep(25L);
+            }
+            var booking = fixture.resource.getAssignments().stream().map(Assignment.class::cast)
+                .filter(a -> a.getTask().getUniqueId() == closed.taskUid())
+                .findFirst().orElseThrow();
+            assertAll(() -> assertNull(closed.references().get(0).get(), "closed child"),
+                () -> assertNull(closed.references().get(1).get(), "closed master"),
+                () -> assertNull(closed.references().get(2).get(), "original child task"),
+                () -> assertNotNull(booking.getRetainedPoolReservationIdentity()));
+            var identity = booking.getRetainedPoolReservationIdentity();
+            assertEquals(closed.childUid(), identity.projectUid());
+            assertEquals(closed.taskUid(), identity.taskUid());
+            assertEquals(fixture.resource.getUniqueId(), identity.resourceUid());
+            assertEquals(com.microproject.util.FilePathUtils.canonicalPath(childPath.toString()), identity.canonicalFile());
+            assertTrue(booking.isReadOnly());
+            assertEquals(DAY, booking.getWork(null));
+            assertEquals(closed.work(), fixture.resource.getWork(null));
+            assertSame(fixture.second, fixture.secondAssignment.getOwningProject());
+            assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+            assertEquals(closed.revision(), fixture.second.getMutationState().revision());
+            assertFalse(fixture.second.isGroupDirty());
+            var history = fixture.second.getUndoController();
+            assertSame(closed.survivorUndoStep(), history.nextEdit(true));
+            HeadlessDocumentFixture.onEdt(history::undo);
+            fixture.settle();
+            assertFalse(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+            assertTrue(fixture.resource.getAssignments().contains(booking));
+            assertEquals(closed.work() - DAY, fixture.resource.getWork(null));
+            HeadlessDocumentFixture.onEdt(history::redo);
+            fixture.settle();
+            assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+            assertEquals(closed.work(), fixture.resource.getWork(null));
+            assertEquals(identity, booking.getRetainedPoolReservationIdentity());
+            var reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(
+                fixture.save(fixture.second, fixture.secondFile)));
+            try {
+                assertNotNull(reopened.findByUniqueId(fixture.secondTask.getUniqueId()));
+            } finally { reopened.dispose(); }
+            assertArrayEquals(closed.childFile(), Files.readAllBytes(childPath));
+            assertArrayEquals(closed.masterFile(), Files.readAllBytes(fixture.firstFile));
+        }
+    }
+
+    private ClosedBranch insertSavedSharerAndClose(Fixture fixture, Path childPath, CloseOrder order) throws Exception {
+        Project child, master;
+        NormalTask childTask;
+        Assignment childBooking;
+        var policy = SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE;
+        if (order.distinctPool()) {
+            child = fixture.first;
+            childTask = fixture.firstTask;
+            childBooking = fixture.firstAssignment;
+            var undo = new DataFactoryUndoController();
+            var masterPool = ResourcePool.createRourcePool("Master-only", undo);
+            master = Project.createProject(masterPool, undo);
+            master.initialize(false, false);
+            master.setLocal(true);
+            master.setName("Separate-pool master");
+            master.setFileName(fixture.firstFile.toString());
+            SharedResourcePoolService.getInstance().share(child, fixture.second, policy);
+            assertNotSame(master.getResourcePool(), child.getResourcePool());
+        } else {
+            child = fixture.project(new DataFactoryUndoController(), "Inserted owner");
+            childTask = fixture.task(child, "Inserted booking", 500);
+            childBooking = AssignmentService.getInstance().newAssignment(childTask, fixture.resource, 1D, 0L, this);
+            child.recalculate();
+            master = fixture.first;
+            SharedResourcePoolService.getInstance().share(master, fixture.second, policy);
+            SharedResourcePoolService.getInstance().share(child, fixture.second, policy);
+        }
+        child.setFileName(childPath.toString());
+        byte[] savedChild = fixture.save(child, childPath);
+        child.markSaved();
+        child.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(childPath.toString()));
+        HeadlessDocumentFixture.onEdt(() -> {
+            master.setMaster(true);
+            if (order.distinctPool())
+                assertTrue(fixture.factory.addProject(master, false, false));
+            else
+                assertTrue(fixture.factory.addProject(child, false, false));
+            var marker = new com.microproject.model.task.DefaultSubProj(master, child.getUniqueId());
+            marker.setSubprojectFile(childPath.toString());
+            var node = com.microproject.node.NodeFactory.getInstance().createNode(marker);
+            master.connectTask(marker);
+            master.addToDefaultOutline(null, node);
+            assertSame(child, fixture.factory.openSubproject(master, node, true));
+            assertSame(master, childTask.getProject());
+            assertSame(child, childTask.getOwningProject());
+            assertSame(child, childBooking.getOwningProject());
+            assertTrue(child.isOpenedAsSubproject());
+            if (order.asBranch())
+                fixture.factory.getPortfolio().addSubproject(child, master, master);
+        });
+        fixture.settle();
+        byte[] savedMaster = fixture.save(master, fixture.firstFile);
+        master.markSaved();
+        child.markSaved();
+        fixture.second.markSaved();
+        long work = fixture.resource.getWork(null);
+        assertEquals((order.distinctPool() ? 2 : 3) * DAY, work);
+        var step = fixture.second.getUndoController().nextEdit(true);
+        assertNotNull(step);
+        var result = new ClosedBranch(List.of(new java.lang.ref.WeakReference<>(child),
+            new java.lang.ref.WeakReference<>(master), new java.lang.ref.WeakReference<>(childTask)),
+            child.getUniqueId(), childTask.getUniqueId(), work, fixture.second.getMutationState().revision(),
+            step, savedChild, savedMaster);
+        if (order.childFirst()) {
+            fixture.close(child);
+            assertSame(master, fixture.factory.findFromId(master.getUniqueId()));
+            assertSame(child, childBooking.getOwningProject(), "leave the live display's task alone");
+            assertNull(childBooking.getRetainedPoolReservationIdentity());
+            assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
+            assertTrue(master.getTaskList().stream().anyMatch(task -> task == childTask),
+                "the live display still holds the child's actual task");
+        }
+        fixture.close(master);
+        if (order.masterFirst()) {
+            assertSame(child, fixture.factory.findFromId(child.getUniqueId()));
+            assertSame(child, childBooking.getOwningProject(), "leave the live child's own task alone");
+            assertNull(childBooking.getRetainedPoolReservationIdentity());
+            fixture.close(child);
+        }
+        assertNull(fixture.factory.findFromId(child.getUniqueId()));
+        assertNull(fixture.factory.findFromId(master.getUniqueId()));
+        assertEquals(List.of(fixture.second), fixture.pool.getProjects());
+        fixture.first = null;
+        fixture.firstTask = null;
+        fixture.firstAssignment = null;
+        return result;
+    }
+
     @Test
     void persistedNonHistoryOwnerBookingCannotBeEditedInResourceUsage() throws Exception {
         try (var fixture = new Fixture(folder)) {
