@@ -107,8 +107,8 @@ class AlternativeCalendarDisplayTest {
 			assertEquals("Chinese lunisolar calendar", AlternativeCalendarDisplay.calendarName(Locale.US));
 			assertEquals("中国農暦（太陰太陽暦）", AlternativeCalendarDisplay.calendarName(Locale.JAPAN));
 			assertEquals("Calendrier luni-solaire chinois", AlternativeCalendarDisplay.calendarName(Locale.FRANCE));
-			assertEquals("Date grégorienne : lundi 1 janvier 1800 (hors de la plage prise en charge par le calendrier sélectionné)",
-				AlternativeCalendarDisplay.dayTooltip(LocalDate.of(1800, 1, 1), Locale.FRANCE).replace("mercredi", "lundi"));
+			assertEquals("Date grégorienne : mercredi 1 janvier 1800 (hors de la plage prise en charge par le calendrier sélectionné)",
+				AlternativeCalendarDisplay.dayTooltip(LocalDate.of(1800, 1, 1), Locale.FRANCE));
 
 			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
 			assertEquals("Gregorian calendar only. Weekdays, selection, and working-time edits use Gregorian dates.",
@@ -210,11 +210,12 @@ class AlternativeCalendarDisplayTest {
 
 	@Test
 	void explicitDisplayChoiceOverridesSystemAndNeverConvertsTheInputOrUsesTheHostTimeZone() throws Exception {
-		var previous = CalendarDisplayPreference.current();
-		var formatLocale = Locale.getDefault(Locale.Category.FORMAT);
-		try {
+		// Start with a raw Buddhist preference deliberately, even if the test JVM is EN or JA.
+		GregorianPrimaryDateTestSupport.withLocale(Locale.forLanguageTag("th-TH"), () -> {
 			var locale = Locale.forLanguageTag("en-US-u-ca-japanese");
 			Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+			// The host clock is still March 10 at the known UTC instant below.
+			java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Pago_Pago"));
 			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
 			assertEquals("", AlternativeCalendarDisplay.companionDate(LocalDate.of(2019, 5, 1), locale));
 			CalendarDisplayPreference.select(CalendarDisplayPreference.JAPANESE);
@@ -228,26 +229,21 @@ class AlternativeCalendarDisplayTest {
 			var millis = java.time.Instant.parse("2024-03-11T00:00:00Z").toEpochMilli();
 			assertEquals("11 (1)", com.microproject.ui.view.timescale.TimeScaleComponent.formatCalendarLabel(
 				"11", millis, millis + 86_400_000L, false));
-			javax.swing.SwingUtilities.invokeAndWait(() -> {
-				var table = new javax.swing.JTable(1, 1);
-				var date = new java.util.Date(millis);
-				table.setValueAt(date, 0, 0);
-				var renderer = new com.microproject.ui.view.spreadsheet.renderer.DateRenderer();
-				var cell = (javax.swing.JLabel)renderer.getTableCellRendererComponent(table, date, false, false, 0, 0);
-				String primary = com.microproject.options.EditOption.getInstance().getDateFormat().format(date);
-				assertEquals(primary + " (" + AlternativeCalendarDisplay.companionDate(LocalDate.of(2024, 3, 11), Locale.US) + ")", cell.getText());
-				assertTrue(cell.getToolTipText().contains("1445"));
-				assertEquals(millis, ((java.util.Date)table.getValueAt(0, 0)).getTime());
-				renderer.getTableCellRendererComponent(table, null, false, false, 0, 0);
-				assertNull(cell.getToolTipText(), "a blank cell must not inherit another date");
-			});
+			var table = new javax.swing.JTable(1, 1);
+			var date = new java.util.Date(millis);
+			table.setValueAt(date, 0, 0);
+			var renderer = new com.microproject.ui.view.spreadsheet.renderer.DateRenderer();
+			var cell = (javax.swing.JLabel)renderer.getTableCellRendererComponent(table, date, false, false, 0, 0);
+			assertEquals("11/3/67", com.microproject.options.EditOption.getInstance().getDateFormat().format(date));
+			assertEquals("3/11/24 (Ram. 1, 1445 AH)", cell.getText());
+			assertTrue(cell.getToolTipText().contains("1445"));
+			assertEquals(millis, ((java.util.Date)table.getValueAt(0, 0)).getTime());
+			renderer.getTableCellRendererComponent(table, null, false, false, 0, 0);
+			assertNull(cell.getToolTipText(), "a blank cell must not inherit another date");
 			CalendarDisplayPreference.select(CalendarDisplayPreference.SYSTEM);
 			assertEquals("", AlternativeCalendarDisplay.companionDate(LocalDate.of(2024, 3, 11),
 				Locale.forLanguageTag("en-u-ca-hebrew")));
-		} finally {
-			CalendarDisplayPreference.select(previous);
-			Locale.setDefault(Locale.Category.FORMAT, formatLocale);
-		}
+		});
 	}
 
 	@Test
