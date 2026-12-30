@@ -40,13 +40,15 @@ class ReportNamesTest {
 	@Test
 	void everyReportHasATranslatedNameAndKeepsItsStoredName() {
 		List<ReportDefinition> reports = Stream.of(Dictionary.getAll(ReportDefinition.CATEGORY)).map(ReportDefinition.class::cast).toList();
-		assertEquals(List.of("Project Details", "Resource Information", "Task Information", "Who Does What"),
+		assertEquals(List.of("Project Details", "Resource Cost Breakdown", "Resource Information", "Task Information", "Who Does What"),
 			reports.stream().map(ReportDefinition::getName).toList());
 		assertEquals(reports.stream().map(ReportNamesTest::key).map(Messages::getString).toList(),
 			reports.stream().map(ReportDefinition::toString).toList());
+		ResourceBundle german = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.GERMAN);
+		assertEquals("Aufschlüsselung der Ressourcenkosten", german.getString(key(reports.get(1))));
 		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE,
 			ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
-		assertEquals(List.of("プロジェクトの詳細", "リソース情報", "タスク情報", "担当者と作業"),
+		assertEquals(List.of("プロジェクトの詳細", "リソース費用の内訳", "リソース情報", "タスク情報", "担当者と作業"),
 			reports.stream().map(ReportNamesTest::key).map(japanese::getString).toList());
 	}
 

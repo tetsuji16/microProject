@@ -56,6 +56,8 @@ class UsabilityStringsTest {
 			Locale.setDefault(Locale.JAPAN);
 			UsabilityStrings.text("preferences.title"); // Warm the previous locale.
 			Locale.setDefault(Locale.GERMANY);
+			assertEquals("Einstellungen", UsabilityStrings.text("preferences.title"));
+			Locale.setDefault(Locale.forLanguageTag("zz"));
 			assertEquals("Preferences", UsabilityStrings.text("preferences.title"),
 				"an unsupported locale must still use the base bundle");
 			String missing = "usability.test.missing";

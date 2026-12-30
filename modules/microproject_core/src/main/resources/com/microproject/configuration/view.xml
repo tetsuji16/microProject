@@ -1712,6 +1712,7 @@
 			<report name="Resource Information" collectionType="5">
 				<columns idSpreadSheet="Spreadsheet.Resource.entryWorkResources" categorySpreadSheet="resourceSpreadsheet"/>
 			</report>
+			<report name="Resource Cost Breakdown" id="Report.ResourceCostBreakdown" collectionType="5"/>
 			<report name="Who Does What" collectionType="15">
 				<columns idSpreadSheet="Spreadsheet.ResourceAssignment.reportAssignmentResource" categorySpreadSheet="resourceAssignmentSpreadsheet" groupbyField="Field.assignmentResourceId"/>
 				<columns idSpreadSheet="Spreadsheet.ResourceAssignment.reportAssignmentTask" categorySpreadSheet="resourceAssignmentSpreadsheet"/>

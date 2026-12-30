@@ -9,7 +9,10 @@ import java.util.List;
 import com.microproject.configuration.ReportColumns;
 import com.microproject.configuration.ReportDefinition;
 import com.microproject.field.Field;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.Project;
+import com.microproject.node.Node;
 import com.microproject.node.model.WalkersNodeModel;
 import com.microproject.node.transform.filtering.PredicatedNodeFilterIterator;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -52,9 +55,11 @@ public final class ReportModelFactory {
 	public static ReportModel create(ReportDefinition definition, SpreadSheetFieldArray selected,
 			ReportDataSource source, String projectName) {
 		java.util.ArrayList<ReportColumns> columnSets = definition.getColumnsList();
+		if ("Report.ResourceCostBreakdown".equals(definition.getId())) {
+			return resourceCostBreakdown(definition, source, projectName);
+		}
 		if (columnSets.isEmpty()) {
-			java.util.ResourceBundle labelsBundle = java.util.ResourceBundle.getBundle(
-				"com.microproject.reports.model.ReportLabels", source.locale());
+			java.util.ResourceBundle labelsBundle = sheetLabels(source.locale());
 			java.util.ArrayList<Field> fields = new java.util.ArrayList<>();
 			java.util.ArrayList<String> labels = new java.util.ArrayList<>();
 			java.util.ArrayList<ReportModel.Section> sections = new java.util.ArrayList<>();
@@ -109,6 +114,69 @@ public final class ReportModelFactory {
 			projectName, false, false, false, columns.stream().map(Field::getName).toList(), List.of(), source.locale());
 	}
 
+	private static final class ResourceCosts {
+		private double cost;
+		private double actual;
+		private boolean present;
+
+		void add(Object costValue, Object actualValue) {
+			present = true;
+			if (costValue instanceof Number value) cost += value.doubleValue();
+			if (actualValue instanceof Number value) actual += value.doubleValue();
+		}
+
+		List<Object> row(String label, ReportDataSource source, Field costField, Field actualField) {
+			return List.of(label, source.formatAggregate(costField, cost), source.formatAggregate(actualField, actual));
+		}
+	}
+
+	private static ReportModel resourceCostBreakdown(ReportDefinition definition, ReportDataSource source,
+			String projectName) {
+		Field typeField = com.microproject.configuration.Configuration.getFieldFromId("Field.resourceType");
+		Field costField = com.microproject.configuration.Configuration.getFieldFromId("Field.cost");
+		Field actualCostField = com.microproject.configuration.Configuration.getFieldFromId("Field.actualCost");
+		List<Field> columns = List.of(typeField, costField, actualCostField);
+		var totals = new java.util.EnumMap<ResourceType.Kind, ResourceCosts>(ResourceType.Kind.class);
+		ResourceCosts grandTotal = new ResourceCosts();
+		while (source.next()) {
+			Object current = source.currentRow();
+			if (current instanceof Node node) current = node.getImpl();
+			if (!(current instanceof ResourceImpl resource)) continue;
+			ResourceType.Kind kind;
+			try {
+				kind = ResourceType.Kind.fromCode(resource.getResourceType());
+			} catch (IllegalArgumentException ignored) {
+				continue;
+			}
+			Object cost = source.rawValue(costField);
+			Object actual = source.rawValue(actualCostField);
+			totals.computeIfAbsent(kind, ignored -> new ResourceCosts()).add(cost, actual);
+			grandTotal.add(cost, actual);
+		}
+		java.util.ResourceBundle labels = sheetLabels(source.locale());
+		java.util.ResourceBundle messages = java.util.ResourceBundle.getBundle("com.microproject.i18n.client", source.locale(),
+			java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES));
+		List<ResourceType.Kind> requestedKinds = List.of(ResourceType.Kind.WORK, ResourceType.Kind.MACHINE,
+			ResourceType.Kind.MATERIAL, ResourceType.Kind.COST);
+		java.util.ArrayList<List<Object>> rows = new java.util.ArrayList<>();
+		for (var kind : requestedKinds) {
+			String key = "ResourceType." + kind.name().charAt(0) + kind.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+			rows.add(totals.getOrDefault(kind, new ResourceCosts()).row(messages.getString(key), source, costField, actualCostField));
+		}
+		ResourceCosts other = new ResourceCosts();
+		totals.forEach((kind, costs) -> {
+			if (!requestedKinds.contains(kind)) other.add(costs.cost, costs.actual);
+		});
+		if (other.present) rows.add(other.row(labels.getString("otherResourceTypes"), source, costField, actualCostField));
+		rows.add(grandTotal.row(labels.getString("total"), source, costField, actualCostField));
+		return new ReportModel(definition.getDisplayName(), columns, rows,
+			new int[] {Math.max(1, typeField.getColumnWidth()), Math.max(1, costField.getColumnWidth()),
+				Math.max(1, actualCostField.getColumnWidth())}, -1, java.util.Collections.nCopies(rows.size(), null),
+			projectName, false, false, true,
+			List.of(labels.getString("category"), labels.getString("cost"), labels.getString("actualCost")),
+			List.of(), source.locale());
+	}
+
 	private static void appendSummary(List<Field> columns,
 			List<com.microproject.reports.adapter.ReportDataSource.Row> groupRows, Object groupKey,
 			ReportDataSource source, List<List<Object>> rows, List<Object> groupKeys, boolean hasSums) {
@@ -125,4 +193,8 @@ public final class ReportModelFactory {
 		groupKeys.add(new ReportModel.GroupKey(groupKey, true));
 	}
 
+	static java.util.ResourceBundle sheetLabels(java.util.Locale locale) {
+		return java.util.ResourceBundle.getBundle("com.microproject.reports.model.ReportLabels", locale,
+			java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES));
+	}
 }
