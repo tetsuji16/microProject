@@ -92,6 +92,45 @@ class BooleanTextTest {
 		}
 	}
 
+	@Test
+	void surroundingUnicodeSpacesAreStrippedFromLabelsAndInput() {
+		UnaryOperator<String> spaced = fixed("\u00a0Ja \u3000", "\u202fNein\t");
+		assertEquals(List.of("Ja", "Nein"), BooleanText.choices(FLAG, spaced));
+		assertEquals("Nein", BooleanText.label(FLAG, false, spaced));
+		assertEquals(Boolean.TRUE, BooleanText.parse(FLAG, "Ja", spaced));
+		assertEquals(Boolean.FALSE, BooleanText.parse(FLAG, "\u00a0Nein\u2007", spaced));
+		assertNull(BooleanText.parse(FLAG, "\u00a0", spaced));
+	}
+
+	@Test
+	void earlierDisplayedTextsStayAcceptedOnlyWhileTheirTranslationIsActive() {
+		UnaryOperator<String> ta = fixed("ஆம்", "இல்லை");
+		assertEquals(Boolean.FALSE, BooleanText.parse(FLAG, "முடியாது ", ta));
+		assertEquals(Boolean.FALSE, BooleanText.parse(TASK_MODE, "முடியாது", ta));
+		assertNull(BooleanText.parse(FLAG, "Yok", ta), "another language's old text is not accepted");
+		assertNull(BooleanText.parse(FLAG, "முடியாது", messages(Locale.ROOT)));
+		assertNull(BooleanText.parse(FLAG, "maybe", ta));
+	}
+
+	@Test
+	void aCurrentLabelWinsOverAnOldTextAndABooleanWord() {
+		UnaryOperator<String> reversedOld = fixed("Yok", "Hayır");
+		assertEquals(Boolean.TRUE, BooleanText.parse(FLAG, "Yok", reversedOld));
+		UnaryOperator<String> reversedWords = fixed("no", "yes");
+		assertEquals(Boolean.TRUE, BooleanText.parse(FLAG, "no", reversedWords));
+		assertEquals(Boolean.FALSE, BooleanText.parse(FLAG, "yes", reversedWords));
+	}
+
+	private static UnaryOperator<String> fixed(String yes, String no) {
+		return key -> switch (key) {
+			case "Text.Yes" -> yes;
+			case "Text.No" -> no;
+			case "TaskMode.manual" -> "manual";
+			case "TaskMode.auto" -> "auto";
+			default -> throw new IllegalArgumentException(key);
+		};
+	}
+
 	private static UnaryOperator<String> messages(Locale locale) {
 		ResourceBundle bundle = ResourceBundle.getBundle("com.microproject.i18n.client", locale,
 			ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
