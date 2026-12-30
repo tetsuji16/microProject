@@ -43,14 +43,21 @@ def suite(cases: str, tests: int, skipped: int = 0, failures: int = 0, errors: i
 
 
 class TestVerifyGradleUnitTestReports(unittest.TestCase):
-	def run_fixture(self, second_report: str | None) -> subprocess.CompletedProcess:
+	def test_checks_generated_names_in_factory_reports(self):
+		report = suite(PASS + PASS, 2)
+		self.assertEqual(0, self.run_fixture(report).returncode)
+		result = self.run_fixture(report, "class Example { @TestFactory Stream<DynamicTest> cases() {} }")
+		self.assertNotEqual(0, result.returncode)
+		self.assertIn("duplicate dynamic test name", result.stderr)
+
+	def run_fixture(self, second_report: str | None, source: str = "class Example {}") -> subprocess.CompletedProcess:
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
 			for module, report in [("core", suite(PASS + SKIP, 2, skipped=1)), ("ui", second_report)]:
 				project = root / "modules" / module
 				sources = project / "src/test/java"
 				sources.mkdir(parents=True)
-				(sources / "Example.java").write_text("class Example {}", encoding="utf-8")
+				(sources / "Example.java").write_text(source, encoding="utf-8")
 				if report is not None:
 					report_dir = project / "build/test-results/test"
 					report_dir.mkdir(parents=True)

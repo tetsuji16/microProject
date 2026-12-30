@@ -198,3 +198,27 @@
 - #773 test-suite redesign (2026-10-06): source inventory reduced from 523 to 517 Java `src/test`/`src/guiTest` files (460/57). Removed proven duplicate dialog/icon/Gantt cases and print-only diagnostics; consolidated 30/100-case matrices around named partitions and exact outcomes; pinned old POD class aliases, historic costing codes, JAXB field XML, and unversioned sidecar migration. The former 100-case matrix is now 51 named behavioral/boundary cases; its July 17 report is marked as historical. `TEST_PLAN.md` C-08 now matches the actual two-session contract and C-21 covers unversioned sidecar upgrade. Focused Core, Exchange, and Gantt/Spreadsheet classes passed; full `build --rerun-tasks` passed at 2,247 tests on an earlier in-progress audit revision. Exact-head GitHub Build [37359961771](https://github.com/tetsuji16/ProjectLibre/actions/runs/37359961771) passed all module tests. Release and Full GUI workflows for the current head are still pending/in progress; do not treat GUI as passed. Full source classification, remaining JUnit 3/Vintage fixtures, GUI `Unsafe` seams, and test-gate review remain open in #773.
 
 - #773 Exchange test redesign (2026-10-06): migrated the remaining 18-case `XlsxSupportTest` off JUnit 3 `TestCase` to Jupiter and removed the Exchange Vintage engine; migrated five compatibility classes to Jupiter test annotations. Kept JUnit 4 assertion methods where changing message-first overloads would alter diagnostics, so `junit:junit` remains as an assertion API dependency. The new focused Xlsx run exposed a delta-less double work assertion and now uses a documented 0.0001 tolerance. Fresh Exchange suite discovered 216 cases but still failed the same three MPO identity/hierarchy replay assertions; focused Xlsx (18), compatibility classes (39), MPO importer (88), and resource leveling (10) passed. The independent push/PR GUI workflow now runs smoke and the weekly/manual gate runs full locale/DPI after the 100% baseline; GUI smoke on `c67bf2384` passed. At the time of this entry, exact-head Build/Release for `49cd77386` were running; do not treat them as passing evidence.
+
+## #773 契約台帳の照合（2026-12-30）
+
+基準 de11421bf と台帳変更後の Java ファイルは同じ 1,461 件。自動テスト 1,378 件、補助 81 件、
+画面・実行結果の診断ツール 2 件。別にリソース 66 件を記録した。JUnit 宣言は通常 6,593 件、
+GUI 704 件で、GUI のうち 38 件に @GuiJourney がある。今回はテストの削除・移動・統合なし。
+
+| 旧系列 | 残した検証 |
+|---|---|
+| TaskTableGanttHundredCasesGanttTest | GanttAnnotationAndMilestoneGeometryTest でマイルストーン選択、注釈配置、クリップ、識別キーを分けて確認 |
+| TaskTableGanttHundredCasesSpreadsheetTest | SpreadsheetCategoryAndColumnOrderTest で分類と並べ替え後の列解決を確認 |
+| TaskTableGanttHundredCasesSyncTest | GanttRowHeightSynchronizationTest で表とガントの行高の一致を確認 |
+| TaskLinkAndBarMovementThirtyCasesTest | TaskLinkAndBarScheduleTransitionsTest でリンク種別、ラグ、制約とバー移動後の日付を確認 |
+| TaskLinkAndBarAdversarialThirtyCasesTest | TaskLinkAndBarAdversarialContractsTest で循環と不正な端点を含む拒否条件を確認 |
+
+100 件から 51 件への整理は上記の 10 月の記録と fbc3150e4 を参照。6e5b2b1dd ではリサイズ境界と
+依存関係の拒否を整理した。現在の件数は当時の件数から推定せず、各クラスの Gradle XML を使う。
+動的ケースの生成名はクラス内で照合する。異なるパラメーター化メソッドで同じ引数が表示される場合は
+メソッドも含めて区別する。
+
+[12 月 28 日の定期監査](https://github.com/tetsuji16/microProject/actions/runs/52270513721)は
+画面レビュー、別プロセス、monkey、表示検査と機能枠 3 が成功し、機能枠 1・2・4 が失敗した。
+[12 月 30 日の PR スモーク](https://github.com/tetsuji16/microProject/actions/runs/52755512916)は成功。
+両者は実行対象とコミットが異なる。

@@ -37,7 +37,7 @@ class Result:
 	errors: int = 0
 
 
-def read_report(path: Path) -> Result:
+def read_report(path: Path, factories: set[str] | None = None) -> Result:
 	suite = ET.parse(path).getroot()
 	if suite.tag != "testsuite":
 		raise ValueError("expected a Gradle testsuite root")
@@ -45,7 +45,16 @@ def read_report(path: Path) -> Result:
 	result = Result()
 	statuses = {"skipped": "skipped", "failure": "failures", "error": "errors"}
 	cases = suite.findall("testcase")
+	seen = set()
 	for case in cases:
+		# Gradle flattens factory children into their class suite. Check the
+		# rendered labels, including computed IDs that a source scan cannot resolve.
+		class_name = case.get("classname", "")
+		if factories and class_name in factories:
+			key = (class_name, case.get("name"))
+			if key in seen:
+				raise ValueError(f"duplicate dynamic test name in {class_name}: {key[1]}")
+			seen.add(key)
 		outcomes = [statuses[child.tag] for child in case if child.tag in statuses]
 		if len(outcomes) > 1:
 			raise ValueError("testcase has multiple outcomes")
@@ -63,17 +72,22 @@ def read_report(path: Path) -> Result:
 	return result
 
 
-def check_reports(directory: Path, label: str, kind: str) -> int:
+def check_reports(directory: Path, label: str, kind: str, sources: Path | None = None) -> int:
 	failed = False
 	reports = sorted(directory.glob("TEST-*.xml"))
 	if not reports:
 		print(f"{label}: no Gradle {kind} XML reports", file=sys.stderr)
 		return 1
 
+	factories = set()
+	if sources:
+		for source in sources.rglob("*.java"):
+			if b"@TestFactory" in source.read_bytes():
+				factories.add(".".join(source.relative_to(sources).with_suffix("").parts))
 	results = []
 	for report in reports:
 		try:
-			results.append(read_report(report))
+			results.append(read_report(report, factories))
 		except (ET.ParseError, OSError, ValueError) as exc:
 			print(f"{label}/{report.name}: {exc}", file=sys.stderr)
 			failed = True
@@ -109,7 +123,7 @@ def main() -> int:
 		return 1
 
 	return int(any([
-		check_reports(module / "build/test-results/test", module.name, "unit-test")
+		check_reports(module / "build/test-results/test", module.name, "unit-test", module / "src/test/java")
 		for module in modules
 	]))
 
