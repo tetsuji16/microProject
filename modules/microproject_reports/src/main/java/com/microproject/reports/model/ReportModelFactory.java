@@ -153,9 +153,9 @@ public final class ReportModelFactory {
 			totals.computeIfAbsent(kind, ignored -> new ResourceCosts()).add(cost, actual);
 			grandTotal.add(cost, actual);
 		}
-		java.util.ResourceBundle labels = java.util.ResourceBundle.getBundle(
-			"com.microproject.reports.model.ReportLabels", source.locale());
-		java.util.ResourceBundle messages = java.util.ResourceBundle.getBundle("com.microproject.i18n.client", source.locale());
+		java.util.ResourceBundle labels = sheetLabels(source.locale());
+		java.util.ResourceBundle messages = java.util.ResourceBundle.getBundle("com.microproject.i18n.client", source.locale(),
+			java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES));
 		List<ResourceType.Kind> requestedKinds = List.of(ResourceType.Kind.WORK, ResourceType.Kind.MACHINE,
 			ResourceType.Kind.MATERIAL, ResourceType.Kind.COST);
 		java.util.ArrayList<List<Object>> rows = new java.util.ArrayList<>();

@@ -22,7 +22,10 @@ public final class ReportCsvWriter {
 	}
 
 	public static void write(ReportModel model, OutputStream output) throws IOException {
-		write(model.columns().stream().map(field -> field.getName()).toList(), model.rows(), output);
+		// Project Details repeats section labels, so its flat CSV needs the original field names.
+		List<String> headers = model.labelValueSheet()
+			? model.columns().stream().map(field -> field.getName()).toList() : model.displayLabels();
+		write(headers, model.rows(), output);
 	}
 	public static void write(List<String> headers, List<? extends List<?>> rows, OutputStream output) throws IOException {
 		try (Writer writer = new OutputStreamWriter(output, StandardCharsets.UTF_8)) {
