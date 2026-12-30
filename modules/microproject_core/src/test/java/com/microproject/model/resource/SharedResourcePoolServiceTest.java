@@ -445,6 +445,34 @@ class SharedResourcePoolServiceTest {
 	}
 
 	@Test
+	void resolutionRollbackPreservesIndependentEditMadeWhileReceiptIsOpen() {
+		Project sharer = newProject("sharer", "C:/plans/concurrent-edit-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/concurrent-edit-pool.pod");
+		addResource(sharer, "Alex");
+		addResource(owner, "Alex");
+		sharer.markSaved();
+		owner.markSaved();
+		var service = SharedResourcePoolService.getInstance();
+
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			try (var edit = sharer.getMutationState().begin()) {
+				sharer.setName("Edited during resolution");
+				sharer.setDirty(true);
+				edit.commit(true);
+			}
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			resolution.rollback();
+		}
+
+		assertEquals("Edited during resolution", sharer.getName());
+		assertTrue(sharer.isDirty());
+		assertTrue(sharer.isGroupDirty());
+		assertFalse(owner.isDirty());
+		assertFalse(owner.isGroupDirty());
+	}
+
+	@Test
 	void uniqueResourcesKeepProjectionHierarchyAndAssignmentAcrossSharedPool() {
 		Project sharer = newProject("sharer", "C:/plans/nested-sharer.pod");
 		Project owner = newProject("owner", "C:/plans/nested-owner.pod");
