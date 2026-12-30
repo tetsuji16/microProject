@@ -76,7 +76,7 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 
 | ゲート | 実行内容 | 照合先 |
 |---|---|---|
-| PR の build | Windows・Linux・macOS で build と installDist。Windows はパッケージの読込、Linux は台帳も検査 | [build](.github/workflows/build.yml) の各 OS の Gradle XML |
+| PR の build | Windows・Linux で build と installDist。master への push では macOS も実行。Windows はパッケージの読込、Linux は台帳も検査 | [build](.github/workflows/build.yml) の各 OS の Gradle XML |
 | PR の GUI acceptance | 日本語 100% の smoke。各入力機構に 1 件の @GuiJourney を割り当て、gui-journey タグで選ぶ | [GUI acceptance](.github/workflows/gui-acceptance.yml) と [UI の Gradle 設定](modules/microproject_ui/build.gradle.kts) |
 | 定期監査 | full の機能テストをクラス単位で分割し、表示倍率・言語の検査を別枠で実行。画面レビュー、別プロセスでの再起動、monkey も個別に確認 | [Windows GUI gate](.github/workflows/windows-gui-gate.yml) と [実行スクリプト](.github/scripts/run-gui-acceptance.ps1) |
 | リリース | 安定版は full 必須。長時間応答試験は専用ランナーで確認。その他の候補は既定で smoke | [リリース判定](.github/workflows/release-and-pages.yml) |
