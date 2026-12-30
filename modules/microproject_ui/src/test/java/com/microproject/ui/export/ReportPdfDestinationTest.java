@@ -67,21 +67,73 @@ class ReportPdfDestinationTest {
         }
     }
 
-    @Test void physicalParentResolutionKeepsBothDifferentTargetsAndRejectsSymlinkDestination() throws Exception {
+    @Test void parentSymlinkAndDotDotUseTheSameDestinationAsOrdinaryFileAccess() throws Exception {
         Path nested=Files.createDirectories(directory.resolve("physical/nested"));
         Path link=directory.resolve("link");
-        try { Files.createSymbolicLink(link,nested); }
-        catch (UnsupportedOperationException | java.io.IOException failure) { assumeTrue(false,"symlink unavailable: "+failure); }
+        createSymlinkOrSkip(link,nested);
+
+        // Direct parent symlink follows the physical directory on both platforms.
+        Path direct=nested.resolve("direct.pdf"), directDecoy=directory.resolve("direct.pdf");
+        Files.writeString(direct,"direct original");Files.writeString(directDecoy,"direct decoy");
+        Path directRequested=link.resolve("direct.pdf");
+        assertTrue(Files.isSameFile(directRequested,direct));
+        assertFalse(Files.isSameFile(directRequested,directDecoy));
+        write(directRequested,"direct supported",ignored->{});
+        assertTrue(extract(direct).contains("direct supported"));
+        assertEquals("direct decoy",Files.readString(directDecoy));
+
+        // Win32 resolves '..' lexically even after a symlink; Unix traverses it physically.
+        // Independently establish the selected file using the original stream-based access,
+        // not the production destination resolver or the same toRealPath calculation.
         Path actual=directory.resolve("physical/dest.pdf"), lexical=directory.resolve("dest.pdf");
-        Path targetLink=directory.resolve("target-link.pdf");
         Files.writeString(actual,"physical original");Files.writeString(lexical,"lexical original");
-        Files.createSymbolicLink(targetLink,lexical);
-        write(link.resolve("../dest.pdf"),"supported",ignored->{});
-        assertTrue(extract(actual).contains("supported"));
-        assertEquals("lexical original",Files.readString(lexical));
-        assertThrows(java.io.IOException.class,()->write(targetLink,"supported",ignored->{}));
-        assertTrue(Files.isSymbolicLink(targetLink));assertEquals("lexical original",Files.readString(lexical));
+        Path requested=link.resolve("../dest.pdf");
+        String selectedOriginal;
+        try(var stream=new java.io.FileInputStream(requested.toFile())) {
+            selectedOriginal=new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertEquals(selectedOriginal,Files.readString(requested));
+        assertTrue(List.of("physical original","lexical original").contains(selectedOriginal),selectedOriginal);
+        Path selected=selectedOriginal.equals("physical original")?actual:lexical;
+        Path untouched=selected.equals(actual)?lexical:actual;
+        String untouchedOriginal=Files.readString(untouched);
+        assertTrue(Files.isSameFile(requested,selected));
+        assertFalse(Files.isSameFile(requested,untouched));
+        assertFalse(Files.isSameFile(actual,lexical));
+        write(requested,"supported",ignored->{});
+        assertTrue(extract(selected).contains("supported"));
+        assertTrue(extract(requested).contains("supported"));
+        assertEquals(untouchedOriginal,Files.readString(untouched));
         assertNoTemporary();
+    }
+
+    @Test void destinationSymlinkIsRefusedWithoutReplacingEitherEntry() throws Exception {
+        Path target=directory.resolve("dest.pdf"), targetLink=directory.resolve("target-link.pdf");
+        Files.writeString(target,"original");
+        createSymlinkOrSkip(targetLink,target);
+        assertTrue(Files.isSymbolicLink(targetLink));
+        assertTrue(Files.isSameFile(targetLink,target));
+        var failure=assertThrows(ReportPdfPublicationFailure.class,()->write(targetLink,"supported",ignored->{}));
+        assertEquals(ReportPdfPublicationFailure.Reason.DESTINATION_UNAVAILABLE,failure.reason());
+        assertTrue(Files.isSymbolicLink(targetLink));
+        assertEquals(target,Files.readSymbolicLink(targetLink));
+        assertEquals("original",Files.readString(target));
+        assertNoTemporary();
+    }
+
+    private static void createSymlinkOrSkip(Path link,Path target) throws Exception {
+        try { Files.createSymbolicLink(link,target); }
+        catch(UnsupportedOperationException | java.nio.file.AccessDeniedException failure) {
+            assumeTrue(false,"symlink creation unavailable: "+failure);
+        } catch(java.nio.file.FileSystemException failure) {
+            // Windows reports ERROR_PRIVILEGE_NOT_HELD as FileSystemException, not
+            // AccessDeniedException. Do not skip unexpected fixture I/O errors.
+            String reason=failure.getReason();
+            if("A required privilege is not held by the client".equals(reason)
+                    || "Operation not permitted".equals(reason))
+                assumeTrue(false,"symlink creation unavailable: "+failure);
+            throw failure;
+        }
     }
 
     @Test void hardLinkTargetIsRefusedInsteadOfBreakingAliases() throws Exception {

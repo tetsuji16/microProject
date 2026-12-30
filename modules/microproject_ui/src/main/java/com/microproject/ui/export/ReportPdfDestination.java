@@ -45,8 +45,9 @@ final class ReportPdfDestination {
     }
 
     static ReportPdfDestination capture(Path requested) throws IOException {
-        // Resolve the parent physically BEFORE any lexical normalization: symlink/../name
-        // is not the same destination as lexical ../name.
+        // Resolve the parent through the filesystem provider before appending the final name.
+        // Unix traverses symlink/.. physically; Win32 resolves .. lexically. Do not impose
+        // either platform's path semantics on the other by calling Path.normalize().
         Path absolute=requested.toAbsolutePath();
         if (absolute.getParent() == null || absolute.getFileName() == null)
             throw new ReportPdfPublicationFailure(ReportPdfPublicationFailure.Reason.DESTINATION_UNAVAILABLE,"Report PDF destination is not a file path");
