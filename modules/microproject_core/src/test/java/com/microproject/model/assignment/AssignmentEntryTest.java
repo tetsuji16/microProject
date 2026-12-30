@@ -154,8 +154,12 @@ class AssignmentEntryTest {
 		Assignment assignment = AssignmentService.getInstance().newAssignment(createTask(project), resource, 2D, 0L, this);
 		AssignmentEntry entry = new AssignmentEntry(resource, new ArrayList<>(List.of(assignment)), project);
 
+		double originalCost = assignment.getCost(null);
 		entry.setCostAmount(100D);
-
+		entry.setCostAmount(entry.getCostAmount());
+		project.getUndoController().undo();
+		assertEquals(originalCost, assignment.getCost(null), 0.005D, "one undo must restore the original amount");
+		project.getUndoController().redo();
 		assertEquals(100D, assignment.getCost(null), 0.005D);
 		assertEquals(5D, resource.getStandardRate().getValue(), 0.00001D);
 		assertEquals(0D, resource.getCostPerUse(), 0.00001D);

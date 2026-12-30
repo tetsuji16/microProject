@@ -144,11 +144,13 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		if (!isCostResource() || isAssignmentListEmpty()) return;
 		var changes = new java.util.LinkedHashMap<Assignment, Double>();
 		for (Assignment assignment : assignments) {
+			// Re-entering the displayed amount must not round-trip units or create an undo edit.
+			if (Double.compare(amount, assignment.getCost(null)) == 0) continue;
 			double unitCost = costPerAssignmentUnit(assignment);
 			double units = amount / unitCost;
 			if (!(unitCost > 0D) || !Double.isFinite(unitCost) || !Double.isFinite(units))
 				throw new IllegalStateException("This cost resource has no editable assignment rate");
-			if (units != assignment.getUnits()) changes.put(assignment, units);
+			changes.put(assignment, units);
 		}
 		if (changes.isEmpty()) return;
 		var before = new java.util.LinkedHashMap<Assignment, Object>();
