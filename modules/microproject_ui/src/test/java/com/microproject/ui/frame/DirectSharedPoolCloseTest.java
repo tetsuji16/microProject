@@ -256,38 +256,77 @@ class DirectSharedPoolCloseTest {
     void explicitlySavedPoolSharingRemainsOutsideDirectProjectionRetirement() throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();
-            // Use the actual Share Resources service and save the sharer metadata.
-            SharedResourcePoolService.getInstance().share(fixture.first, fixture.second,
-                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
-            fixture.save(fixture.first, fixture.firstFile);
-            fixture.first.setGroupDirty(false);
-            fixture.second.setGroupDirty(false);
-            assertNotNull(fixture.first.getSharedResourcePoolFile());
-            fixture.close(fixture.first);
-            // This is a scope guard, not an assertion that every existing persisted-pool behavior is correct.
-            assertSame(fixture.second, fixture.factory.findFromId(fixture.second.getUniqueId()));
-            var boundary = fixture.pool.getUndoController();
-            assertTrue(boundary.isRetiredPoolBoundary());
-            assertFalse(boundary.hasRetiredDirectShareOwner(), "closed persisted sharer remains non-direct");
-            assertNull(boundary.getDataFactory());
-            assertTrue(boundary.getEditNames().isEmpty());
-            assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
-            assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
-            assertEquals(2 * DAY, fixture.resource.getWork(null));
-            int retiredCount = fixture.first.getUndoController().getEditNames().size();
-            int liveCount = fixture.second.getUndoController().getEditNames().size();
-            String before = fixture.resource.getName();
-            var refused = editResourceNameInSheet(fixture, fixture.second, "Unsupported persisted rename");
-            assertNotNull(refused);
-            assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"), refused.getMessage());
-            assertEquals(before, fixture.resource.getName());
-            assertFalse(fixture.first.isGroupDirty());
-            assertFalse(fixture.second.isGroupDirty());
-            assertEquals(retiredCount, fixture.first.getUndoController().getEditNames().size());
-            assertEquals(liveCount, fixture.second.getUndoController().getEditNames().size());
-            // The actual sheet reports the requested refusal through Alert.error; no other severe log is allowed.
-            assertEquals(List.of("error message {0}"), fixture.severe);
-            fixture.severe.clear();
+            var third = fixture.project(new DataFactoryUndoController(), "Third persisted sharer");
+            try {
+                third.setFileName(folder.resolve("third-persisted.mpo").toString());
+                var thirdTask = fixture.task(third, "Third live booking", 500);
+                var thirdAssignment = AssignmentService.getInstance().newAssignment(thirdTask, fixture.resource, 1D, 0L, this);
+                third.recalculate();
+                fixture.save(third, folder.resolve("third-persisted.mpo"));
+                third.setGroupDirty(false);
+                HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(third, false, false)));
+                fixture.settle();
+                var secondHistory = fixture.second.getUndoController();
+                var thirdHistory = third.getUndoController();
+                var secondStep = secondHistory.nextEdit(true);
+                var thirdStep = thirdHistory.nextEdit(true);
+                assertNotNull(secondStep);
+                assertNotNull(thirdStep);
+                // Use the actual Share Resources service and save the sharer metadata.
+                SharedResourcePoolService.getInstance().share(fixture.first, fixture.second,
+                    SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+                fixture.save(fixture.first, fixture.firstFile);
+                fixture.first.setGroupDirty(false);
+                fixture.second.setGroupDirty(false);
+                assertNotNull(fixture.first.getSharedResourcePoolFile());
+                fixture.close(fixture.first);
+                fixture.settle();
+                // This is a scope guard, not an assertion that every existing persisted-pool behavior is correct.
+                assertSame(fixture.second, fixture.factory.findFromId(fixture.second.getUniqueId()));
+                assertSame(third, fixture.factory.findFromId(third.getUniqueId()));
+                HeadlessDocumentFixture.onEdt(() -> {
+                    assertSame(secondHistory, fixture.manager.getFrameForProject(fixture.second).getUndoController());
+                    assertSame(thirdHistory, fixture.manager.getFrameForProject(third).getUndoController());
+                });
+                assertSame(secondStep, secondHistory.nextEdit(true));
+                assertSame(thirdStep, thirdHistory.nextEdit(true));
+                HeadlessDocumentFixture.onEdt(thirdHistory::undo);
+                fixture.settle();
+                assertFalse(fixture.resource.getAssignments().contains(thirdAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
+                HeadlessDocumentFixture.onEdt(thirdHistory::redo);
+                fixture.settle();
+                assertTrue(fixture.resource.getAssignments().contains(thirdAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
+                var boundary = fixture.pool.getUndoController();
+                assertTrue(boundary.isRetiredPoolBoundary());
+                assertFalse(boundary.hasRetiredDirectShareOwner(), "closed persisted sharer remains non-direct");
+                assertNull(boundary.getDataFactory());
+                assertTrue(boundary.getEditNames().isEmpty());
+                assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(thirdAssignment));
+                assertEquals(3 * DAY, fixture.resource.getWork(null));
+                int retiredCount = fixture.first.getUndoController().getEditNames().size();
+                int liveCount = fixture.second.getUndoController().getEditNames().size();
+                String before = fixture.resource.getName();
+                var refused = editResourceNameInSheet(fixture, fixture.second, "Unsupported persisted rename");
+                assertNotNull(refused);
+                assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"), refused.getMessage());
+                assertEquals(before, fixture.resource.getName());
+                assertFalse(fixture.first.isGroupDirty());
+                assertFalse(fixture.second.isGroupDirty());
+                assertEquals(retiredCount, fixture.first.getUndoController().getEditNames().size());
+                assertEquals(liveCount, fixture.second.getUndoController().getEditNames().size());
+                // The actual sheet reports the requested refusal through Alert.error; no other severe log is allowed.
+                assertEquals(List.of("error message {0}"), fixture.severe);
+                fixture.severe.clear();
+            } finally {
+                third.setGroupDirty(false);
+                fixture.close(third);
+            }
         }
     }
 
