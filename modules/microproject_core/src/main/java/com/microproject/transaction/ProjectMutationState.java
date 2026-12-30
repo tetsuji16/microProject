@@ -22,7 +22,6 @@ public final class ProjectMutationState {
 	private volatile long authoredProgressRevision;
 	private final AtomicLong retainedEpoch = new AtomicLong();
 	private final AtomicInteger persistenceReservations = new AtomicInteger();
-	private static final ThreadLocal<PersistenceReservation> PERSISTENCE_APPLYING = new ThreadLocal<>();
 
 	/** Acquires the project mutation barrier. Scopes must be closed in LIFO order. */
 	public Scope begin() {
@@ -36,7 +35,7 @@ public final class ProjectMutationState {
 	/** A native capture may only observe committed state, not a reversible shared-pool resolution. */
 	public long committedSnapshotGeneration() {
 		long generation = retainedEpoch.get();
-		if (persistenceReservations.get() != 0 || PERSISTENCE_APPLYING.get() != null || generation != retainedEpoch.get())
+		if (persistenceReservations.get() != 0 || generation != retainedEpoch.get())
 			throw new IllegalStateException("Project is participating in shared-pool resolution");
 		return generation;
 	}
@@ -64,16 +63,10 @@ public final class ProjectMutationState {
 					}
 			});
 		}
-		/** Do not allow a synchronous callback to persist any intermediate state of one share or restore. */
+		/** Only the reserved graph is blocked, even during synchronous callbacks. */
 		public void apply(Runnable action) {
 			validate();
-			PersistenceReservation previous = PERSISTENCE_APPLYING.get();
-			PERSISTENCE_APPLYING.set(this);
-			try { action.run(); }
-			finally {
-				if (previous == null) PERSISTENCE_APPLYING.remove();
-				else PERSISTENCE_APPLYING.set(previous);
-			}
+			action.run();
 		}
 		@Override public void close() {
 			if (closed) return;

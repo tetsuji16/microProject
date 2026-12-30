@@ -96,8 +96,8 @@ class SharedPoolResolutionSaveAdmissionTest {
                         var captured = new ByteArrayOutputStream(); var separateOut = new ByteArrayOutputStream();
                         assertTrue(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
                         assertThrows(IOException.class, () -> new MpoFileImporter().saveProject(sharer,captured));
-                        assertThrows(IOException.class, () -> new MpoFileImporter().saveProject(other,separateOut));
-                        assertEquals(0,captured.size()); assertEquals(0,separateOut.size());
+                        assertDoesNotThrow(() -> new MpoFileImporter().saveProject(other,separateOut));
+                        assertEquals(0,captured.size()); assertTrue(separateOut.size() > 0);
                     };
                     owner.getResourcePool().addObjectListener(settlement);
                     try (var scope=service.beginResolutionTransaction()) {
