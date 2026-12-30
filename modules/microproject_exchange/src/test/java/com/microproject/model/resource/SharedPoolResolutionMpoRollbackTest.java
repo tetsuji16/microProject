@@ -46,9 +46,28 @@ class SharedPoolResolutionMpoRollbackTest {
 		save(savedPool, poolFile);
 		save(savedOwner, ownerFile);
 
-		// The saved assignment owner is discarded. Resolution uses only its reloaded MPO candidate.
-		Project candidate = load(ownerFile);
+		// Leave the original owner's saved bookings in the live pool, as on a real reopen.
+		ProjectFactory factory = ProjectFactory.createInstance();
 		Project destination = load(poolFile);
+		assertTrue(factory.addProject(destination, false, false));
+		assertTrue(factory.addProject(savedOwner, false, false));
+		assertSame(destination.getResourcePool(), savedOwner.getResourcePool());
+		savedOwner.markSaved();
+		var sessions = com.microproject.session.SessionFactory.getInstance();
+		var previousQueue = sessions.getJobQueue();
+		try {
+			sessions.setJobQueue(new com.microproject.job.JobQueue("pool-resolution-close", false));
+			factory.removeProject(savedOwner, true, false, false);
+			long deadline = System.nanoTime() + 15_000_000_000L;
+			while (factory.hasPendingClose(savedOwner) && System.nanoTime() < deadline) Thread.sleep(10);
+			assertFalse(factory.hasPendingClose(savedOwner));
+		} finally {
+			sessions.setJobQueue(previousQueue);
+		}
+		org.junit.jupiter.api.Assertions.assertNull(factory.findFromId(savedOwner.getUniqueId()));
+		var retiredDirty = savedOwner.captureDirtyState();
+		long retiredRevision = savedOwner.getMutationState().revision();
+		Project candidate = load(ownerFile);
 		candidate.markSaved();
 		destination.markSaved();
 		List<Assignment> candidateAssignments = assignments(candidate);
@@ -79,6 +98,8 @@ class SharedPoolResolutionMpoRollbackTest {
 
 		assertTrue(candidate.getResourcePool().getResourceList().contains(candidateAssignments.get(0).getResource()));
 		assertEquals(originalResources, candidateAssignments.stream().map(Assignment::getResource).toList());
+		assertEquals(retiredDirty, savedOwner.captureDirtyState());
+		assertEquals(retiredRevision, savedOwner.getMutationState().revision());
 		assertEquals(candidateDirty, candidate.captureDirtyState());
 		assertEquals(destinationDirty, destination.captureDirtyState());
 		assertEquals(candidateRevision, candidate.getMutationState().revision());
