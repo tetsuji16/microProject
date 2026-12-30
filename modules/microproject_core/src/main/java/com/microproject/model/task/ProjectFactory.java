@@ -1954,8 +1954,8 @@ public class ProjectFactory {
 			boolean directShareOwner = com.microproject.model.resource.SharedResourcePoolService.isDirectShareOwner(p);
 			if (resolveExternalPathsHere) portfolio.handleExternalTasks(p, false, false);
 			p.getResourcePool().removeProject(p);
-			DirectSharedPoolClose.retireAssignments(p);
 			p.disconnect();
+			DirectSharedPoolClose.retireAssignments(p);
 			if (p.getUndoController() != null) p.getUndoController().retireOwner(p);
 			if (poolHistory != null) poolHistory.retireOwner(p);
 			if (poolHistory != null && poolHistory.getDataFactory() == p && poolHistory.isOwnerRetired())

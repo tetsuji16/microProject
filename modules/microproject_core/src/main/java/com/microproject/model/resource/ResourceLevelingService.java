@@ -1238,7 +1238,8 @@ public final class ResourceLevelingService {
 	}
 
 	private static boolean eligible(Task task, Assignment assignment, Options options) {
-		return task != null && !task.isSummary() && !task.isComplete() && !task.isInactiveTask() && !task.isReadOnly()
+		return task != null && !task.isSummary() && !task.isComplete() && !task.isInactiveTask()
+			&& (!task.isReadOnly() || isRetainedExternalReservation(task, assignment.getResource()))
 			&& assignment.getEnd() > options.rangeStart() && assignment.getStart() < options.rangeEnd();
 	}
 
