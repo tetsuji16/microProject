@@ -1217,7 +1217,18 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			return descendants(dialog).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
 				.filter(button -> button.isShowing() && applyText.equals(button.getText())).findFirst().orElseThrow();
 		});
-		click(robot, screenBounds(apply));
+		// Selecting a locale can still revalidate the modal dialog after the first
+		// position check. Verify the actual pointer target immediately before the
+		// single physical click, rather than clicking stale screen coordinates.
+		var applyEvents = new java.util.concurrent.atomic.AtomicInteger();
+		java.awt.event.ActionListener observed = event -> applyEvents.incrementAndGet();
+		SwingUtilities.invokeAndWait(() -> apply.addActionListener(observed));
+		try {
+			com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, apply);
+			assertEquals(1, applyEvents.get(), "the single physical Preferences Apply must reach its button");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> apply.removeActionListener(observed));
+		}
 		return dialog;
 	}
 
