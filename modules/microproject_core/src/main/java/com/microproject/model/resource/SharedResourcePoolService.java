@@ -132,7 +132,12 @@ public final class SharedResourcePoolService {
 		ProjectMutationState.Checkpoint coordinatorCheckpoint = ProjectMutationState.checkpoint();
 		SharedPoolSnapshot snapshot = SharedPoolSnapshot.capture(sharer, poolProject, sharerPool, pool);
 		ResolutionTransaction transaction = RESOLUTION_TRANSACTION.get();
-		poolProject.runAtomicModelCommand(poolMarkApplied -> {
+		var persistence = transaction == null ? new ProjectMutationState.PersistenceReservation() : transaction.persistence;
+		try {
+			// The same reachable graph whose schedule can change must be unavailable to native writers.
+			var graph = com.microproject.transaction.ModelMemento.capture(java.util.List.of(sharer, poolProject, sharerPool, pool), 1024);
+			persistence.reserve(graph.captured(Project.class).stream().map(Project::getMutationState).toList());
+			persistence.apply(() -> poolProject.runAtomicModelCommand(poolMarkApplied -> {
 			poolMarkApplied.run();
 			return sharer.runAtomicModelCommand(markApplied -> {
 				markApplied.run();
@@ -158,11 +163,14 @@ public final class SharedResourcePoolService {
 					throw failure;
 				}
 			}, Boolean.TRUE::equals, result -> result, participants);
-		}, Boolean.TRUE::equals, result -> result, participants);
-		if (transaction != null) transaction.snapshots.add(snapshot);
-		else {
-			sharer.publishResourcePoolBindingChange(sharerPool, pool);
-			if (sharerPool != pool) publishOutlineChanges(java.util.List.of(snapshot));
+			}, Boolean.TRUE::equals, result -> result, participants));
+			if (transaction != null) transaction.snapshots.add(snapshot);
+			else {
+				sharer.publishResourcePoolBindingChange(sharerPool, pool);
+				if (sharerPool != pool) publishOutlineChanges(java.util.List.of(snapshot));
+			}
+		} finally {
+			if (transaction == null) persistence.close();
 		}
 	}
 
@@ -173,7 +181,10 @@ public final class SharedResourcePoolService {
 		RESOLUTION_TRANSACTION.set(transaction);
 		return new ResolutionScope(transaction);
 	}
-	private static final class ResolutionTransaction { final java.util.ArrayList<SharedPoolSnapshot> snapshots = new java.util.ArrayList<>(); }
+	private static final class ResolutionTransaction {
+		final java.util.ArrayList<SharedPoolSnapshot> snapshots = new java.util.ArrayList<>();
+		final ProjectMutationState.PersistenceReservation persistence = new ProjectMutationState.PersistenceReservation();
+	}
 	public static final class ResolutionScope implements AutoCloseable {
 		private final ResolutionTransaction transaction;
 		private boolean complete;
@@ -183,14 +194,17 @@ public final class SharedResourcePoolService {
 		public void commit() { complete = true; committed = true; }
 		public void rollback() {
 			committed = false;
-			for (int i = transaction.snapshots.size() - 1; i >= 0; i--) transaction.snapshots.get(i).restore();
+			transaction.persistence.apply(() -> {
+				for (int i = transaction.snapshots.size() - 1; i >= 0; i--) transaction.snapshots.get(i).restore();
+			});
 			complete = true;
 		}
 		@Override public void close() {
 			if (closed) return;
 			closed = true;
 			if (RESOLUTION_TRANSACTION.get() == transaction) RESOLUTION_TRANSACTION.remove();
-			if (!complete) rollback();
+			try { if (!complete) rollback(); }
+			finally { transaction.persistence.close(); }
 			if (committed) {
 				// Multiple successful resolutions can change one owner. Publish only its final
 				// binding, with the original pool, when enclosing replacement has succeeded.
