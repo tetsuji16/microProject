@@ -64,6 +64,70 @@ class AlternativeCalendarDisplayTest {
 	}
 
 	@Test
+	void explanationsFollowEachDictionaryAndFallBackToEnglish() {
+		var previous = CalendarDisplayPreference.current();
+		Locale original = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			// A Japanese host must not leak into another language's or an unsupported language's text.
+			Locale.setDefault(Locale.JAPAN);
+			LocalDate date = LocalDate.of(2026, 12, 30);
+			CalendarDisplayPreference.select(CalendarDisplayPreference.THAI_BUDDHIST);
+			Locale thai = Locale.forLanguageTag("th-TH");
+			String legend = AlternativeCalendarDisplay.calendarLegend(thai);
+			String tooltip = AlternativeCalendarDisplay.dayTooltip(date, thai);
+			assertEquals("ตัวเลขขนาดใหญ่เป็นวันที่เกรกอเรียน ตัวเลขขนาดเล็กใช้ThaiBuddhist (ปฏิทินพุทธ) "
+				+ "(การกำหนดลักษณะการแสดงผล) วันในสัปดาห์ การเลือก และการแก้ไขเวลาทำงานใช้วันที่เกรกอเรียน", legend);
+			assertEquals("วันที่เกรกอเรียน: วันพุธที่ 30 ธันวาคม ค.ศ. 2026 / ปฏิทินที่เลือก: "
+				+ "วันพุธที่ 30 ธันวาคม พ.ศ. 2569", tooltip);
+			// The chronology identifier is the only Latin text, as it is in English and Japanese.
+			assertFalse((legend.replace("ThaiBuddhist", "") + tooltip).matches("(?s).*[A-Za-z].*"));
+
+			assertEquals("Large dates are Gregorian; small dates use ThaiBuddhist (Buddhist Calendar) (display preferences). "
+				+ "Weekdays, selection, and working-time edits use Gregorian dates.",
+				AlternativeCalendarDisplay.calendarLegend(Locale.US));
+			assertEquals("Gregorian date: Wednesday, December 30, 2026 / Selected calendar: Wednesday, December 30, 2569 BE",
+				AlternativeCalendarDisplay.dayTooltip(date, Locale.US));
+			assertEquals("大きな数字はグレゴリオ暦、小さな数字はThaiBuddhist (仏暦)（表示設定）の日付です。"
+				+ "曜日・選択・稼働時間の編集はグレゴリオ暦の日付を基準にします。",
+				AlternativeCalendarDisplay.calendarLegend(Locale.JAPAN));
+			assertEquals("グレゴリオ暦: 2026年12月30日水曜日 / 選択中の別暦: 仏暦2569年12月30日水曜日",
+				AlternativeCalendarDisplay.dayTooltip(date, Locale.JAPAN));
+			assertEquals("Date grégorienne : mercredi 30 décembre 2026 / Calendrier sélectionné : mercredi 30 décembre 2569 E. B.",
+				AlternativeCalendarDisplay.dayTooltip(date, Locale.FRANCE));
+			assertTrue(AlternativeCalendarDisplay.calendarLegend(Locale.FRANCE).contains("(préférences d’affichage)"));
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(date, Locale.GERMANY).startsWith("Gregorianisches Datum: "));
+			assertTrue(AlternativeCalendarDisplay.dayTooltip(date, Locale.forLanguageTag("ar"))
+				.startsWith("التاريخ الميلادي: "));
+			assertTrue(AlternativeCalendarDisplay.calendarLegend(Locale.forLanguageTag("zz"))
+				.startsWith("Large dates are Gregorian; small dates use "));
+
+			CalendarDisplayPreference.select(CalendarDisplayPreference.CHINESE_LUNISOLAR);
+			assertEquals("Chinese lunisolar calendar", AlternativeCalendarDisplay.calendarName(Locale.US));
+			assertEquals("中国農暦（太陰太陽暦）", AlternativeCalendarDisplay.calendarName(Locale.JAPAN));
+			assertEquals("Calendrier luni-solaire chinois", AlternativeCalendarDisplay.calendarName(Locale.FRANCE));
+			assertEquals("Date grégorienne : lundi 1 janvier 1800 (hors de la plage prise en charge par le calendrier sélectionné)",
+				AlternativeCalendarDisplay.dayTooltip(LocalDate.of(1800, 1, 1), Locale.FRANCE).replace("mercredi", "lundi"));
+
+			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
+			assertEquals("Gregorian calendar only. Weekdays, selection, and working-time edits use Gregorian dates.",
+				AlternativeCalendarDisplay.calendarLegend(Locale.US));
+			assertEquals("グレゴリオ暦のみを表示しています。曜日・選択・稼働時間の編集はグレゴリオ暦の日付を基準にします。",
+				AlternativeCalendarDisplay.calendarLegend(Locale.JAPAN));
+			assertEquals("แสดงเฉพาะปฏิทินเกรกอเรียน วันในสัปดาห์ การเลือก และการแก้ไขเวลาทำงานใช้วันที่เกรกอเรียน",
+				AlternativeCalendarDisplay.calendarLegend(thai));
+			assertEquals("Date grégorienne : mercredi 30 décembre 2026",
+				AlternativeCalendarDisplay.dayTooltip(date, Locale.FRANCE));
+		} finally {
+			CalendarDisplayPreference.select(previous);
+			Locale.setDefault(original);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+		}
+	}
+
+	@Test
 	void japaneseCalendarAddsEraAwareMonthAndDayLabels() {
 		Locale locale = Locale.forLanguageTag("ja-JP-u-ca-japanese");
 		YearMonth may2019 = YearMonth.of(2019, 5);

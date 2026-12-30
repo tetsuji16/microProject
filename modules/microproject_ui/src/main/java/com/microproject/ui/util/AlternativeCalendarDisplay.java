@@ -6,6 +6,7 @@ package com.microproject.ui.util;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
+import java.text.MessageFormat;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -21,6 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.microproject.contrib.calendar.YearMonthText;
+import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.util.Environment;
 
 /** Formats a secondary calendar date while keeping the ISO date authoritative. */
@@ -89,23 +91,14 @@ public final class AlternativeCalendarDisplay {
 	}
 
 	public static String calendarLegend(Locale locale) {
-		if (!hasAlternateCalendar(locale)) {
-			if (isJapanese(locale)) {
-				return "グレゴリオ暦のみを表示しています。曜日・選択・稼働時間の編集はグレゴリオ暦の日付を基準にします。";
-			}
-			return "Gregorian calendar only. Weekdays, selection, and working-time edits use Gregorian dates.";
-		}
-		String calendarName = calendarName(locale);
+		if (!hasAlternateCalendar(locale))
+			return text("legendGregorian", locale);
 		String source = CalendarDisplayPreference.current() != CalendarDisplayPreference.SYSTEM
-			? (isJapanese(locale) ? "表示設定" : "display preferences")
+			? "source.preferences"
 			: localeChronology(locale) != null || "chinese".equals(locale.getUnicodeLocaleType("ca"))
-			? (isJapanese(locale) ? "言語/地域設定" : "locale settings")
-			: (isJapanese(locale) ? "Windows の地域設定" : "Windows regional settings");
-		if (isJapanese(locale))
-			return "大きな数字はグレゴリオ暦、小さな数字は" + calendarName + "（" + source
-				+ "）の日付です。曜日・選択・稼働時間の編集はグレゴリオ暦の日付を基準にします。";
-		return "Large dates are Gregorian; small dates use " + calendarName + " (" + source
-			+ "). Weekdays, selection, and working-time edits use Gregorian dates.";
+			? "source.locale"
+			: "source.windows";
+		return text("legend", locale, calendarName(locale), text(source, locale));
 	}
 
 	public static String calendarName(Locale locale) {
@@ -117,17 +110,15 @@ public final class AlternativeCalendarDisplay {
 		String gregorian = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date);
 		CalendarLabels labels = selection(locale);
 		if (labels == null)
-			return isJapanese(locale) ? "グレゴリオ暦: " + gregorian : "Gregorian date: " + gregorian;
+			return text("tooltipGregorian", locale, gregorian);
 		String alternate = labels.date(date, locale, FormatStyle.FULL);
-		if (alternate.isEmpty())
-			return isJapanese(locale) ? "グレゴリオ暦: " + gregorian + "（選択中の暦の対応範囲外）"
-				: "Gregorian date: " + gregorian + " (outside the selected calendar’s supported range)";
-		return isJapanese(locale) ? "グレゴリオ暦: " + gregorian + " / 選択中の別暦: " + alternate
-			: "Gregorian date: " + gregorian + " / Selected calendar: " + alternate;
+		return alternate.isEmpty() ? text("tooltipOutOfRange", locale, gregorian)
+			: text("tooltipBoth", locale, gregorian, alternate);
 	}
 
-	private static boolean isJapanese(Locale locale) {
-		return locale != null && "ja".equals(locale.getLanguage());
+	private static String text(String key, Locale locale, Object... arguments) {
+		String value = UsabilityText.text("calendar.companion." + key, key, locale);
+		return arguments.length == 0 ? value : new MessageFormat(value, locale).format(arguments);
 	}
 
 	/** Rendering only. No conversion back into the project's Gregorian date or edit format. */
@@ -163,7 +154,7 @@ public final class AlternativeCalendarDisplay {
 			var value = ChineseLunisolarDisplay.date(iso);
 			return value == null ? "" : Integer.toString(value.day());
 		}
-		public String name(Locale locale) { return isJapanese(locale) ? "中国農暦（太陰太陽暦）" : "Chinese lunisolar calendar"; }
+		public String name(Locale locale) { return text("chineseName", locale); }
 	}
 
 	private static CalendarLabels selection(Locale locale) {

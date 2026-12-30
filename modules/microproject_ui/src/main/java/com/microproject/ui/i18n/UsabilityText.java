@@ -23,10 +23,11 @@
  *******************************************************************************/
 package com.microproject.ui.i18n;
 
+import java.util.Locale;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
-/** Shared UI text resolved for the current default locale. */
+/** Shared UI text resolved for the current default locale, or for a locale the caller names. */
 public final class UsabilityText {
 	private static final String BUNDLE_NAME = "com.microproject.ui.dialog.usability";
 	private UsabilityText() { }
@@ -35,5 +36,13 @@ public final class UsabilityText {
 		// The JDK caches bundles per locale and class loader. Resolve again after an in-process language change.
 		try { return ResourceBundle.getBundle(BUNDLE_NAME).getString(key); }
 		catch (MissingResourceException error) { return fallback; }
+	}
+	/** As {@link #text(String, String)} for {@code locale}; a language without a dictionary gets English. */
+	public static String text(String key, String fallback, Locale locale) {
+		// No default-locale fallback: the host language must not leak into the requested one.
+		try {
+			return ResourceBundle.getBundle(BUNDLE_NAME, locale,
+				ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)).getString(key);
+		} catch (MissingResourceException error) { return fallback; }
 	}
 }

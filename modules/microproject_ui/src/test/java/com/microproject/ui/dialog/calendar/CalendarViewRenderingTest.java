@@ -29,6 +29,7 @@ import java.util.TreeSet;
 import javax.swing.SwingUtilities;
 
 import com.microproject.ui.util.AlternativeCalendarDisplay;
+import com.microproject.ui.util.CalendarDisplayPreference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,50 @@ class CalendarViewRenderingTest {
 		Locale.setDefault(previousLocale);
 		Locale.setDefault(Locale.Category.DISPLAY, previousDisplay);
 		Locale.setDefault(Locale.Category.FORMAT, previousFormat);
+	}
+
+	@Test
+	void languageSwitchUpdatesTheExplanationsButNotTheDates() {
+		var previous = CalendarDisplayPreference.current();
+		try {
+			GregorianCalendar month = new GregorianCalendar(2026, Calendar.DECEMBER, 1);
+			CalendarView calendar = new CalendarView(month.getTimeInMillis());
+			calendar.setSize(665, 420);
+			long value = month.getTimeInMillis();
+			Point day = dayPoint(calendar);
+			MouseEvent hover = new MouseEvent(calendar, MouseEvent.MOUSE_MOVED, 0L, 0, day.x, day.y, 0, false);
+			java.util.Date primary = new java.util.Date(value);
+			var renderer = new java.text.SimpleDateFormat("yyyy-MM-dd");
+
+			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
+			assertTrue(calendar.getToolTipText(hover).startsWith("Gregorian date: "));
+			String dateBefore = renderer.format(primary);
+			String primaryText = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, Locale.US).format(primary);
+
+			CalendarDisplayPreference.select(CalendarDisplayPreference.THAI_BUDDHIST);
+			assertTrue(calendar.getToolTipText(hover).contains(" / Selected calendar: "));
+			assertEquals(primaryText, AlternativeCalendarDisplay.gregorianPrimary(
+				java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, Locale.US), Locale.US, false).format(primary));
+			Locale.setDefault(Locale.forLanguageTag("th-TH-u-ca-gregory"));
+			assertTrue(calendar.getToolTipText(hover).startsWith("วันที่เกรกอเรียน: "));
+			assertTrue(calendar.getToolTipText(hover).contains(" / ปฏิทินที่เลือก: "));
+			Locale.setDefault(Locale.US);
+
+			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
+			assertTrue(calendar.getToolTipText(hover).startsWith("Gregorian date: "));
+			assertEquals(dateBefore, renderer.format(primary));
+			assertEquals(value, month.getTimeInMillis());
+			assertEquals(day, dayPoint(calendar));
+		} finally {
+			CalendarDisplayPreference.select(previous);
+		}
+	}
+
+	private static Point dayPoint(CalendarView calendar) {
+		for (int y = 0; y < calendar.getHeight(); y += 8)
+			for (int x = 0; x < calendar.getWidth(); x += 8)
+				if (calendar.getDayAt(x, y) > 0) return new Point(x, y);
+		throw new AssertionError("no day cell");
 	}
 
 	@Test
