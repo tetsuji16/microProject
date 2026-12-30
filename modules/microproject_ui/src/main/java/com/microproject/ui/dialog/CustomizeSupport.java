@@ -7,6 +7,7 @@ package com.microproject.ui.dialog;
 
 import java.awt.Component;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -27,10 +28,27 @@ final class CustomizeSupport {
 		button.setName(name);
 		button.getAccessibleContext().setAccessibleName(UsabilityStrings.text(textKey));
 		String mnemonic = UsabilityStrings.text(mnemonicKey, "");
-		if (!mnemonic.isEmpty()) button.setMnemonic(mnemonic.charAt(0));
+		applyMnemonic(button, mnemonic);
 		button.setEnabled(false);
 		if (action != null) button.addActionListener(action);
 		return button;
+	}
+
+	/**
+	 * Resource bundles declare one Unicode access-key character. Swing expects
+	 * the physical extended key code, not the UTF-16 character value.
+	 */
+	static void applyMnemonic(JButton button, String mnemonic) {
+		int key = KeyEvent.VK_UNDEFINED;
+		if (mnemonic.codePointCount(0, mnemonic.length()) == 1) {
+			int character = mnemonic.codePointAt(0);
+			if (!Character.isWhitespace(character) && !Character.isISOControl(character)) {
+				key = KeyEvent.getExtendedKeyCodeForChar(character);
+			}
+		}
+		// AbstractButton derives its underline using the same key-code mapping.
+		// Unrepresentable keys must not leave a stale binding or underline.
+		button.setMnemonic(key);
 	}
 
 	/** A single-selection list of canonical commands, named for assistive technology. */
