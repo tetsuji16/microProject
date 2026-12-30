@@ -42,6 +42,157 @@ class DirectSharedPoolCloseTest {
     private static final long DAY = 8L * 3_600_000;
     @TempDir Path folder;
 
+
+    @Test
+    void persistedNonHistoryOwnerBookingCannotBeEditedInResourceUsage() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.second, fixture.first,
+                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            fixture.save(fixture.second, fixture.secondFile);
+            fixture.first.setGroupDirty(false); fixture.second.setGroupDirty(false);
+            byte[] bytes = Files.readAllBytes(fixture.secondFile);
+            fixture.close(fixture.second);
+            assertTrue(fixture.second.getUndoController().isOwnerRetired());
+            assertFalse(fixture.pool.getUndoController().isOwnerRetired());
+            assertSame(fixture.first.getUndoController(), fixture.pool.getUndoController());
+            long work = fixture.secondAssignment.getWork(null), start = fixture.secondAssignment.getStart(), end = fixture.secondAssignment.getEnd(),
+                revision= fixture.second.getMutationState().revision();
+            int undoBefore = fixture.first.getUndoController().getEditNames().size();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var frame=fixture.manager.getFrameForProject(fixture.first);
+                fixture.manager.setCurrentFrame(frame);
+                assertTrue(frame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL));
+            });
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var sheet=fixture.manager.getFrameForProject(fixture.first).getActiveSpreadSheet();
+                sheet.expandAllOutlineLevels();
+                int row=-1, col=-1;
+                var model=(com.microproject.ui.view.spreadsheet.SpreadSheetModel)sheet.getModel();
+                for(int r=0;r<sheet.getRowCount();r++) {var n=sheet.getNodeAtViewRow(r);if(n!=null&&n.getImpl()==fixture.secondAssignment) row=r;}
+                for(int c=0;c<sheet.getColumnCount();c++){var f=model.getFieldInColumn(sheet.convertColumnIndexToModel(c));if(f!=null&&"Field.work".equals(f.getId())) col=c;}
+                assertTrue(row>=0,"Closed persisted booking must remain visible");
+                assertTrue(col>=0,"Resource Usage work column required");
+                boolean editable = sheet.isCellEditable(row,col);
+                if (sheet.editCellAt(row,col)) {
+                    var editor = assertInstanceOf(javax.swing.text.JTextComponent.class, sheet.getEditorComponent());
+                    editor.setText("4h");
+                    sheet.getCellEditor().stopCellEditing();
+                }
+                assertEquals(work,fixture.secondAssignment.getWork(null),"actual user editor changed a closed booking");
+                assertFalse(editable,"Closed booking must not be editable");
+                assertTrue(fixture.secondAssignment.isReadOnly());
+            });
+            fixture.settle();
+            assertEquals(work,fixture.secondAssignment.getWork(null));assertEquals(start,fixture.secondAssignment.getStart());assertEquals(end,fixture.secondAssignment.getEnd());assertEquals(revision,fixture.second.getMutationState().revision());
+            assertEquals(undoBefore, fixture.first.getUndoController().getEditNames().size());
+            assertFalse(fixture.second.isGroupDirty()); assertArrayEquals(bytes,Files.readAllBytes(fixture.secondFile));
+        }
+    }
+
+    @Test
+    void persistedNonHistoryOwnerDirectWorkWriteMustBeRejected() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.second, fixture.first, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            fixture.save(fixture.second, fixture.secondFile);
+            fixture.first.setGroupDirty(false); fixture.second.setGroupDirty(false);
+            byte[] bytes=Files.readAllBytes(fixture.secondFile);
+            fixture.close(fixture.second);
+            assertTrue(fixture.second.getUndoController().isOwnerRetired()); assertFalse(fixture.pool.getUndoController().isOwnerRetired());
+            HeadlessDocumentFixture.onEdt(() -> {
+                var assignment=fixture.secondAssignment;var m=fixture.first.getResourceModel();var row=m.search(assignment);assertNotNull(row);
+                var workField=com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+                var remainingField=com.microproject.configuration.Configuration.getFieldFromId("Field.remainingWork");
+                var ctx=new com.microproject.field.FieldContext();
+                var period=ctx.copy();
+                period.setInterval(new com.microproject.model.time.ImmutableInterval(assignment.getStart(),assignment.getEnd()));
+                long work=assignment.getWork(null),rev=fixture.second.getMutationState().revision();int undo=fixture.first.getUndoController().getEditNames().size();
+                assertThrows(com.microproject.field.FieldParseException.class, () -> m.setFieldValue(workField,row,this,"4h",ctx,com.microproject.node.model.NodeModel.NORMAL));
+                assertThrows(com.microproject.field.FieldParseException.class, () -> m.setFieldValue(remainingField,row,this,"2h",period,com.microproject.node.model.NodeModel.NORMAL));
+                assertThrows(com.microproject.application.AssignmentInformationEditService.AssignmentReadOnlyException.class,
+                    () -> com.microproject.application.AssignmentInformationEditService.apply(assignment,.5,
+                     assignment.getWorkContourTypeKind(),"closed booking note",this));
+                assertEquals(work,assignment.getWork(null),"closed booking changed");
+                assertEquals(rev,fixture.second.getMutationState().revision());assertEquals(undo,fixture.first.getUndoController().getEditNames().size());assertFalse(fixture.second.isGroupDirty());
+            });
+            assertArrayEquals(bytes,Files.readAllBytes(fixture.secondFile));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void retiredNonHistoryOwnerRejectsPreviouslyRecordedScalarReplay(boolean redo) throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.second, fixture.first, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            var owner=fixture.first.getUndoController();
+            owner.clear();
+            long original=fixture.secondAssignment.getWork(null);
+            HeadlessDocumentFixture.onEdt(() -> {
+                var m=fixture.first.getResourceModel();var row=m.search(fixture.secondAssignment);assertNotNull(row);
+                var field=com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+                try{m.setFieldValue(field,row,this,"4h",new com.microproject.field.FieldContext(),com.microproject.node.model.NodeModel.NORMAL);}
+                catch(com.microproject.field.FieldParseException unexpected){throw new AssertionError(unexpected);}
+                assertEquals(4*3_600_000L,fixture.secondAssignment.getWork(null));
+                assertTrue(owner.canUndo());
+                if(redo) {owner.undo(); assertEquals(original,fixture.secondAssignment.getWork(null));assertTrue(owner.canRedo());}
+            });
+            fixture.save(fixture.second,fixture.secondFile); fixture.first.setGroupDirty(false); fixture.second.setGroupDirty(false);
+            fixture.close(fixture.second);
+            assertTrue(fixture.second.getUndoController().isOwnerRetired()); assertFalse(owner.isOwnerRetired());
+            long expected=fixture.secondAssignment.getWork(null),rev=fixture.second.getMutationState().revision();
+            byte[] bytes=Files.readAllBytes(fixture.secondFile);var step=owner.nextEdit(!redo);assertNotNull(step);
+            HeadlessDocumentFixture.onEdt(() -> {
+                if(redo)owner.redo();else owner.undo();
+                assertEquals(expected,fixture.secondAssignment.getWork(null));
+                assertSame(step,owner.nextEdit(!redo));
+                assertEquals(rev,fixture.second.getMutationState().revision());
+                assertFalse(fixture.second.isGroupDirty());
+                // Live owner's own row continues to be editable with one exact history step.
+                var live=fixture.firstAssignment;var m=fixture.first.getResourceModel();var row=m.search(live);assertNotNull(row);
+                long before=live.getWork(null);
+                var field=com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+                try{m.setFieldValue(field,row,this,"6h",new com.microproject.field.FieldContext(),com.microproject.node.model.NodeModel.NORMAL);}
+                catch(com.microproject.field.FieldParseException unexpected){throw new AssertionError(unexpected);}
+                assertEquals(6*3_600_000L,live.getWork(null));owner.undo();assertEquals(before,live.getWork(null));owner.redo();
+                assertEquals(6*3_600_000L,live.getWork(null));assertEquals(expected,fixture.secondAssignment.getWork(null));assertEquals(rev,fixture.second.getMutationState().revision());
+            });
+            assertArrayEquals(bytes,Files.readAllBytes(fixture.secondFile));
+        }
+    }
+
+
+    @Test
+    void mixedScalarHistoryForLiveAndClosedOwnersRefusesAsOneStep() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.second,fixture.first,SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            var owner=fixture.first.getUndoController();owner.clear();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var m=fixture.first.getResourceModel();
+                var field=com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+                var c=new com.microproject.field.FieldContext();
+                owner.getEditSupport().beginUpdate();
+                try {
+                    m.setFieldValue(field,m.search(fixture.secondAssignment),this,"4h",c,com.microproject.node.model.NodeModel.NORMAL);
+                    m.setFieldValue(field,m.search(fixture.firstAssignment),this,"6h",c,com.microproject.node.model.NodeModel.NORMAL);
+                } catch(com.microproject.field.FieldParseException unexpected){throw new AssertionError(unexpected);}
+                finally {owner.getEditSupport().endUpdate();}
+            });
+            assertEquals(4*3_600_000L,fixture.secondAssignment.getWork(null));
+            assertEquals(6*3_600_000L,fixture.firstAssignment.getWork(null));
+            assertEquals(1,owner.getEditNames().size());
+            fixture.save(fixture.second,fixture.secondFile);fixture.first.setGroupDirty(false);fixture.second.setGroupDirty(false);
+            fixture.close(fixture.second);var step=owner.nextEdit(true);long rev=fixture.second.getMutationState().revision(),liveRev=fixture.first.getMutationState().revision();
+            HeadlessDocumentFixture.onEdt(owner::undo);
+            assertSame(step,owner.nextEdit(true));assertEquals(4*3_600_000L,fixture.secondAssignment.getWork(null));assertEquals(6*3_600_000L,fixture.firstAssignment.getWork(null));
+            assertEquals(rev,fixture.second.getMutationState().revision());assertEquals(liveRev,fixture.first.getMutationState().revision());
+            assertFalse(fixture.second.isGroupDirty());assertFalse(fixture.first.isGroupDirty());
+        }
+    }
+
     @Test
     void acceptedDirectCloseRetiresVisibleLoadWithoutDeletingSavedTaskOrLiveHistory() throws Exception {
         try (var fixture = new Fixture(folder)) {

@@ -41,45 +41,63 @@ import com.microproject.model.resource.Resource;
  * old resources back; the "after" edit is posted last, so its Redo runs after
  * they have been reapplied.  Assignments are matched by resource.
  */
-final class AllocationSnapshotEdit extends AbstractUndoableEdit {
+final class AllocationSnapshotEdit extends AbstractUndoableEdit implements com.microproject.undo.UndoEditTargets.Targeted {
 	private static final long serialVersionUID = 1L;
 
-	private record Part(Resource resource, Object detail) { }
+	private record Part(Resource resource, Object detail, double rate, int rateUnit, double units) { }
 
 	private final NormalTask task;
 	private final Object taskDetail;
 	private final List<Part> parts;
 	private final boolean restoreOnUndo;
+	private final boolean significant;
 	private final Object source;
 
-	private AllocationSnapshotEdit(NormalTask task, boolean restoreOnUndo, Object source) {
+	private AllocationSnapshotEdit(NormalTask task, boolean restoreOnUndo, Object source, boolean significant) {
 		this.task = task;
 		this.taskDetail = task.backupDetail();
 		this.parts = new ArrayList<>();
 		for (Object value : task.getAssignments()) {
 			Assignment assignment = (Assignment) value;
-			parts.add(new Part(assignment.getResource(), assignment.backupDetail()));
+			parts.add(new Part(assignment.getResource(), assignment.backupDetail(),
+				assignment.getRate().getValue(), assignment.getRate().getTimeUnit(), assignment.getUnits()));
 		}
 		this.restoreOnUndo = restoreOnUndo;
+		this.significant = significant;
 		this.source = source;
 	}
 
 	static AllocationSnapshotEdit before(NormalTask task, Object source) {
-		return new AllocationSnapshotEdit(task, true, source);
+		return new AllocationSnapshotEdit(task, true, source, false);
 	}
 
-	static AllocationSnapshotEdit after(NormalTask task, Object source) {
-		return new AllocationSnapshotEdit(task, false, source);
+	static AllocationSnapshotEdit after(NormalTask task, Object source, AllocationSnapshotEdit before,
+			boolean editableDetails) {
+		return new AllocationSnapshotEdit(task, false, source, editableDetails && before.detailsChanged(task));
+	}
+
+	private boolean detailsChanged(NormalTask current) {
+		if (current.getAssignments().size() != parts.size()) return true;
+		for (Part part : parts) {
+			var assignment = current.findAssignment(part.resource());
+			if (assignment == null || Double.compare(part.rate(), assignment.getRate().getValue()) != 0
+					|| part.rateUnit() != assignment.getRate().getTimeUnit()
+					|| Double.compare(part.units(), assignment.getUnits()) != 0) return true;
+		}
+		return false;
 	}
 
 	@Override
 	public String getPresentationName() {
-		return "AllocationSnapshot";
+		return com.microproject.i18n.Messages.getString("Field.resourceNames");
 	}
 
 	@Override
+	public java.util.Collection<?> editTargets() { return List.of(task); }
+
+	@Override
 	public boolean isSignificant() {
-		return false;
+		return significant;
 	}
 
 	@Override

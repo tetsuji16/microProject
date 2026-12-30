@@ -200,7 +200,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public boolean isReadOnly() {
-		return recordedTotals() != null || getTask().isReadOnly();
+		return recordedTotals() != null || getTask().isReadOnly() || hasRetiredOwningProject();
+	}
+
+	/** A persisted shared-pool booking still occupies capacity after its document closes,
+	 * but it is no longer an editable row in a surviving document. */
+	public boolean hasRetiredOwningProject() {
+		Project owner = getOwningProject();
+		return owner != null && owner.getUndoController() != null && owner.getUndoController().isOwnerRetired();
 	}
 
 	/** Assignment-specific notes; copied with the assignment detail for undo. */
