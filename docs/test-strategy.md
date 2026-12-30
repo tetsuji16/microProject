@@ -19,8 +19,8 @@ two disagree on which layer or which run is required, this document wins.
 
 | Layer | Where | Runs | What belongs here |
 |---|---|---|---|
-| L1 model | `src/test` in core, application, exchange | every PR, 3 OSes | Scheduling, calendars, hierarchy, file read/write, Undo of model edits. |
-| L2 headless UI | `microproject_ui/src/test` (`java.awt.headless=true`) | every PR, 3 OSes | Command route: dispatch a `CommandId` on a real document with `HeadlessDocumentFixture` (example: `HeadlessDocumentCommandTest`), then check the model, rejection result, Undo/Redo, and MPO reload. Enablement and selection rules. Dialog content-panel layout with the container-based `DialogLayoutAssertions` checks. Renderers and table models. |
+| L1 model | `src/test` in core, application, exchange | Windows and Linux on PRs, plus macOS on pushes to master | Scheduling, calendars, hierarchy, file read/write, Undo of model edits. |
+| L2 headless UI | `microproject_ui/src/test` (`java.awt.headless=true`) | Windows and Linux on PRs, plus macOS on pushes to master | Command route: dispatch a `CommandId` on a real document with `HeadlessDocumentFixture` (example: `HeadlessDocumentCommandTest`), then check the model, rejection result, Undo/Redo, and MPO reload. Enablement and selection rules. Dialog content-panel layout with the container-based `DialogLayoutAssertions` checks. Renderers and table models. |
 | L3 physical journey | `microproject_ui/src/guiTest`, tagged `@GuiJourney` | every PR (Windows) | One Robot test per **input mechanism** (below), proving that a real click, key, or drag reaches the canonical command and that the result is visible. Not one per command. |
 | L4 visual audit | full `guiTest` and the locale × scale matrix | weekly schedule, stable release, or shared layout changes | Screenshots, clipping at 125/150%, English layout, window shell. |
 
