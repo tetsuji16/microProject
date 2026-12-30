@@ -98,7 +98,17 @@ class MpoDenseCalendarIntersectionTest {
 		MpoCalendarJson.writeCalendar(json, taskCalendar().intersectWith(resourceCalendar(9)));
 		assertCalendar(MpoCalendarJson.readCalendar(json), 9);
 		assertThrows(IOException.class, () -> MpoCalendarJson.readCalendarDefinition(json, "schedule"));
-		for (String damage : List.of("tenth", "duplicate", "sparse", "overlap", "missing", "backwards", "raw-midnight")) {
+		// Exactly 00:00 and next-day 00:00 are canonical, including the last derived slot.
+		var fullDay = (ObjectNode) json.deepCopy();
+		var boundarySlots = (ArrayNode) fullDay.path("week").get(1).path("ranges");
+		((ObjectNode) boundarySlots.get(0)).put("start", 0L);
+		((ObjectNode) boundarySlots.get(8)).put("end", 24 * HOUR);
+		var atBoundary = MpoCalendarJson.readCalendar(fullDay).getConcreteInstance().getWeekDay(1);
+		assertEquals(16 * HOUR, atBoundary.getDuration());
+		assertEquals(0L, atBoundary.getWorkingHours().getInterval(0).getStart());
+		assertEquals(24 * HOUR, atBoundary.getWorkingHours().getInterval(8).getEnd());
+		for (String damage : List.of("tenth", "duplicate", "sparse", "overlap", "missing",
+				"backwards", "raw-midnight", "below-day", "above-day", "min-long", "max-long")) {
 			var copy = (ObjectNode) json.deepCopy();
 			var ranges = (ArrayNode) copy.path("week").get(1).path("ranges");
 			var last = (ObjectNode) ranges.get(8);
@@ -110,6 +120,10 @@ class MpoDenseCalendarIntersectionTest {
 				case "missing" -> last.put("start", -1L);
 				case "backwards" -> last.put("end", 17 * HOUR);
 				case "raw-midnight" -> last.put("end", 0L);
+				case "below-day" -> ((ObjectNode) ranges.get(0)).put("start", -HOUR);
+				case "above-day" -> last.put("end", 25 * HOUR);
+				case "min-long" -> ((ObjectNode) ranges.get(0)).put("start", Long.MIN_VALUE);
+				case "max-long" -> last.put("end", Long.MAX_VALUE);
 			}
 			assertThrows(IOException.class, () -> MpoCalendarJson.readCalendar(copy), damage);
 		}

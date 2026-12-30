@@ -9,6 +9,7 @@ import java.io.IOException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.microproject.configuration.Settings;
+import com.microproject.util.DateTime;
 import com.microproject.model.calendar.CalendarDefinition;
 import com.microproject.model.calendar.CalendarRecurrence;
 import com.microproject.model.calendar.RecurringCalendarException;
@@ -176,7 +177,7 @@ final class MpoCalendarJson {
 			try {
 				long start = integralLong(range.path("start"), "start");
 				long end = integralLong(range.path("end"), "end");
-				if (extended && (start == -1L || end <= start))
+				if (extended && (start < 0L || end <= start || end > DateTime.hour24()))
 					throw new IOException("Invalid mpo calendar intersection");
 				hours.setInterval(index, start, end);
 			} catch (Exception exception) {
