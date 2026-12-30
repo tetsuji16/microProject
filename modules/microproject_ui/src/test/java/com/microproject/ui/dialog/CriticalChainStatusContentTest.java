@@ -162,6 +162,39 @@ class CriticalChainStatusContentTest {
 		assertEquals(node.title() + " (" + expected + ")", graph.getToolTipText(hover));
 	}
 
+	@Test
+	@ResourceLock(Resources.LOCALE)
+	void arabicGraphTooltipAndExportedReportUseOneDigitStyle(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+			throws Exception {
+		var file = dir.resolve("report-ar.html");
+		Locale previous = Locale.getDefault();
+		try {
+			Locale.setDefault(Locale.forLanguageTag("ar-SA"));
+			var future = new java.util.concurrent.FutureTask<Void>(() -> {
+				var result = analysis(new Buffer(3_723_250L, 0L, 3_723_250L, 0D, BufferStatus.GREEN));
+				var graph = new CriticalChainGraphPanel(null);
+				graph.setAnalysis(result);
+				var node = CriticalChainGraphScene.from(null, result).node("project-buffer");
+				assertTrue(node.detail().startsWith("١س ٢د ٣٫٢٥ ث "), node.detail());
+				assertDetail(graph, node, node.detail());
+				var undo = new DataFactoryUndoController();
+				var project = Project.createProject(ResourcePool.createRourcePool("export-ar", undo), undo);
+				project.initialize(false, false);
+				var pane = new CriticalChainStatusContent();
+				pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
+				CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> file.toString());
+				var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+				assertEquals("١س ٢د ٣٫٢٥ ث", doc.getElementsByTagName("td").item(1).getTextContent());
+				assertEquals("٠ ث", doc.getElementsByTagName("td").item(2).getTextContent());
+				return null;
+			});
+			SwingUtilities.invokeAndWait(future);
+			future.get();
+		} finally {
+			Locale.setDefault(previous);
+		}
+	}
+
 	@ParameterizedTest
 	@CsvSource({ "en,Safe,Attention,Action required", "ja,安全,注意,対策が必要" })
 	@ResourceLock(Resources.LOCALE)

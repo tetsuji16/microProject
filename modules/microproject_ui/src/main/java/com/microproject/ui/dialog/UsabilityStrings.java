@@ -23,8 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.MessageFormat;
-import java.time.Duration;
+import java.util.Locale;
 import java.util.StringJoiner;
 
 import com.microproject.model.resource.ResourceLevelingService.ConflictReason;
@@ -56,13 +58,19 @@ public final class UsabilityStrings {
 
 	// A working day depends on the calendar. Show exact working time, including sub-minute buffers.
 	public static String ccpmDuration(long millis) {
-		Duration time = Duration.ofMillis(millis);
+		// The locale MessageFormat uses for the seconds, so every number has the same digits.
+		DecimalFormat whole = new DecimalFormat("0",
+			DecimalFormatSymbols.getInstance(Locale.getDefault(Locale.Category.FORMAT)));
+		// Split before dropping the sign: Long.MIN_VALUE has no positive counterpart.
+		long hours = Math.abs(millis / 3_600_000L);
+		long minutes = Math.abs(millis / 60_000L % 60);
+		long secondMillis = Math.abs(millis % 60_000L);
 		StringJoiner units = new StringJoiner(" ");
-		if (time.toHours() > 0) units.add(time.toHours() + text("ccpm.summary.hour"));
-		if (time.toMinutesPart() > 0) units.add(time.toMinutesPart() + text("ccpm.summary.minute"));
-		if (millis == 0 || time.toSecondsPart() > 0 || time.toMillisPart() > 0) {
-			units.add(MessageFormat.format(text("ccpm.summary.seconds"), (millis % 60000) / 1000.0));
+		if (hours > 0) units.add(whole.format(hours) + text("ccpm.summary.hour"));
+		if (minutes > 0) units.add(whole.format(minutes) + text("ccpm.summary.minute"));
+		if (millis == 0 || secondMillis > 0) {
+			units.add(MessageFormat.format(text("ccpm.summary.seconds"), secondMillis / 1000.0));
 		}
-		return units.toString();
+		return millis < 0 ? whole.getNegativePrefix() + units : units.toString();
 	}
 }
