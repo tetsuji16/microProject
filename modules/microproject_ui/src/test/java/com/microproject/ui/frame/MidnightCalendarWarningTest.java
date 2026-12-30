@@ -8,6 +8,7 @@ package com.microproject.ui.frame;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -47,6 +48,31 @@ class MidnightCalendarWarningTest {
 		List<String> shown = new ArrayList<>();
 		assertFalse(MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(mpo("08:00:00", "17:00:00").toString(), shown::add));
 		assertTrue(shown.isEmpty());
+	}
+
+	@Test
+	void germanDesktopShowsTheGermanWarning() throws IOException {
+		Locale original = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			Locale.setDefault(Locale.GERMANY);
+			ResourceBundle.clearCache();
+			List<String> shown = new ArrayList<>();
+			assertTrue(MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(mpo("22:00:00", "06:00:00").toString(), shown::add));
+
+			assertEquals(1, shown.size());
+			assertEquals(ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings", Locale.GERMANY)
+				.getString("midnightCalendar.warning"), shown.get(0));
+			assertNotEquals(ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings", Locale.ROOT,
+				ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES))
+				.getString("midnightCalendar.warning"), shown.get(0));
+		} finally {
+			Locale.setDefault(original);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			ResourceBundle.clearCache();
+		}
 	}
 
 	@Test

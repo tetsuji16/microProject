@@ -20,8 +20,19 @@ import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.geom.AffineTransform;
 import java.awt.image.ColorModel;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.AbstractButton;
@@ -32,12 +43,14 @@ import javax.swing.JList;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.document.ObjectEvent;
+import com.microproject.i18n.Messages;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.configuration.Settings;
@@ -103,6 +116,112 @@ class PreferencesDialogGuiAcceptanceTest {
 
 		assertEquals(new Rectangle(1000 + insets.left, 80 + insets.top,
 			1280 - insets.left - insets.right, 720 - insets.top - insets.bottom), usable);
+	}
+
+	@Test
+	void germanDialogShowsNoEnglishOnAnyCategoryPage() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for the real dialog.");
+		Locale original = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			Locale.setDefault(Locale.GERMANY);
+			ResourceBundle.clearCache();
+			Messages.reset();
+			prepareFormats();
+			// An auto save control adds the Save category.
+			SwingUtilities.invokeLater(() -> PreferencesDialogBox.showDialog(null, testPreferences, null,
+				AutoSaveControl.DISABLED, PreferencesDialogBox.CATEGORY_GENERAL));
+			GuiAcceptanceSupport.await(() -> findDialog() != null, "Preferences dialog did not open");
+			Set<String> shown = new LinkedHashSet<>();
+			SwingUtilities.invokeAndWait(() -> {
+				PreferencesDialogBox dialog = findDialog();
+				collectText(shown, dialog.getTitle());
+				collectVisibleText(shown, dialog.getContentPane());
+			});
+
+			Properties base = usabilityBundle("");
+			Properties german = usabilityBundle("_de");
+			Set<String> forbidden = new HashSet<>(Set.of("Preferences", "General", "Display", "Save", "Cancel", "Apply"));
+			for (String key : base.stringPropertyNames())
+				if (!base.getProperty(key).equals(german.getProperty(key)))
+					forbidden.add(base.getProperty(key));
+			// A word which German also uses for another key is not evidence of a missing translation.
+			german.stringPropertyNames().forEach(key -> forbidden.remove(german.getProperty(key)));
+			assertEquals(List.of(), shown.stream().filter(forbidden::contains).toList(), "English text in the German dialog");
+			for (String key : new String[] { "preferences.title", "preferences.general", "preferences.display",
+					"preferences.save", "preferences.customizeRibbon", "preferences.quickAccess", "preferences.language",
+					"preferences.apply", "preferences.cancel" })
+				assertTrue(shown.contains(german.getProperty(key)), key + " is missing from " + shown);
+		} finally {
+			Locale.setDefault(original);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			ResourceBundle.clearCache();
+			Messages.reset();
+		}
+	}
+
+	private static Properties usabilityBundle(String suffix) throws java.io.IOException {
+		Properties properties = new Properties();
+		try (InputStream in = PreferencesDialogBox.class.getResourceAsStream("usability" + suffix + ".properties");
+				Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+			properties.load(reader);
+		}
+		return properties;
+	}
+
+	private static void collectText(Set<String> shown, Object text) {
+		if (text == null) return;
+		String plain = text.toString().replaceAll("<[^>]*>", " ").strip();
+		if (!plain.isEmpty()) shown.add(plain);
+	}
+
+	/** Every text a component can show, including hidden category pages and the items of lists, combos and trees. */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static void collectVisibleText(Set<String> shown, Component component) {
+		if (component instanceof JLabel label) collectText(shown, label.getText());
+		if (component instanceof AbstractButton button) collectText(shown, button.getText());
+		if (component instanceof JTextComponent text && !text.isEditable()) collectText(shown, text.getText());
+		if (component instanceof javax.swing.JComponent widget) {
+			collectText(shown, widget.getToolTipText());
+			collectBorderText(shown, widget.getBorder());
+		}
+		if (component.getAccessibleContext() != null) {
+			collectText(shown, component.getAccessibleContext().getAccessibleName());
+			collectText(shown, component.getAccessibleContext().getAccessibleDescription());
+		}
+		if (component instanceof JComboBox combo)
+			for (int i = 0; i < combo.getItemCount(); i++)
+				collectRendered(shown, combo.getRenderer().getListCellRendererComponent(new JList<>(), combo.getItemAt(i), i, false, false));
+		if (component instanceof JList list)
+			for (int i = 0; i < list.getModel().getSize(); i++)
+				collectRendered(shown, list.getCellRenderer().getListCellRendererComponent(list, list.getModel().getElementAt(i), i, false, false));
+		if (component instanceof javax.swing.JTree tree) {
+			for (int row = 0; row < tree.getRowCount(); row++) tree.expandRow(row);
+			for (int row = 0; row < tree.getRowCount(); row++)
+				collectRendered(shown, tree.getCellRenderer().getTreeCellRendererComponent(tree,
+					tree.getPathForRow(row).getLastPathComponent(), false, true, false, row, false));
+		}
+		if (component instanceof javax.swing.JTabbedPane tabs)
+			for (int i = 0; i < tabs.getTabCount(); i++) collectText(shown, tabs.getTitleAt(i));
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents()) collectVisibleText(shown, child);
+	}
+
+	private static void collectRendered(Set<String> shown, Component rendered) {
+		if (rendered instanceof JLabel label) collectText(shown, label.getText());
+		else if (rendered instanceof AbstractButton button) collectText(shown, button.getText());
+		if (rendered instanceof java.awt.Container container)
+			for (Component child : container.getComponents()) collectRendered(shown, child);
+	}
+
+	private static void collectBorderText(Set<String> shown, javax.swing.border.Border border) {
+		if (border instanceof javax.swing.border.TitledBorder titled) collectText(shown, titled.getTitle());
+		if (border instanceof javax.swing.border.CompoundBorder compound) {
+			collectBorderText(shown, compound.getOutsideBorder());
+			collectBorderText(shown, compound.getInsideBorder());
+		}
 	}
 
 	@Test
