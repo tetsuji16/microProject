@@ -52,7 +52,7 @@ import com.microproject.undo.DataFactoryUndoController;
  */
 class ReportPdfLocaleMatrixTest {
 	private static final List<String> REPORTS = List.of("Task Information", "Resource Information",
-		"Who Does What", "Project Details");
+		"Who Does What", "Project Details", "Resource Cost Breakdown");
 	private static final int TASK_COUNT = 45;
 	@TempDir Path directory;
 
@@ -76,6 +76,11 @@ class ReportPdfLocaleMatrixTest {
 			Configuration.getInstance();
 			Dictionary.getInstance();
 			Project project = fixtureProject();
+			if (name.equals("Resource Cost Breakdown")) {
+				var location = project.getResourcePool().createScriptedResource();
+				location.setName("Other fixture");
+				location.setResourceType(com.microproject.model.resource.ResourceType.Kind.LOCATION.code());
+			}
 			ReportDefinition definition = DataSourceProvider.getFromName(name);
 			assertNotNull(definition, name);
 			SpreadSheetFieldArray selected = definition.getColumnsList().isEmpty() ? null
@@ -83,6 +88,27 @@ class ReportPdfLocaleMatrixTest {
 			if (selected != null) selected.removeIf(Field::isGraphical);
 			ReportModel landscape = ReportModelFactory.create(definition, selected, source(definition, project),
 				project.getName());
+			boolean breakdown = name.equals("Resource Cost Breakdown");
+			if (breakdown) {
+				ResourceBundle labels = ResourceBundle.getBundle("com.microproject.reports.model.ReportLabels", locale);
+				assertEquals(List.of("category", "cost", "actualCost").stream().map(labels::getString).toList(),
+					landscape.displayLabels());
+				assertEquals(labels.getString("otherResourceTypes"), landscape.rows().get(4).getFirst());
+				assertEquals(labels.getString("total"), landscape.rows().getLast().getFirst());
+			}
+			var csv = new java.io.ByteArrayOutputStream();
+			com.microproject.reports.model.ReportCsvWriter.write(landscape, csv);
+			try (var parser = org.apache.commons.csv.CSVParser.parse(
+					csv.toString(java.nio.charset.StandardCharsets.UTF_8).substring(1), org.apache.commons.csv.CSVFormat.RFC4180)) {
+				var records = parser.getRecords();
+				assertEquals(breakdown ? landscape.displayLabels() : landscape.columns().stream().map(Field::getName).toList(),
+					records.getFirst().toList());
+				if (breakdown) {
+					assertEquals(landscape.rows().size() + 1, records.size());
+					for (int i = 0; i < landscape.rows().size(); i++)
+						assertEquals(landscape.rows().get(i), records.get(i + 1).toList());
+				}
+			}
 			ReportModel portrait = new ReportModel(landscape.title(), landscape.columns(), landscape.rows(),
 				landscape.columnWidths(), landscape.groupColumn(), landscape.groupKeys(), landscape.projectName(),
 				landscape.totalRow(), landscape.labelValueSheet(), true, landscape.displayLabels(),
@@ -98,7 +124,7 @@ class ReportPdfLocaleMatrixTest {
 				if (name.equals("Task Information") && !model.portrait())
 					assertTrue(pages.size() >= 3, "fixture must need at least three pages, got " + pages.size() + " rows=" + model.rows().size() + " seg=" + printable.layout().segmentCount() + " widths=" + java.util.Arrays.toString(model.columnWidths()) + " cols=" + model.columns().stream().map(Field::getId).toList());
 				if (model.labelValueSheet()) assertSheet(model, locale, pages);
-				else assertTable(model, printable.layout(), locale, pages);
+				else assertTable(model, printable.layout(), locale, pages, breakdown);
 			}
 		} finally {
 			Locale.setDefault(originalLocale);
@@ -108,7 +134,7 @@ class ReportPdfLocaleMatrixTest {
 		}
 	}
 
-	private static void assertTable(ReportModel model, ReportLayout layout, Locale locale, List<String> pages) {
+	private static void assertTable(ReportModel model, ReportLayout layout, Locale locale, List<String> pages, boolean breakdown) {
 		for (int segmentIndex = 0; segmentIndex < layout.segmentCount(); segmentIndex++) {
 			ReportLayout.Segment segment = layout.segment(segmentIndex);
 			int nextRow = 0;
@@ -123,8 +149,9 @@ class ReportPdfLocaleMatrixTest {
 				int cursor = 0;
 				for (int column = segment.startColumn(); column < segment.endColumn(); column++) {
 					Field field = model.columns().get(column);
-					String header = strip(Messages.getString(field.getId()));
-					assertEquals(header, strip(field.getName()), "header comes from the " + locale + " bundle");
+					String header = strip(model.displayLabel(column));
+					if (!breakdown) assertEquals(strip(Messages.getString(field.getId())), header);
+					if (!breakdown) assertEquals(header, strip(field.getName()), "header comes from the " + locale + " bundle");
 					int at = text.indexOf(header, cursor);
 					assertTrue(at >= 0, "page " + pageIndex + " lacks header '" + header + "' in " + text);
 					cursor = at + header.length();
@@ -146,7 +173,7 @@ class ReportPdfLocaleMatrixTest {
 				// page exactly as often as inside the page's own expected text (no leak, no duplication).
 				StringBuilder expected = new StringBuilder();
 				for (int column = segment.startColumn(); column < segment.endColumn(); column++)
-					expected.append(strip(model.columns().get(column).getName()));
+					expected.append(strip(model.displayLabel(column)));
 				for (int row = range.firstRow(); row < range.endRow(); row++)
 					for (int column = segment.startColumn(); column < segment.endColumn(); column++) {
 						Object value = model.rows().get(row).get(column);
@@ -246,7 +273,7 @@ class ReportPdfLocaleMatrixTest {
 	}
 
 	private static ReportDataSource source(ReportDefinition definition, Project project) {
-		if (definition.getColumnsList().isEmpty())
+		if (definition.getCollectionType() == DataSourceProvider.PROJECT)
 			return DataSourceProvider.createProjectDataSource(project, definition.isTimeBased());
 		NodeModel model = definition.getCollectionType() == DataSourceProvider.TASKS_TREE
 			? project.getTaskModel() : project.getResourceModel();

@@ -97,7 +97,7 @@ public final class ReportPrintable implements Printable, Pageable {
 			g.setColor(new Color(0x33, 0x33, 0x33));
 			g.fillRect((int)x, 82, width, 20);
 			g.setColor(Color.WHITE);
-			String title = model.columns().get(i).getName();
+			String title = model.displayLabel(i);
 			drawClipped(g, title, (int)x + 3, 97, width - 6, g.getFontMetrics());
 			x += widths[local];
 		}
