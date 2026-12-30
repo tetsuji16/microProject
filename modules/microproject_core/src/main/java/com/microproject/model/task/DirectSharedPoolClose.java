@@ -27,7 +27,10 @@ final class DirectSharedPoolClose {
         var pool = retired.getResourcePool();
         if (pool == null) return;
         List<Project> survivors = pool.getProjects();
-        if (survivors.isEmpty()) return;
+        if (survivors.isEmpty() || survivors.stream().anyMatch(project -> project == retired)) return;
+        // A linked task may be displayed by this document but owned by another one.
+        if (retired.isOpenedAsSubproject() || retired.getContainingSubprojectTask() != null
+                || !retired.getReferringSubprojectTasks().isEmpty()) return;
         boolean directOnly = SharedResourcePoolService.isDirectShareOwner(retired)
             && survivors.stream().allMatch(SharedResourcePoolService::isDirectShareOwner);
         Project reservationOwner = null;
@@ -38,7 +41,7 @@ final class DirectSharedPoolClose {
             List<Assignment> retiring = assignments.stream()
                 .filter(Assignment.class::isInstance).map(Assignment.class::cast)
                 .filter(assignment -> !assignment.isDefault()
-                    && assignment.getTask() != null && assignment.getTask().getProject() == retired)
+                    && assignment.getTask() != null && assignment.getTask().getProject() == retired && assignment.getOwningProject() == retired)
                 .toList();
             for (Assignment assignment : retiring) {
                 if (directOnly) {
@@ -56,7 +59,7 @@ final class DirectSharedPoolClose {
                     Task reservationTask = reservationTasks.get(assignment.getTask());
                     if (reservationTask == null) {
                         Task sourceTask = assignment.getTask();
-                        reservationTask = detachedTaskSnapshot(sourceTask);
+                        reservationTask = sourceTask.detachedReservationSnapshot();
                         reservationTasks.put(sourceTask, reservationTask);
                     }
                     assignment.retainAsPoolReservation(retired, reservationOwner, reservationTask);
@@ -66,24 +69,6 @@ final class DirectSharedPoolClose {
                 }
             }
         }
-    }
-
-    private static Task detachedTaskSnapshot(Task source) {
-        return ProjectMutationState.coordinated(() -> {
-            Project sourceProject = source.getProject();
-            Project sourceOwner = source.getOwningProject();
-            source.setProject(null);
-            source.setOwningProject(null);
-            try {
-                Task snapshot = (Task) source.clone();
-                snapshot.setId(source.getId());
-                snapshot.setUniqueId(source.getUniqueId());
-                return snapshot;
-            } finally {
-                source.setProject(sourceProject);
-                source.setOwningProject(sourceOwner);
-            }
-        });
     }
 
     private static Project createReservationOwner(Project closed, ResourcePool pool) {

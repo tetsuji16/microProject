@@ -1118,6 +1118,20 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 			throw new InternalError();
 		}
 	}
+	/** Clone without publishing clone initialization against the source document. */
+	final Task detachedReservationSnapshot() {
+		try {
+			Task detached = (Task) super.clone();
+			detached.cleanClone();
+			Task snapshot = (Task) detached.clone();
+			snapshot.setId(getId());
+			snapshot.setUniqueId(getUniqueId());
+			return snapshot;
+		} catch (CloneNotSupportedException impossible) {
+			throw new InternalError(impossible);
+		}
+	}
+
 	public void cleanClone(){
 		owningProject=null;
 		project=null;
