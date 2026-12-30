@@ -72,6 +72,27 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | 全ウィンドウのサイズ契約（[#863](https://github.com/tetsuji16/microProject/issues/863) A3） | WindowSizeContractSweepGuiAcceptanceTest: 23 ダイアログとメインウィンドウを開き、宣言した FIXED_FORM / RESIZABLE 契約、成長時の文字高さと作業面の成長吸収、packed 最小への復帰、usable screen 内を確認。固定フォームの一覧と未カバー画面は docs/dialog-layout-audit.md の "Cross-window resize contract (#863 A3)" |
 | Backstage の固定ページと区切り位置 | RibbonStructureTest と ModernRibbonBackstageNavigationTest: 配置がバンドルで宣言され、未宣言ページを指定すると明示的に失敗することを確認 |
 
+### 実行ゲートとケース台帳
+
+| ゲート | 実行内容 | 照合先 |
+|---|---|---|
+| PR の build | Windows・Linux・macOS で build と installDist。Windows はパッケージの読込、Linux は台帳も検査 | [build](.github/workflows/build.yml) の各 OS の Gradle XML |
+| PR の GUI acceptance | 日本語 100% の smoke。各入力機構に 1 件の @GuiJourney を割り当て、gui-journey タグで選ぶ | [GUI acceptance](.github/workflows/gui-acceptance.yml) と [UI の Gradle 設定](modules/microproject_ui/build.gradle.kts) |
+| 定期監査 | full の機能テストをクラス単位で分割し、表示倍率・言語の検査を別枠で実行。画面レビュー、別プロセスでの再起動、monkey も個別に確認 | [Windows GUI gate](.github/workflows/windows-gui-gate.yml) と [実行スクリプト](.github/scripts/run-gui-acceptance.ps1) |
+| リリース | 安定版は full 必須。長時間応答試験は専用ランナーで確認。その他の候補は既定で smoke | [リリース判定](.github/workflows/release-and-pages.yml) |
+
+Linux の gradle-test-evidence 成果物に台帳を含める。ローカルでは次のコマンドで同じ JSON を作る。
+
+~~~sh
+python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json
+~~~
+
+担当は module、契約の識別子はリポジトリ相対パスとメソッド名の組。line から検証条件と期待値を参照する。
+support は共用コードや子プロセス、diagnostic は実行結果や画面の確認用ツール、resources は fixture を表す。
+gates は選択対象を示す。パラメーターや動的ケースはメソッドに引数番号や生成名を加えて識別する。
+実行数と成否は各ゲートの XML で確認する。静的に展開できない式は unresolved_dynamic_test_name_expressions に残る。
+統合前後の対応と実行結果は[実行履歴](docs/testing/test-execution-history.md)に記録する。
+
 ## 1.3 issue に書く試験条件
 
 issue の「検証」と PR の説明には、変更の種類に合う行のコマンドを書く。狭いコマンドを先に実行し、通ってから広いコマンドを実行する。表にない種類の変更は、最も近い行を選び、選んだ理由を issue に書く。
@@ -249,7 +270,7 @@ issue の「検証」と PR の説明には、変更の種類に合う行のコ�
 | U-34 | 日本語IME再変換（[#866](https://github.com/tetsuji16/ProjectLibre/issues/866)、[#991](https://github.com/tetsuji16/microProject/issues/991)） | Windows/JDK 25、日本語IME、spreadsheet cellに既存の日本語文字列 | focused editorでVK_CONVERTを物理入力し、編集中セルと非編集セルからの開始の両経路で、候補変更・確定・キャンセルを行い、モデル値・描画値・Undoを記録する。設定や画面解像度を変更しない。 | 日本語IMEが使えるWindowsでは、Convertが選択文字列（選択なしならキャレット位置の文節）を再変換状態にし、確定結果をモデル/描画へ反映し、キャンセルで元の文字列に戻る。空文字列は何もしない。IMEが拒否または2秒以内に応答しない場合と日本語IMEのない環境では、文字列とselectionを保持して文書ステータスバーに未対応を表示し、成功と誤認しない。JDK 25 の `sun.awt.windows.WInputMethod` は `reconvert()` を実装しないため、Windows では `InputContext.reconvert()` を使わず `WindowsImeReconversion` がAWTツールキットスレッド上でIMM32の `SCS_QUERYRECONVERTSTRING`/`SCS_SETRECONVERTSTRING` を呼ぶ（`--enable-native-access=ALL-UNNAMED` が必要）。Convert は両経路とも `ImeTextInputSupport.requestReconversion` 1本を通る（`EditorSelectionBehaviorTest`、`CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes`）。ホストCIには日本語IMEがないため未対応側のみを検証し、再変換側は実機で確認する。 |
 | U-35 | EVM レポート表示・CSV（[#943](https://github.com/tetsuji16/microProject/issues/943)） | baseline、実績作業、status date を持つ known-value task | `ReportViewEarnedValueGuiAcceptanceTest.reportRouteShowsEarnedValueRowsAndExportsTheSameValues` がレポートタブの本番入口（`GraphicManager.showReportView`）から Task Information と「出来高 - コスト」を物理選択し、task 行・合計行・値・CSV を確認する。`CustomReportDialogBoxChooserGuiAcceptanceTest.robotSelectsEarnedValueColumnsAndExportsTheirPreviewValues` は Custom Report の列リスト経路。`ReportRenderingTest.tableDataRowsPaintTheirValuesInsteadOfOnlyTheHeader` は、ヘッダー描画が残した白で行が白地に白になり列見出しだけに見える回帰を pixel で検出する | preview に task 行と合計行が表示され、BCWS/BCWP/ACWP/CV/CPI/BAC/EAC/VAC が手計算値と一致し、CSV が preview と同じ値・同じ列名を出す。物理 GUI 実行ができない場合は desktop contention と artifacts を記録し pending とする。 |
 
-### 2026-09-19 古いGUIテストの監査
+### GUI 操作の証拠として扱える範囲
 
 - `TaskDurationGuiAcceptanceTest` と `TaskDateDependencyGuiAcceptanceTest` は、Robotでセル選択・F2経路を確認するが、値は `editor.setText(...)` で注入する。そのため **route/commit契約** として保持し、U-26の物理多文字入力の証跡には数えない。
 - `CommonSpreadSheetImeStartTest` と `CommonSpreadSheetDateTypingTest` は editor attach 前のイベント列、IME開始・Convert、全桁日付を検証する **headless入力列契約** として保持する。これらはOS IMEの物理入力を代替しない。
@@ -305,7 +326,7 @@ issue の「検証」と PR の説明には、変更の種類に合う行のコ�
 
 実行履歴は [docs/testing/test-execution-history.md](docs/testing/test-execution-history.md) に分離しています。履歴にあるテスト件数や成功記録は、その後のソース変更を含む現在の状態を保証しません。
 
-## 2026-10-10 bootstrap and MPO regression contract
+## Bootstrap and MPO regression contract
 
 | Surface | Preconditions and route | Required outcome | Regression fixture |
 |---|---|---|---|

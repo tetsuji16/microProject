@@ -13,6 +13,39 @@ import test_source_inventory as inventory
 
 
 class TestSourceInventoryTest(unittest.TestCase):
+	def test_records_contracts_and_separates_smoke_from_full(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			gui = root / "modules/ui/src/guiTest/java/p"
+			gui.mkdir(parents=True)
+			(gui / "EditorTest.java").write_text("""
+				class EditorTest {
+					@Test @GuiJourney(InputMechanism.KEY) void commitsOnEnter() {}
+					@ParameterizedTest @ValueSource(strings = {"x"}) void rejectsInvalid(String s) {}
+				}
+			""", encoding="utf-8")
+			(gui / "GuiRunReport.java").write_text("class GuiRunReport {}", encoding="utf-8")
+			test, report = inventory.test_sources(root)
+			self.assertEqual(["commitsOnEnter", "rejectsInvalid"], [c["method"] for c in test["contracts"]])
+			self.assertEqual([["full", "smoke"], ["full"]], [c["gates"] for c in test["contracts"]])
+			self.assertEqual("diagnostic", report["classification"])
+
+	def test_flags_ambiguous_method_ids_and_inventories_resources(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			base = root / "modules/core/src/test"
+			(base / "java").mkdir(parents=True)
+			(base / "resources").mkdir()
+			(base / "resources/old.mpo").write_bytes(b"fixture")
+			(base / "java/Example.java").write_text(
+				"class Example { @Test void check() {} @Test void check(TestInfo info) {} }",
+				encoding="utf-8",
+			)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			result = inventory.build_inventory(root)
+			self.assertEqual(["modules/core/src/test/java/Example.java"], result["missing_or_ambiguous_contracts"])
+			self.assertEqual("modules/core/src/test/resources/old.mpo", result["resources"][0]["path"])
+
 	def test_classifies_test_and_support_files_by_source_set(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
@@ -27,7 +60,7 @@ class TestSourceInventoryTest(unittest.TestCase):
 
 			self.assertEqual(
 				[(row["source_set"], row["classification"]) for row in rows],
-				[("test", "test"), ("guiTest", "support-or-manual")],
+				[("test", "test"), ("guiTest", "support")],
 			)
 
 	def test_counts_qualified_jupiter_annotations_but_not_lookalikes(self):
@@ -49,7 +82,7 @@ class TestSourceInventoryTest(unittest.TestCase):
 			)
 			self.assertEqual(
 				[(row["classification"], row["junit_annotations"]) for row in inventory.test_sources(root)],
-				[("test", 2), ("support-or-manual", 0)],
+				[("test", 2), ("support", 0)],
 			)
 
 	def test_check_rejects_duplicate_names_across_static_and_qualified_factory_calls(self):

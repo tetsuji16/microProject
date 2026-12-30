@@ -34,6 +34,38 @@ INLINE_CODE = re.compile(r"`([^`]+)`")
 FILE_SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 
 
+# Dedicated tasks and report entry points in microproject_ui/build.gradle.kts.
+GUI_GATES = {
+    "GuiMonkeyAcceptanceTest": "guiMonkey",
+    "ScreenReviewGuiAcceptanceTest": "guiScreenReview",
+    "RibbonUnselectedVisualGuiAcceptanceTest": "focused-ribbon",
+    "FreshProcessMpoRestartGuiAcceptanceTest": "fresh-process",
+}
+DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
+METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
+
+
+def contracts(searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
+    # java_views masks comments and strings without moving source offsets.
+    cases = []
+    previous = 0
+    for annotation in TEST_ANNOTATION.finditer(searchable):
+        method = METHOD.search(searchable, annotation.end())
+        if not method:
+            continue
+        gates = ["test"] if source_set == "test" else [GUI_GATES.get(stem, "full")]
+        start = searchable.rfind("}", previous, annotation.start()) + 1
+        if source_set == "guiTest" and "@GuiJourney(" in searchable[max(previous, start):method.start()]:
+            gates.append("smoke")
+        cases.append({
+            "method": method.group(1),
+            "line": searchable.count("\n", 0, method.start()) + 1,
+            "gates": gates,
+        })
+        previous = method.end()
+    return cases
+
+
 def test_sources(repo: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     modules = repo / "modules"
@@ -48,7 +80,10 @@ def test_sources(repo: Path) -> list[dict[str, object]]:
                     "path": path.relative_to(repo).as_posix(),
                     "module": path.relative_to(modules).parts[0],
                     "source_set": source_set,
-                    "classification": "test" if annotations else "support-or-manual",
+                    "classification": "test" if annotations else (
+                        "diagnostic" if path.stem in DIAGNOSTICS else "support"
+                    ),
+                    "contracts": contracts(searchable, source_set, path.stem),
                     "class_names": classes,
                     "junit_annotations": len(annotations),
                 }
@@ -194,10 +229,10 @@ def missing_documented_paths(repo: Path) -> list[str]:
     ]
 
 
-def dynamic_id_audit(repo: Path) -> tuple[dict[str, list[str]], list[str]]:
+def dynamic_id_audit(repo: Path, rows: list[dict[str, object]] | None = None) -> tuple[dict[str, list[str]], list[str]]:
     locations: dict[str, list[str]] = defaultdict(list)
     unresolved: list[str] = []
-    for row in test_sources(repo):
+    for row in rows if rows is not None else test_sources(repo):
         path = repo / str(row["path"])
         text = path.read_text(encoding="utf-8")
         searchable, comment_free = java_views(text)
@@ -232,13 +267,27 @@ def dynamic_id_audit(repo: Path) -> tuple[dict[str, list[str]], list[str]]:
 def build_inventory(repo: Path) -> dict[str, object]:
     rows = test_sources(repo)
     counts = Counter((str(row["source_set"]), str(row["classification"])) for row in rows)
-    duplicate_ids, unresolved_ids = dynamic_id_audit(repo)
+    duplicate_ids, unresolved_ids = dynamic_id_audit(repo, rows)
+    incomplete = []
+    for row in rows:
+        names = [case["method"] for case in row["contracts"]]
+        if len(set(names)) != row["junit_annotations"]:
+            incomplete.append(row["path"])
+    resources = [
+        {"path": path.relative_to(repo).as_posix(), "module": path.relative_to(repo).parts[1],
+         "source_set": source_set, "classification": "fixture"}
+        for source_set in ("test", "guiTest")
+        for path in sorted((repo / "modules").glob(f"*/src/{source_set}/resources/**/*"))
+        if path.is_file()
+    ]
     return {
         "source_counts": {
             f"{source_set}:{classification}": count
             for (source_set, classification), count in sorted(counts.items())
         },
         "sources": rows,
+        "resources": resources,
+        "missing_or_ambiguous_contracts": incomplete,
         "missing_documented_test_plan_paths": missing_documented_paths(repo),
         "duplicate_static_dynamic_test_names": duplicate_ids,
         "unresolved_dynamic_test_name_expressions": unresolved_ids,
@@ -249,7 +298,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, help="Write JSON to this path instead of stdout")
-    parser.add_argument("--check", action="store_true", help="Fail on missing documented paths or duplicate literal IDs")
+    parser.add_argument("--check", action="store_true", help="Fail on incomplete contracts, missing paths or duplicate literal IDs")
     args = parser.parse_args()
     inventory = build_inventory(args.repo.resolve())
     rendered = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
@@ -259,7 +308,8 @@ def main() -> int:
     else:
         print(rendered, end="")
     if args.check and (
-        inventory["missing_documented_test_plan_paths"]
+        inventory["missing_or_ambiguous_contracts"]
+        or inventory["missing_documented_test_plan_paths"]
         or inventory["duplicate_static_dynamic_test_names"]
     ):
         return 1
