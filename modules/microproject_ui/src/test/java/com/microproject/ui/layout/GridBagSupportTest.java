@@ -49,7 +49,7 @@ class GridBagSupportTest {
 		assertEquals(0.5, c.weightx);
 		assertEquals(1.0, c.weighty);
 		assertEquals(new Insets(2, 4, 2, 4), c.insets);
-		assertEquals(GridBagConstraints.NORTHWEST, c.anchor);
+		assertEquals(GridBagConstraints.FIRST_LINE_START, c.anchor);
 		assertEquals(GridBagConstraints.BOTH, c.fill);
 	}
 
