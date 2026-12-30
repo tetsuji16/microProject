@@ -6,6 +6,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.Locale;
 import java.util.PropertyResourceBundle;
 import java.util.regex.Pattern;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -32,6 +34,15 @@ class UsabilityTranslationsTest {
 
 	private static List<String> arguments(String pattern) {
 		return ARGUMENT.matcher(pattern).results().map(match -> match.group()).distinct().sorted().toList();
+	}
+
+	@Test
+	void germanValuesAreTranslated() throws IOException {
+		var base = read("");
+		var german = read("_de");
+		for (String key : List.of("preferences.title", "preferences.general", "preferences.display",
+				"preferences.save", "preferences.apply", "preferences.cancel", "dialog.yes", "dialog.no"))
+			assertNotEquals(base.getString(key), german.getString(key), key);
 	}
 
 	@ParameterizedTest
