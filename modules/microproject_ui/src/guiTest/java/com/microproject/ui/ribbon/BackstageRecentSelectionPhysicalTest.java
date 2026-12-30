@@ -11,6 +11,7 @@ import com.microproject.ui.ribbon.backstage.BackstageHomePage;
 import com.microproject.ui.ribbon.backstage.BackstageOpenPage;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.util.SwingUiDispatcher;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,7 +23,7 @@ class BackstageRecentSelectionPhysicalTest {
   var entries= List.of("alpha","beta","gamma").stream().map(name -> new RecentProjectStore.Entry(
    Path.of(name + ".mpo").toAbsolutePath(), 1L, false, true)).toList();
   var calls=new ArrayList<RecentProjectStore.Entry>();
-  JFrame frame=new JFrame("Backstage recent selection QA");
+  JFrame frame=SwingUiDispatcher.callAndWait(() -> new JFrame("Backstage recent selection QA"));
   AtomicReference<JList<?>> listRef=new AtomicReference<>();
   try {
    SwingUtilities.invokeAndWait(() -> {

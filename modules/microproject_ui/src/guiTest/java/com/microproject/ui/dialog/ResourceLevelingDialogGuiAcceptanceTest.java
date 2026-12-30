@@ -45,6 +45,7 @@ import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.util.SwingUiDispatcher;
 
 /** GUI acceptance coverage for the same-resource conflict preview workflow. */
 class ResourceLevelingDialogGuiAcceptanceTest {
@@ -61,6 +62,24 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		});
 		applicationManager = null;
 		applicationFrame = null;
+	}
+
+	/** Create the real application owner and attach its manager together on the EDT. */
+	private MainRibbonFrame openOwnerApplicationFrame(Project project, String title) {
+		return SwingUiDispatcher.callAndWait(() -> {
+			MainRibbonFrame owner = new MainRibbonFrame(title, null);
+			GraphicManager manager = new GraphicManager(owner);
+			applicationFrame = owner;
+			applicationManager = manager;
+			owner.setGraphicManager(manager);
+			manager.initView();
+			manager.addProjectFrame(project);
+			owner.setSize(1100, 700);
+			owner.setLocationByPlatform(true);
+			owner.setVisible(true);
+			manager.installDocumentShortcuts(owner);
+			return owner;
+		});
 	}
 
 	@Test
@@ -572,19 +591,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		assertEquals(userContour, beforeLevelingTarget.getWorkContour().toString(beforeLevelingTarget.getDurationMillis()),
 			"MPO reload before leveling must preserve the original user-created contour and gap");
 
-		MainRibbonFrame owner = new MainRibbonFrame("Clear leveling user split acceptance", null);
-		GraphicManager manager = new GraphicManager(owner);
-		applicationFrame = owner;
-		applicationManager = manager;
-		SwingUtilities.invokeAndWait(() -> {
-			owner.setGraphicManager(manager);
-			manager.initView();
-			manager.addProjectFrame(project);
-			owner.setSize(1100, 700);
-			owner.setLocationByPlatform(true);
-			owner.setVisible(true);
-			manager.installDocumentShortcuts(owner);
-		});
+		MainRibbonFrame owner = openOwnerApplicationFrame(project, "Clear leveling user split acceptance");
 		GuiAcceptanceSupport.await(owner::isShowing, "owner application frame did not become visible");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -668,19 +675,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Project project = newConflictProject();
 		for (Object value : project.getTaskList()) ((NormalTask) value).setManuallyScheduled(true);
-		MainRibbonFrame owner = new MainRibbonFrame("Proposed resource leveling acceptance", null);
-		GraphicManager manager = new GraphicManager(owner);
-		applicationFrame = owner;
-		applicationManager = manager;
-		SwingUtilities.invokeAndWait(() -> {
-			owner.setGraphicManager(manager);
-			manager.initView();
-			manager.addProjectFrame(project);
-			owner.setSize(1100, 700);
-			owner.setLocationByPlatform(true);
-			owner.setVisible(true);
-			manager.installDocumentShortcuts(owner);
-		});
+		MainRibbonFrame owner = openOwnerApplicationFrame(project, "Proposed resource leveling acceptance");
 		GuiAcceptanceSupport.await(owner::isShowing, "owner application frame did not become visible");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);

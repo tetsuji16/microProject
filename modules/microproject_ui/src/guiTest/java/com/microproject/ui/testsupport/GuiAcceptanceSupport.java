@@ -5,6 +5,8 @@
  ******************************************************************************/
 package com.microproject.ui.testsupport;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
@@ -36,9 +38,21 @@ import javax.swing.JList;
 import javax.swing.SwingUtilities;
 import javax.swing.plaf.basic.ComboPopup;
 
+import com.microproject.model.task.Project;
+import com.microproject.ui.util.SwingUiDispatcher;
+
 /** Shared deterministic waits for non-headless Swing acceptance tests. */
 public final class GuiAcceptanceSupport {
 	private GuiAcceptanceSupport() {
+	}
+
+	/** Establishes a test-only clean baseline after a live document has been published to Swing. */
+	public static void markFixtureSaved(Project project) {
+		var recorder = GuiRunRecorder.current();
+		assertNotNull(recorder.directory(), "the GUI recorder must be active");
+		int before = recorder.count("edt-violation");
+		SwingUiDispatcher.runAndWait(project::markSaved);
+		assertEquals(before, recorder.count("edt-violation"), "fixture save-state setup must stay on the EDT");
 	}
 
 	/**
