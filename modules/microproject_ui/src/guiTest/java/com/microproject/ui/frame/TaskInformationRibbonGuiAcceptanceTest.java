@@ -630,6 +630,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Esc did not close Task Information");
 		checkFocus(robot, sheet, "Task Information", problems);
 
+		// The ordinary width can fit every group. Exercise the keyboard route at the
+		// same supported width where the mouse route proved that groups collapse.
+		SwingUtilities.invokeAndWait(() -> window.setSize(MainRibbonFrame.MINIMUM_SIZE.width, normalBounds.height));
+		GuiAcceptanceSupport.await(() -> window.getWidth() == MainRibbonFrame.MINIMUM_SIZE.width,
+			"the keyboard fixture did not narrow to the supported minimum");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the keyboard fixture did not lay out");
+		robot.waitForIdle();
 		AbstractButton group = UiComponentWalker.flatten(window).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.isShowing() && Boolean.TRUE.equals(button.getClientProperty(
