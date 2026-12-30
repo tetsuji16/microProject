@@ -140,17 +140,24 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 			fixture.task.getProject().getDurationDefaults()), durationText(fixture.task,
 			((SpreadSheetModel) fixture.entrySheet.getModel()).getFieldContext()),
 			"the committed duration cell must render using the owning project's Hours default");
-		NormalTask successor = fixture.task.getProject().createScriptedTask();
-		successor.setName("U-26 duration successor");
-		successor.setDuration(Duration.getInstance(8.0D, TimeUnit.HOURS,
-			fixture.task.getProject().getDurationDefaults()));
-		DependencyService.getInstance().newDependency(fixture.task, successor, DependencyType.FS, 0L, this);
-		fixture.task.getProject().recalculate();
+		AtomicReference<NormalTask> successorReference = new AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> {
+			NormalTask successor = fixture.task.getProject().createScriptedTask();
+			successor.setName("U-26 duration successor");
+			successor.setDuration(Duration.getInstance(8.0D, TimeUnit.HOURS,
+				fixture.task.getProject().getDurationDefaults()));
+			try {
+				DependencyService.getInstance().newDependency(fixture.task, successor, DependencyType.FS, 0L, this);
+			} catch (com.microproject.association.InvalidAssociationException failure) {
+				throw new AssertionError("could not create U-26 fixture successor dependency", failure);
+			}
+			fixture.task.getProject().recalculate();
 			((SpreadSheetModel) fixture.entrySheet.getModel()).getCache().update();
 			fixture.entrySheet.revalidate();
 			fixture.gantt.updateSize();
+			successorReference.set(successor);
 		});
+		NormalTask successor = successorReference.get();
 		long predecessorStartBeforeDurationTransaction = fixture.task.getStart();
 		long predecessorFinishBeforeDurationTransaction = fixture.task.getEnd();
 		long successorStartBeforeDurationTransaction = successor.getStart();
