@@ -59,8 +59,7 @@ public final class ReportModelFactory {
 			return resourceCostBreakdown(definition, source, projectName);
 		}
 		if (columnSets.isEmpty()) {
-			java.util.ResourceBundle labelsBundle = java.util.ResourceBundle.getBundle(
-				"com.microproject.reports.model.ReportLabels", source.locale());
+			java.util.ResourceBundle labelsBundle = sheetLabels(source.locale());
 			java.util.ArrayList<Field> fields = new java.util.ArrayList<>();
 			java.util.ArrayList<String> labels = new java.util.ArrayList<>();
 			java.util.ArrayList<ReportModel.Section> sections = new java.util.ArrayList<>();
@@ -194,4 +193,8 @@ public final class ReportModelFactory {
 		groupKeys.add(new ReportModel.GroupKey(groupKey, true));
 	}
 
+	static java.util.ResourceBundle sheetLabels(java.util.Locale locale) {
+		return java.util.ResourceBundle.getBundle("com.microproject.reports.model.ReportLabels", locale,
+			java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES));
+	}
 }
