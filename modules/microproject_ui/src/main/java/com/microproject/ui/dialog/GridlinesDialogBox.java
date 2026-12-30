@@ -77,7 +77,7 @@ public final class GridlinesDialogBox extends FlatLafDialog {
 
 		JPanel form = new JPanel(new GridBagLayout());
 		form.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
-		GridBagConstraints c = new GridBagConstraints(); c.insets = new Insets(4, 4, 4, 8); c.anchor = GridBagConstraints.WEST;
+		GridBagConstraints c = new GridBagConstraints(); c.insets = new Insets(4, 4, 4, 8); c.anchor = GridBagConstraints.LINE_START;
 		c.gridx = 0; c.gridy = 0; form.add(new JLabel(UsabilityStrings.text("gridlines.target")), c);
 		c.gridx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1; form.add(target, c);
 		c.gridx = 0; c.gridy++; c.weightx = 0; c.fill = GridBagConstraints.NONE; form.add(new JLabel(UsabilityStrings.text("gridlines.visible")), c);
@@ -91,7 +91,7 @@ public final class GridlinesDialogBox extends FlatLafDialog {
 		getRootPane().setDefaultButton(ok); // Enter presses the primary command (Windows/Office dialog rule)
 		ok.addActionListener(event -> { apply(view, gantt, (Target) target.getSelectedItem(), visible.isSelected(), style.getSelectedIndex(), selectedColor[0]); dispose(); });
 		cancel.addActionListener(event -> dispose());
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT)); buttons.add(ok); buttons.add(cancel);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING)); buttons.add(ok); buttons.add(cancel);
 		setLayout(new BorderLayout()); add(form, BorderLayout.CENTER); add(buttons, BorderLayout.SOUTH);
 		setPreferredSize(new java.awt.Dimension(460, 245)); pack(); setLocationRelativeTo(owner);
 	}

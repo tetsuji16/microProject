@@ -31,7 +31,7 @@ public final class ResourceSortOrderPanel extends JPanel {
 		directions = new JComboBox[ResourceView.MAX_SORT_KEYS];
 		GridBagConstraints constraints = new GridBagConstraints();
 		constraints.insets = new Insets(4, 5, 4, 5);
-		constraints.anchor = GridBagConstraints.WEST;
+		constraints.anchor = GridBagConstraints.LINE_START;
 		for (int index = 0; index < fieldChoices.length; index++) {
 			JComboBox<FieldChoice> choice = new JComboBox<>();
 			choice.setName("microproject.resourceSort.key" + (index + 1));

@@ -800,7 +800,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		panel.setRightComponent(calendarTabs);
 
 		JPanel buttonPanel=new JPanel();
-		buttonPanel.setLayout(new FlowLayout(FlowLayout.RIGHT));
+		buttonPanel.setLayout(new FlowLayout(FlowLayout.TRAILING));
 		JButton backButton=new JButton(IconManager.getIcon("calendar.back")); //$NON-NLS-1$
 		FlatUiSupport.styleToolBarButton(backButton);
 		backButton.addActionListener(new ActionListener(){

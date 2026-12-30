@@ -166,6 +166,33 @@ class CriticalChainReportServiceTest {
 		assertEquals("kind,id,plannedMillis,consumedMillis,remainingMillis,status", header);
 	}
 
+	@Test
+	void htmlForRightToLeftLanguagesDeclaresTheDirectionAndIsolatesMixedValues() {
+		CriticalChainBufferHistory history = new CriticalChainBufferHistory();
+		history.add(new CriticalChainBufferHistory.Point(Instant.parse("2026-01-02T03:04:05Z"), "actor1", "J. Smith (QA)", 50.0, 30.0, "GREEN", "baseline1"));
+		var text = new CriticalChainReportService.ReportText(
+			"ar", "تقرير", "السجل", "وقت", "المنفذ", "التقدم", "الاستهلاك", "المنطقة",
+			"المخزن", "المخطط", "المستهلك", "المتبقي", "الحالة", "لا يوجد", "المشروع", "التغذية", "المورد",
+			"آمن", "تنبيه", "إجراء", ms -> ms + " ms");
+
+		String html = new CriticalChainReportService().toHtml("Plan (v2)", history, createMinimalAnalysis(), text);
+
+		assertTrue(html.startsWith("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head>"), html);
+		assertTrue(html.contains("<h1>تقرير: <bdi>Plan (v2)</bdi></h1>"), html);
+		assertTrue(html.contains("<td><bdi>1000 ms</bdi></td><td><bdi>300 ms</bdi></td><td><bdi>700 ms</bdi></td>"), html);
+		assertTrue(html.contains("<td><bdi>2026-01-02T03:04:05Z</bdi></td><td><bdi>J. Smith (QA)</bdi></td>"), html);
+	}
+
+	@Test
+	void htmlForLeftToRightLanguagesKeepsItsPreviousMarkup() {
+		var service = new CriticalChainReportService();
+		String html = service.toHtml("Plan", null, null, createEnglishReportText());
+
+		assertTrue(html.startsWith("<!DOCTYPE html><html lang=\"en\"><head>"), html);
+		assertTrue(html.contains("<h1>CCPM Report: Plan</h1>"), html);
+		assertTrue(!html.contains("dir=") && !html.contains("<bdi>"), html);
+	}
+
 	private static CriticalChainService.Analysis createMinimalAnalysis() {
 		CriticalChainService.Buffer buffer = new CriticalChainService.Buffer(
 			1000L, 300L, 700L, 0.3, CriticalChainService.BufferStatus.GREEN, CriticalChainService.BufferKind.PROJECT);

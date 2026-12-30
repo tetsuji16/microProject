@@ -48,7 +48,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	public static final String EMBEDDED_DIALOG_PROPERTY = "microProject.criticalChainDialog";
 	private final Project project;
 	private final CriticalChainStatusContent analysisContent = new CriticalChainStatusContent();
-	private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+	private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING));
 	private final Frame owner;
 	private final Surface surface;
 	private CriticalChainBufferChartPanel bufferChart;
@@ -99,7 +99,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		}
 		JPanel south = new JPanel(new BorderLayout());
 		south.add(feedback, BorderLayout.CENTER);
-		south.add(buttons, BorderLayout.EAST);
+		south.add(buttons, BorderLayout.LINE_END);
 		add(south, BorderLayout.SOUTH);
 		// Keep the export and close buttons on screen at a large display scale, where 820 px is
 		// wider than the usable area of a 1024x768 screen.
@@ -110,6 +110,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	public static JPanel createEmbeddedNetworkPanel(Frame owner, Project project) {
 		CriticalChainStatusDialogBox dialog = new CriticalChainStatusDialogBox(owner, project, Surface.NETWORK, true);
 		JPanel panel = PopupDialogSupport.detachContentPanel(dialog, "Critical Chain Network");
+		com.microproject.ui.util.LocaleOrientation.follow(dialog.analysisContent);
 		panel.putClientProperty(EMBEDDED_DIALOG_PROPERTY, dialog);
 		return panel;
 	}

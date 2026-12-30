@@ -120,7 +120,7 @@ public final class AutoFilterDialog extends AbstractDialog {
 
 		JPanel content = new JPanel(new BorderLayout(6, 6));
 		JPanel fieldRow = new JPanel(new BorderLayout(6, 0));
-		fieldRow.add(new JLabel(Messages.getString("AutoFilterDialog.Field")), BorderLayout.WEST);
+		fieldRow.add(new JLabel(Messages.getString("AutoFilterDialog.Field")), BorderLayout.LINE_START);
 		fieldRow.add(combo, BorderLayout.CENTER);
 		content.add(fieldRow, BorderLayout.NORTH);
 		content.add(scroll, BorderLayout.CENTER);

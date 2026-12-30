@@ -11,9 +11,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /** Deterministic CSV/HTML reports built from persisted CCPM observations. */
 public final class CriticalChainReportService {
+	private static final Set<String> RIGHT_TO_LEFT_LANGUAGES = Set.of("ar", "fa", "ur", "he", "iw");
 
 	/** Localized text bundle for CCPM reports. */
 	public record ReportText(String languageCode,
@@ -73,10 +76,12 @@ public final class CriticalChainReportService {
 	public String toHtml(String projectName, CriticalChainBufferHistory history,
 			CriticalChainService.Analysis analysis, ReportText text) {
 		StringBuilder out = new StringBuilder("<!DOCTYPE html><html lang=\"");
-		out.append(MarkupEscape.escape(text.languageCode())).append("\"><head><meta charset=\"utf-8\"/><title>");
+		boolean rtl = isRightToLeft(text.languageCode());
+		// Left-to-right reports carry no direction attributes and keep their previous bytes.
+		out.append(MarkupEscape.escape(text.languageCode())).append(rtl ? "\" dir=\"rtl" : "").append("\"><head><meta charset=\"utf-8\"/><title>");
 		out.append(MarkupEscape.escapeHtml(text.title())).append("</title></head><body><h1>");
 		out.append(MarkupEscape.escapeHtml(text.title())).append(": ");
-		out.append(MarkupEscape.escapeHtml(projectName == null ? "" : projectName)).append("</h1>");
+		out.append(isolated(MarkupEscape.escapeHtml(projectName == null ? "" : projectName), rtl)).append("</h1>");
 
 		// Current buffer table if analysis is provided
 		if (analysis != null) {
@@ -87,11 +92,11 @@ public final class CriticalChainReportService {
 				.append("<th>").append(MarkupEscape.escapeHtml(text.currentBufferRemaining())).append("</th>")
 				.append("<th>").append(MarkupEscape.escapeHtml(text.currentBufferStatus())).append("</th></tr></thead><tbody>");
 
-			appendBufferHtml(out, text.bufferKindProject(), null, analysis.projectBuffer(), text);
+			appendBufferHtml(out, text.bufferKindProject(), null, analysis.projectBuffer(), text, rtl);
 			for (var entry : analysis.feedingBuffers().entrySet())
-				appendBufferHtml(out, text.bufferKindFeeding(), entry.getKey().toString(), entry.getValue(), text);
+				appendBufferHtml(out, text.bufferKindFeeding(), entry.getKey().toString(), entry.getValue(), text, rtl);
 			for (var entry : analysis.resourceBuffers().entrySet())
-				appendBufferHtml(out, text.bufferKindResource(), entry.getKey().toString(), entry.getValue(), text);
+				appendBufferHtml(out, text.bufferKindResource(), entry.getKey().toString(), entry.getValue(), text, rtl);
 
 			out.append("</tbody></table>");
 		} else {
@@ -108,8 +113,8 @@ public final class CriticalChainReportService {
 
 		if (history != null) {
 			for (CriticalChainBufferHistory.Point p : history.points()) {
-				out.append("<tr><td>").append(MarkupEscape.escapeHtml(p.observedAt().toString())).append("</td><td>")
-					.append(MarkupEscape.escapeHtml(p.actorName())).append("</td><td>")
+				out.append("<tr><td>").append(isolated(MarkupEscape.escapeHtml(p.observedAt().toString()), rtl)).append("</td><td>")
+					.append(isolated(MarkupEscape.escapeHtml(p.actorName()), rtl)).append("</td><td>")
 					.append(p.progressPercent()).append("</td><td>")
 					.append(p.consumptionPercent()).append("</td><td>")
 					.append(MarkupEscape.escapeHtml(switch (p.zone()) { case "GREEN" -> text.bufferStatusGreen(); case "AMBER" -> text.bufferStatusAmber(); case "RED" -> text.bufferStatusRed(); default -> p.zone(); })).append("</td></tr>");
@@ -119,7 +124,7 @@ public final class CriticalChainReportService {
 	}
 
 	private void appendBufferHtml(StringBuilder out, String kindName, String id,
-			CriticalChainService.Buffer buffer, ReportText text) {
+			CriticalChainService.Buffer buffer, ReportText text, boolean rtl) {
 		if (buffer == null) return;
 		String statusText = switch (buffer.status()) {
 			case GREEN -> text.bufferStatusGreen();
@@ -127,11 +132,21 @@ public final class CriticalChainReportService {
 			case RED -> text.bufferStatusRed();
 		};
 		out.append("<tr><td>").append(MarkupEscape.escapeHtml(kindName))
-			.append(id == null ? "" : " " + MarkupEscape.escapeHtml(id)).append("</td>")
-			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.plannedMillis()))).append("</td>")
-			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.consumedMillis()))).append("</td>")
-			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.remainingMillis()))).append("</td>")
+			.append(id == null ? "" : " " + isolated(MarkupEscape.escapeHtml(id), rtl)).append("</td>")
+			.append("<td>").append(isolated(MarkupEscape.escapeHtml(text.duration().apply(buffer.plannedMillis())), rtl)).append("</td>")
+			.append("<td>").append(isolated(MarkupEscape.escapeHtml(text.duration().apply(buffer.consumedMillis())), rtl)).append("</td>")
+			.append("<td>").append(isolated(MarkupEscape.escapeHtml(text.duration().apply(buffer.remainingMillis())), rtl)).append("</td>")
 			.append("<td>").append(MarkupEscape.escapeHtml(statusText)).append("</td></tr>");
+	}
+
+	/** Right-to-left languages the product offers; a UI test keeps this equal to the Swing rule. */
+	public static boolean isRightToLeft(String languageCode) {
+		return RIGHT_TO_LEFT_LANGUAGES.contains(Locale.forLanguageTag(languageCode).getLanguage());
+	}
+
+	// Keeps Latin names, identifiers and signed values in their own direction inside right-to-left text.
+	private static String isolated(String escaped, boolean rtl) {
+		return rtl ? "<bdi>" + escaped + "</bdi>" : escaped;
 	}
 
 	public void writeCsv(Path target, CriticalChainBufferHistory history) throws IOException {

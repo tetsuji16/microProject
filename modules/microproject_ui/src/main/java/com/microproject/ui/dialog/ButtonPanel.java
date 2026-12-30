@@ -38,7 +38,7 @@ import com.microproject.ui.util.FlatUiSupport;
 public class ButtonPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
 	public ButtonPanel() {
-	    super(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+	    super(new FlowLayout(FlowLayout.TRAILING, 6, 0));
 	    addComponentListener(new java.awt.event.ComponentAdapter() {
 			@Override
 			public void componentResized(java.awt.event.ComponentEvent event) {

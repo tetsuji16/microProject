@@ -33,6 +33,8 @@ final class CriticalChainStatusContent extends JPanel {
 
 	CriticalChainStatusContent() {
 		super(new BorderLayout());
+		// Also shown outside a dialog, as the network view of a document.
+		com.microproject.ui.util.LocaleOrientation.follow(this);
 	}
 
 	// A refresh may overtake even the invokeLater that will create the worker.

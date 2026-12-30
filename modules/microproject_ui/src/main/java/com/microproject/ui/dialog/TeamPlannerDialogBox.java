@@ -118,7 +118,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 	private void buildUi() {
 		FlatUiSupport.styleDialogRoot(getRootPane());
-		JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING));
 		JButton today = new JButton(UsabilityStrings.text("team.today"));
 		today.setDefaultCapable(false);
 		JSplitPane schedule = createSchedulePane();
@@ -132,7 +132,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
 		close.addActionListener(event -> closeAction.run());
-		JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+		JPanel footer = new JPanel(new FlowLayout(FlowLayout.TRAILING));
 		footer.add(new JLabel(UsabilityStrings.text("team.hint") + " "));
 		footer.add(close);
 
@@ -145,7 +145,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		side.add(unassignedPane);
 		side.add(unscheduledPane);
 		side.setPreferredSize(new Dimension(220, 100));
-		add(side, BorderLayout.EAST);
+		add(side, BorderLayout.LINE_END);
 		add(footer, BorderLayout.SOUTH);
 		canvas.setReloadListener(this::refreshSideTaskLists);
 		settingsChanged();
@@ -328,6 +328,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			this.project = project;
 			this.settings = settings;
 			this.selectionListener = selectionListener;
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setOpaque(true);
 		setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			setToolTipText("");
@@ -958,6 +959,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private final TeamPlannerCanvas canvas;
 		TeamPlannerRowHeader(TeamPlannerCanvas canvas) {
 			this.canvas = canvas;
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setOpaque(true);
 			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 			ToolTipManager.sharedInstance().registerComponent(this);
@@ -1022,6 +1024,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		TeamPlannerDateHeader(TeamPlannerCanvas canvas) {
 			this.canvas = canvas;
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setOpaque(true);
 		}
 

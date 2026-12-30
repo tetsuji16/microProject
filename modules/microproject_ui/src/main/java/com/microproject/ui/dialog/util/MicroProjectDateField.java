@@ -136,7 +136,7 @@ public class MicroProjectDateField extends JPanel {
 		textField.setBorder(BorderFactory.createEmptyBorder());
 		textField.setOpaque(true);
 		((BorderLayout) getLayout()).setHgap(4);
-		add(popupButton, BorderLayout.EAST);
+		add(popupButton, BorderLayout.LINE_END);
 		// The cell must paint a solid background, or the digits mix with the cell value behind them.
 		setOpaque(true);
 	}

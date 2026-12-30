@@ -202,7 +202,7 @@ public final class WelcomeDialog extends AbstractDialog {
 		JButton createTemplate = new JButton(UsabilityStrings.text("welcome.createTemplate"));
 		createTemplate.addActionListener(event -> { form.templateId = switch (templateChoice.getSelectedIndex()) { case 1 -> "software"; case 2 -> "construction"; default -> "basic"; }; choose(false, false, false); });
 		template.add(createTemplate, BorderLayout.SOUTH); start.add(template);
-		builder.add(start, BorderLayout.WEST);
+		builder.add(start, BorderLayout.LINE_START);
 		JPanel recent = new JPanel(new BorderLayout(4, 4)); recent.add(new JLabel(UsabilityStrings.text("welcome.recent")), BorderLayout.NORTH);
 		recentProjects.setVisibleRowCount(9);
 		recentProjects.setFixedCellHeight(36); // two-line MSP-style rows (name + folder)

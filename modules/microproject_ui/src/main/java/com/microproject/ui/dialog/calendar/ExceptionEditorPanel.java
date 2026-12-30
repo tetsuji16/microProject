@@ -407,7 +407,7 @@ final class ExceptionEditorPanel extends JPanel {
 	private static GridBagConstraints constraints() {
 		GridBagConstraints c = new GridBagConstraints();
 		c.insets = new Insets(2, 3, 2, 3);
-		c.anchor = GridBagConstraints.WEST;
+		c.anchor = GridBagConstraints.LINE_START;
 		return c;
 	}
 

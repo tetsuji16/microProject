@@ -152,6 +152,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	public CommonSpreadSheet() {
 		super();
+		// Cells are painted and hit-tested left to right.
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.accessibleName"));
 		getAccessibleContext().setAccessibleDescription(Messages.getString("SpreadSheet.accessibleDescription"));
 		setGridColor(ThemeColor.of(FlatUiSupport::tableGridColor));

@@ -379,6 +379,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
 		TimelineCanvas() {
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			setPreferredSize(new Dimension(900, 520));
 			// The room for the names, and so the number of lanes, depends on the width.

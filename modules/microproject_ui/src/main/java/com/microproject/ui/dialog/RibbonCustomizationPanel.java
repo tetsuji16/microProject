@@ -383,7 +383,10 @@ final class RibbonCustomizationPanel extends CustomizeSupport.Page {
 			|| !(node.getUserObject() instanceof Entry entry) || entry.kind() != Kind.DEFAULT_TAB) return;
 		java.awt.Rectangle bounds = tree.getPathBounds(path);
 		int checkWidth = new JCheckBox().getPreferredSize().width;
-		if (bounds != null && event.getX() >= bounds.x && event.getX() < bounds.x + checkWidth) toggleVisibility(entry);
+		if (bounds == null) return;
+		int fromStart = tree.getComponentOrientation().isLeftToRight()
+			? event.getX() - bounds.x : bounds.x + bounds.width - 1 - event.getX();
+		if (fromStart >= 0 && fromStart < checkWidth) toggleVisibility(entry);
 	}
 
 	private void toggleSelectedVisibility() {

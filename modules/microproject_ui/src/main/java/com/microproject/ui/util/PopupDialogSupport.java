@@ -59,6 +59,7 @@ public final class PopupDialogSupport {
 	/** Bind a direct command menu in a dialog which normally closes on Escape. */
 	public static void bindDirectMenu(javax.swing.JButton opener, javax.swing.JPopupMenu menu, Runnable show) {
 		menu.putClientProperty("microproject.directDialogMenu", Boolean.TRUE);
+		LocaleOrientation.followPopup(menu);
 		opener.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(opener, menu, show));
 	}
 
@@ -137,6 +138,8 @@ public final class PopupDialogSupport {
 			throw new IllegalStateException(description + " content is not a Swing panel");
 		}
 		dialog.getRootPane().setContentPane(new javax.swing.JPanel(new java.awt.BorderLayout()));
+		// The adopting view belongs to the main window, which stays left to right.
+		LocaleOrientation.release(panel);
 		dialog.dispose();
 		return panel;
 	}

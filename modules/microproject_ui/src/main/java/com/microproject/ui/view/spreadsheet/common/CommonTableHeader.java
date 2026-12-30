@@ -41,6 +41,7 @@ public class CommonTableHeader extends JTableHeader {
 
 	public CommonTableHeader(TableColumnModel cm) {
 		super(cm);
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 		setDefaultRenderer(new SafeHeaderRenderer());
     }
     public void updateUI(){

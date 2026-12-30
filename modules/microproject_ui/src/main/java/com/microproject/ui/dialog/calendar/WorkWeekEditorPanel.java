@@ -173,7 +173,7 @@ final class WorkWeekEditorPanel extends JPanel {
 			if (source != null) name.setText(source.getName());
 			GridBagConstraints c = new GridBagConstraints();
 			c.insets = new Insets(2, 3, 2, 3);
-			c.anchor = GridBagConstraints.WEST;
+			c.anchor = GridBagConstraints.LINE_START;
 			c.gridx = 0; c.gridy = 0; panel.add(new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.WorkWeekName")), c);
 			c.gridx = 1; c.gridwidth = 3; panel.add(name, c); c.gridwidth = 1;
 			c.gridy++; c.gridx = 0; panel.add(new JLabel(Messages.getString("ChangeWorkingTimeDialogBox.From")), c);

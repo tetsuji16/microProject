@@ -51,7 +51,7 @@ public final class GridBagSupport {
 		constraints.weightx = weightx;
 		constraints.weighty = weighty;
 		constraints.insets = new Insets(2, 4, 2, 4);
-		constraints.anchor = GridBagConstraints.NORTHWEST;
+		constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 		constraints.fill = weighty > 0 ? GridBagConstraints.BOTH : GridBagConstraints.HORIZONTAL;
 		parent.add(component, constraints);
 	}
@@ -77,7 +77,7 @@ public final class GridBagSupport {
 		constraints.gridx = 0;
 		constraints.gridy = row;
 		constraints.weightx = 1;
-		constraints.anchor = GridBagConstraints.NORTHWEST;
+		constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 		constraints.fill = GridBagConstraints.HORIZONTAL;
 		constraints.insets = new Insets(0, 2, 5, 0);
 		panel.add(component, constraints);

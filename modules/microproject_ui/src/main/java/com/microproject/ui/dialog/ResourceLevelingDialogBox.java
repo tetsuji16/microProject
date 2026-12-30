@@ -230,7 +230,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		GridBagConstraints constraints = new GridBagConstraints();
 		constraints.gridx = 0;
 		constraints.gridy = 0;
-		constraints.anchor = GridBagConstraints.WEST;
+		constraints.anchor = GridBagConstraints.LINE_START;
 		constraints.insets = new Insets(3, 3, 3, 8);
 		options.add(new JLabel(UsabilityStrings.text("leveling.order")), constraints);
 		constraints.gridx = 1;
@@ -306,7 +306,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
 		close.addActionListener(event -> dispose());
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING));
 		buttons.add(preview);
 		buttons.add(clear);
 		buttons.add(apply);
@@ -347,7 +347,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		keepOneSelection(table, unresolved.table);
 		keepOneSelection(unresolved.table, table);
 		updateRevealButtons();
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 5, 0));
 		// Line the last button up with Close below it.
 		buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 9));
 		buttons.add(showTask);
