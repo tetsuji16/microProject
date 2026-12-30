@@ -469,16 +469,21 @@ class DirectSharedPoolCloseTest {
                 int retiredCount = fixture.first.getUndoController().getEditNames().size();
                 int liveCount = fixture.second.getUndoController().getEditNames().size();
                 String before = fixture.resource.getName();
-                var refused = editResourceNameInSheet(fixture, fixture.second, "Unsupported persisted rename");
+                String beforeInitials = fixture.resource.getInitials();
+                var refused = editResourceIdentityInSheet(fixture, fixture.second, "Field.name", "Unsupported persisted rename");
                 assertNotNull(refused);
                 assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"), refused.getMessage());
                 assertEquals(before, fixture.resource.getName());
+                var refusedInitials = editResourceIdentityInSheet(fixture, fixture.second, "Field.initials", "XX");
+                assertNotNull(refusedInitials);
+                assertEquals(refused.getMessage(), refusedInitials.getMessage());
+                assertEquals(beforeInitials, fixture.resource.getInitials());
                 assertFalse(fixture.first.isGroupDirty());
                 assertFalse(fixture.second.isGroupDirty());
                 assertEquals(retiredCount, fixture.first.getUndoController().getEditNames().size());
                 assertEquals(liveCount, fixture.second.getUndoController().getEditNames().size());
                 // The actual sheet reports the requested refusal through Alert.error; no other severe log is allowed.
-                assertEquals(List.of("error message {0}"), fixture.severe);
+                assertEquals(List.of("error message {0}", "error message {0}"), fixture.severe);
                 fixture.severe.clear();
             } finally {
                 third.setGroupDirty(false);
@@ -1018,7 +1023,77 @@ class DirectSharedPoolCloseTest {
     }
 
     @Test
-    void laterLiveSharerRenameCannotBeOverwrittenByEarlierDocumentUndo() throws Exception {
+    void survivingResourceSheetInitialsEditorAfterRetirement() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            String name = fixture.resource.getName(), initials = fixture.resource.getInitials();
+            var originalHistory = fixture.first.getUndoController();
+            int priorOrigin = originalHistory.getEditNames().size(), priorSurvivor = fixture.second.getUndoController().getEditNames().size();
+            assertNull(editResourceIdentityInSheet(fixture, fixture.second, "Field.initials", "Before close"));
+            assertEquals("Before close", fixture.resource.getInitials());
+            assertEquals(priorOrigin + 1, originalHistory.getEditNames().size());
+            assertEquals(priorSurvivor, fixture.second.getUndoController().getEditNames().size());
+            HeadlessDocumentFixture.onEdt(originalHistory::undo);
+            assertEquals(initials, fixture.resource.getInitials());
+            var calendar = fixture.resource.getWorkCalendar();
+            HeadlessDocumentFixture.onEdt(() -> calendar.setName("Independent calendar"));
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.save(fixture.second, fixture.secondFile);
+            HeadlessDocumentFixture.onEdt(() -> {
+                fixture.first.setGroupDirty(false);
+                fixture.second.setGroupDirty(false);
+            });
+            fixture.close(fixture.first);
+            var retired = fixture.first.getUndoController();
+            var live = fixture.second.getUndoController();
+            int retiredCount = retired.getEditNames().size(), before = live.getEditNames().size();
+            var oldFile = Files.readAllBytes(fixture.firstFile);
+            var priorSurvivorFile = Files.readAllBytes(fixture.secondFile);
+
+            assertNull(editResourceIdentityInSheet(fixture, fixture.second, "Field.initials", "IJ"));
+            assertEquals("IJ", fixture.resource.getInitials());
+            assertEquals(before + 1, live.getEditNames().size());
+            assertEquals(retiredCount, retired.getEditNames().size());
+            assertTrue(fixture.second.needsSaving());
+            HeadlessDocumentFixture.onEdt(() -> {
+                live.undo();
+                assertEquals(initials, fixture.resource.getInitials());
+                assertEquals(name, fixture.resource.getName());
+                live.redo();
+                assertEquals("IJ", fixture.resource.getInitials());
+            });
+            assertSame(fixture.resource, fixture.secondAssignment.getResource());
+            assertEquals(name, fixture.resource.getName());
+            assertSame(calendar, fixture.resource.getWorkCalendar());
+            assertEquals("Independent calendar", calendar.getName());
+            var bytes = fixture.save(fixture.second, fixture.secondFile);
+            var control = new MpoFileImporter().loadProject(new ByteArrayInputStream(priorSurvivorFile));
+            try {
+                var reloaded = new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes));
+                try {
+                    var savedResource = ResourcePool.findResourceByName(name, reloaded.getResourcePool());
+                    var priorResource = ResourcePool.findResourceByName(name, control.getResourcePool());
+                    assertEquals(initials, priorResource.getInitials());
+                    assertEquals("IJ", savedResource.getInitials());
+                    assertEquals(fixture.resource.getUniqueId(), savedResource.getUniqueId());
+                    // Compare native to native: the writer assigns its own serialized assignment UID.
+                    var assignments = savedResource.getAssignments().stream().map(Assignment.class::cast).toList();
+                    var priorAssignments = priorResource.getAssignments().stream().map(Assignment.class::cast).toList();
+                    assertEquals(1, priorAssignments.size());
+                    assertEquals(1, assignments.size());
+                    assertEquals(priorAssignments.getFirst().getUniqueId(), assignments.getFirst().getUniqueId());
+                    assertEquals(fixture.secondTask.getUniqueId(), assignments.getFirst().getTask().getUniqueId());
+                    assertEquals(fixture.secondAssignment.getWork(null), assignments.getFirst().getWork(null));
+                } finally { reloaded.dispose(); }
+            } finally { control.dispose(); }
+            assertArrayEquals(oldFile, Files.readAllBytes(fixture.firstFile));
+            assertFalse(fixture.first.isGroupDirty());
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Field.name", "Field.initials"})
+    void laterLiveSharerIdentityEditCannotBeOverwrittenByEarlierDocumentUndo(String fieldId) throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();
             var third = fixture.project(new DataFactoryUndoController(), "Third sharer");
@@ -1052,11 +1127,12 @@ class DirectSharedPoolCloseTest {
                 var thirdHistory = third.getUndoController();
                 int firstCount = firstHistory.getEditNames().size(), secondCount = secondHistory.getEditNames().size(),
                     thirdCount = thirdHistory.getEditNames().size();
-                renameInResourceSheet(fixture, fixture.second, "First live rename");
+                String original = sharedIdentity(fixture, fieldId);
+                assertNull(editResourceIdentityInSheet(fixture, fixture.second, fieldId, "First live rename"));
                 assertEquals(secondCount + 1, secondHistory.getEditNames().size());
                 assertEquals(thirdCount, thirdHistory.getEditNames().size());
                 assertTrue(third.isGroupDirty(), "all direct sharers must save shared data");
-                renameInResourceSheet(fixture, third, "Newer live rename");
+                assertNull(editResourceIdentityInSheet(fixture, third, fieldId, "Newer live rename"));
                 assertEquals(thirdCount + 1, thirdHistory.getEditNames().size());
                 assertEquals(secondCount + 1, secondHistory.getEditNames().size());
                 assertEquals(firstCount, firstHistory.getEditNames().size());
@@ -1071,7 +1147,7 @@ class DirectSharedPoolCloseTest {
                 HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
                     new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo")));
                 fixture.settle();
-                assertEquals("Newer live rename", fixture.resource.getName());
+                assertEquals("Newer live rename", sharedIdentity(fixture, fieldId));
                 assertSame(earlier, secondHistory.nextEdit(true), "refusal leaves the original history cursor");
                 HeadlessDocumentFixture.onEdt(() -> assertEquals(
                     java.util.Locale.getDefault().getLanguage().equals("ja")
@@ -1088,26 +1164,25 @@ class DirectSharedPoolCloseTest {
                 HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
                     new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo")));
                 fixture.settle();
-                assertEquals("First live rename", fixture.resource.getName());
+                assertEquals("First live rename", sharedIdentity(fixture, fieldId));
                 HeadlessDocumentFixture.onEdt(() -> {
                     fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(fixture.second));
                     fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
                         new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo"));
                 });
                 fixture.settle();
-                assertEquals("Shared Engineer", fixture.resource.getName());
+                assertEquals(original, sharedIdentity(fixture, fieldId));
                 assertTrue(secondHistory.canRedo());
                 assertFalse(fixture.first.isGroupDirty());
             } finally { third.setGroupDirty(false); fixture.close(third); }
         }
     }
 
-    private static void renameInResourceSheet(Fixture fixture, Project project, String name) throws Exception {
-        assertNull(editResourceNameInSheet(fixture, project, name));
-        assertEquals(name, fixture.resource.getName());
+    private static String sharedIdentity(Fixture fixture, String fieldId) {
+        return "Field.name".equals(fieldId) ? fixture.resource.getName() : fixture.resource.getInitials();
     }
 
-    private static Exception editResourceNameInSheet(Fixture fixture, Project project, String name) throws Exception {
+    private static Exception editResourceIdentityInSheet(Fixture fixture, Project project, String fieldId, String value) throws Exception {
         var refusal = new java.util.concurrent.atomic.AtomicReference<Exception>();
         HeadlessDocumentFixture.onEdt(() -> {
             fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(project));
@@ -1124,13 +1199,16 @@ class DirectSharedPoolCloseTest {
             }
             for (int c = 0; c < sheet.getColumnCount(); c++) {
                 var field = model.getFieldInColumn(sheet.convertColumnIndexToModel(c));
-                if (field != null && "Field.name".equals(field.getId())) col = c;
+                if (field != null && fieldId.equals(field.getId())) col = c;
             }
             assertTrue(row >= 0 && col >= 0);
             assertTrue(sheet.editCellAt(row, col));
-            var editor = assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class,
-                sheet.getEditorComponent());
-            editor.setText(name);
+            if ("Field.name".equals(fieldId)) {
+                assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class,
+                    sheet.getEditorComponent()).setText(value);
+            } else {
+                assertInstanceOf(javax.swing.text.JTextComponent.class, sheet.getEditorComponent()).setText(value);
+            }
             boolean accepted = sheet.getCellEditor().stopCellEditing();
             refusal.set(sheet.getLastException());
             assertEquals(refusal.get() == null, accepted);

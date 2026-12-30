@@ -17,7 +17,7 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.FieldEdit;
 
-/** An existing direct-share resource rename belongs to the document whose sheet receives the edit,
+/** An edit to an existing direct-share resource's name or initials belongs to the document whose sheet receives the edit,
  * not to a retired resource-pool history owner. Old histories stay where they were. */
 public final class ResourceNameCommand {
     private ResourceNameCommand() { }
@@ -25,11 +25,12 @@ public final class ResourceNameCommand {
     /** Intercepts only the confirmed retired-pool route; unsupported file-backed ownership is refused. */
     public static boolean requiresDocumentHistory(Node node, Field field) {
         return node != null && node.getImpl() instanceof ResourceImpl resource
-            && "Field.name".equals(field.getId()) && resource.getResourcePool() != null
+            && ("Field.name".equals(field.getId()) || "Field.initials".equals(field.getId()))
+            && resource.getResourcePool() != null
             && resource.getResourcePool().hasRetiredHistoryOwner();
     }
 
-    public static void rename(Project owner, NodeModel model, Node node, Field field,
+    public static void edit(Project owner, NodeModel model, Node node, Field field,
             Object source, Object value, FieldContext context) throws FieldParseException {
         if (!requiresDocumentHistory(node, field)) throw refused();
         var resource = (ResourceImpl) node.getImpl();
@@ -39,13 +40,15 @@ public final class ResourceNameCommand {
         if (support == null || !support.mayStartGuardedCommand() || captured.isRound()
                 || !pool.getUndoController().getEditSupport().mayStartGuardedCommand()) throw refused();
         ResourceFieldMutationService.getInstance().execute(resource, support, () -> State.capture(resource), () -> {
-            if (!admitted(owner, pool, model, node, resource)) throw refused();
+            if (!admitted(owner, pool, model, node, resource)
+                    || ("Field.initials".equals(field.getId()) && (resource.getName() == null || resource.getName().isBlank())))
+                throw refused(); // the initials editor is not a resource-creation route
             State before = State.capture(resource);
             field.setValue(node, model, source, value, captured);
             State after = State.capture(resource);
             if (before.matches(after)) return;
-            pool.setGroupDirty(true); // authored resource name is saved by every live direct sharer
-            FieldEdit.postGuardedReplay(support, new RenameHistory(owner, pool, model, node, resource, field, captured, before, after));
+            pool.setGroupDirty(true); // authored resource identity is saved by every live direct sharer
+            FieldEdit.postGuardedReplay(support, new IdentityHistory(owner, pool, model, node, resource, field, captured, before, after));
         }, source);
     }
 
@@ -79,25 +82,25 @@ public final class ResourceNameCommand {
 
     /** Rename also fills blank initials and changes the resource calendar name;
      * stale values or a replacement calendar may not be overwritten. */
-    private static final class RenameHistory implements FieldEdit.GuardedReplay {
+    private static final class IdentityHistory implements FieldEdit.GuardedReplay {
         private final Project owner;
         private final ResourcePool pool;
         private final NodeModel model;
         private final Node node;
         private final ResourceImpl resource;
-        private final Field name;
+        private final Field field;
         private final FieldContext context;
         private final State before, after;
 
-        RenameHistory(Project owner, ResourcePool pool, NodeModel model, Node node, ResourceImpl resource,
-                Field name, FieldContext context, State before, State after) {
+        IdentityHistory(Project owner, ResourcePool pool, NodeModel model, Node node, ResourceImpl resource,
+                Field field, FieldContext context, State before, State after) {
             this.owner = owner; this.pool = pool; this.model = model; this.node = node;
-            this.resource = resource; this.name = name; this.context = context;
+            this.resource = resource; this.field = field; this.context = context;
             this.before = before; this.after = after;
         }
 
         @Override public java.util.Collection<?> editTargets() { return java.util.List.of(node); }
-        @Override public String presentationName() { return name.toString(); }
+        @Override public String presentationName() { return field.toString(); }
 
         @Override public String refusalMessageKey() { return "Message.sharedResourceHistoryChanged"; }
 
@@ -109,10 +112,14 @@ public final class ResourceNameCommand {
         private void apply(State expected, State target) throws FieldParseException {
             ResourceFieldMutationService.getInstance().execute(resource, null, () -> State.capture(resource), () -> {
                 if (!admitted(owner, pool, model, node, resource) || !expected.matches(State.capture(resource))) throw refused();
-                name.restoreValue(resource, resource, target.name(), context);
-                Configuration.getFieldFromId("Field.initials").restoreValue(resource, resource, target.initials(), context);
-                if (target.calendar() != null && target.calendar() == resource.getWorkCalendar())
-                    target.calendar().setName(target.calendarName());
+                if ("Field.initials".equals(field.getId())) {
+                    field.restoreValue(resource, resource, target.initials(), context);
+                } else {
+                    field.restoreValue(resource, resource, target.name(), context);
+                    Configuration.getFieldFromId("Field.initials").restoreValue(resource, resource, target.initials(), context);
+                    if (target.calendar() != null && target.calendar() == resource.getWorkCalendar())
+                        target.calendar().setName(target.calendarName());
+                }
                 if (!target.matches(State.capture(resource))) throw refused();
                 pool.setGroupDirty(true);
             }, resource);

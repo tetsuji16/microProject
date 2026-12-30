@@ -2175,7 +2175,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		boolean fromCurrentEditor = editor != null && (source == editor
 			|| (editor instanceof SpreadSheetCellEditorAdapter adapter && source == adapter.getDelegate()));
 		if (capture == null) {
-			if (model != null && fromCurrentEditor) model.withResourceNameEditorCommit(() -> super.editingStopped(event));
+			if (model != null && fromCurrentEditor) model.withResourceIdentityEditorCommit(() -> super.editingStopped(event));
 			else super.editingStopped(event);
 			return;
 		}
