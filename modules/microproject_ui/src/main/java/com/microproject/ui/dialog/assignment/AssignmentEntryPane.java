@@ -83,7 +83,45 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 	
 	private static final int REQUEST_DEMAND_TYPE_COLUMN = 0; // hidden now
 	private static final int UNITS_COLUMN = REQUEST_DEMAND_TYPE_COLUMN+1;
+	private static final int COST_AMOUNT_COLUMN = UNITS_COLUMN+1;
 	
+	private static final class CostAmountEditor extends javax.swing.DefaultCellEditor {
+		private static final long serialVersionUID = 1L;
+		private final java.text.NumberFormat format = java.text.NumberFormat.getNumberInstance();
+
+		CostAmountEditor() {
+			super(new javax.swing.JTextField());
+			format.setGroupingUsed(false);
+			format.setMaximumFractionDigits(340);
+			((javax.swing.JTextField) getComponent()).setHorizontalAlignment(JLabel.RIGHT);
+		}
+
+		@Override
+		public Component getTableCellEditorComponent(javax.swing.JTable table, Object value, boolean selected,
+				int row, int column) {
+			return super.getTableCellEditorComponent(table, value instanceof Number ? format.format(value) : "",
+				selected, row, column);
+		}
+
+		@Override
+		public Object getCellEditorValue() {
+			String input = com.microproject.util.FullWidthInput.normalize(super.getCellEditorValue().toString()).strip();
+			var position = new java.text.ParsePosition(0);
+			Number amount = format.parse(input, position);
+			return amount != null && position.getIndex() == input.length() && Double.isFinite(amount.doubleValue())
+				&& amount.doubleValue() >= 0 ? amount.doubleValue() : null;
+		}
+
+		@Override
+		public boolean stopCellEditing() {
+			if (getCellEditorValue() == null) {
+				java.awt.Toolkit.getDefaultToolkit().beep();
+				return false;
+			}
+			return super.stopCellEditing();
+		}
+	}
+
 	class AssignmentSpreadSheet extends DialogEntrySpreadSheet {
 		private static final long serialVersionUID = 1L;
 		ResourceAssigner resourceAssigner;
@@ -98,6 +136,10 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 
 		}
 
+		private Field entryField(int viewColumn) {
+			return ((SpreadSheetModel) getModel()).getFieldInViewColumn(viewColumn);
+		}
+
 		private AssignmentEntry getEntryInRow(int row) {
 			Node node = ((SpreadSheetModel)getModel()).getNode(row).getNode();
 			if (node != null && !node.isVirtual()) 
@@ -110,10 +152,15 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			if (entry == null)
 				return;
+			Field field = entryField(column);
+			if (field == AssignmentEntry.getCostAmountField() && !entry.isAssigned() && resourceAssigner != null) {
+				double amount = ((Number)aValue).doubleValue();
+				entry.assignCostAmount(amount, units -> resourceAssigner.assign((Resource)entry.getResource(), units));
+				return;
+			}
 			
 			if (!entry.isAssigned()) { // assign it first, then set value
 				if (resourceAssigner != null) {
-					Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
 					double units = 1.0;
 					if (field == AssignmentEntry.getRateField()) {
 						units = ((Rate)aValue).getValue();
@@ -143,7 +190,10 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			
 			if (entry != null) {
-				Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+				Field field = entryField(column);
+				if (field == AssignmentEntry.getCostAmountField()) {
+					return new CostAmountEditor();
+				}
 				if (field == AssignmentEntry.getRateField()) {
 					if (entry.getTimeUnitLabel() != null) {
 						boolean labor = (entry).getResource().isLabor();
@@ -161,7 +211,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			AssignmentEntry entry = getEntryInRow(row);
 			
 			if (entry != null) {
-				Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column+1);
+				Field field = entryField(column);
 				if (field == AssignmentEntry.getRateField()) {
 					if (entry.getTimeUnitLabel() != null) {
 						renderer = new RateRenderer();
@@ -183,6 +233,16 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 			Component component =  super.prepareRenderer(renderer, row, column);
 			AssignmentEntry entry = getEntryInRow(row);
 			component.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
+			Field field = entryField(column);
+			if (entry != null && field == AssignmentEntry.getCostAmountField() && component instanceof JLabel label) {
+				if (!entry.isCostResource() || !entry.isAssigned()) label.setText("");
+				else if (entry.hasMixedCostAmounts()) label.setText(Field.MULTIPLE_VALUES);
+				else {
+					var money = com.microproject.datatype.Money.getMoneyFormatInstance();
+					money.setMaximumFractionDigits(Math.max(2, money.getMaximumFractionDigits()));
+					label.setText(money.format(entry.getCostAmount()));
+				}
+			}
 			
 			if (entry != null) {
 				if (entry.isAssigned()) {
@@ -191,8 +251,9 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 					} else {
 							component.setBackground(ThemeColor.of(FlatUiSupport::assignmentPartialBackground));
 						if (column!=0)  {
-							Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column);
-							if (field == Assignment.getRequestDemandTypeField() || field == AssignmentEntry.getRateField()) {
+							Field displayedField = field;
+							if (displayedField == Assignment.getRequestDemandTypeField() || displayedField == AssignmentEntry.getRateField()
+								|| (entry.isCostResource() && displayedField == AssignmentEntry.getCostAmountField())) {
 								((JLabel)component).setText(Field.MULTIPLE_VALUES);
 							}
 						}
@@ -204,7 +265,23 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 		
 		
         
-        public void doDoubleClick(int row, int col) {
+		@Override
+		public boolean editCellAt(int row, int col, java.util.EventObject event) {
+			// The sheet finishes active edits before dispatching doDoubleClick.
+			// Start this editor only there, so the initial zero is never committed.
+			if (event instanceof java.awt.event.MouseEvent && !replace && col >= 0
+					&& entryField(col) == AssignmentEntry.getCostAmountField())
+				return false;
+			return super.editCellAt(row, col, event);
+		}
+
+		@Override
+		public void doDoubleClick(int row, int col) {
+			if (!replace && col >= 0 && entryField(col)
+					== AssignmentEntry.getCostAmountField()) {
+				if (!isEditing() && isCellEditable(row, col)) editCellAt(row, col);
+				return;
+			}
                 if (dialog instanceof AssignmentDialog assignmentDialog) {
                     assignmentDialog.assign();
                     assignmentDialog.setVisible(false);
@@ -272,6 +349,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 		
 		if (!replace) { // Keep this width aligned with the spreadsheet definition until it becomes data-driven.
 			spreadSheet.getColumnModel().getColumn(UNITS_COLUMN).setPreferredWidth(50);
+			spreadSheet.getColumnModel().getColumn(COST_AMOUNT_COLUMN).setPreferredWidth(100);
 		}
 
 		JViewport viewport = createViewport();
