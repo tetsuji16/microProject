@@ -147,7 +147,11 @@ public final class ResourceIntervalTableFixture implements AutoCloseable {
 		if (sheet == null)
 			throw new IllegalStateException("The interval table must be showing");
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "interval table painted");
-		project.markSaved();
+		var recorder = GuiRunRecorder.current();
+		int fixtureViolationsBefore = recorder.count("edt-violation");
+		SwingUtilities.invokeAndWait(project::markSaved);
+		if (recorder.count("edt-violation") != fixtureViolationsBefore)
+			throw new AssertionError("test fixture save-state setup must stay on the EDT");
 		if (project.needsSaving())
 			throw new IllegalStateException("Opening the dialog must not count as an edit");
 		return new ResourceIntervalTableFixture(frame[0], dialog[0], sheet, table, project, robot, previousClientSide,

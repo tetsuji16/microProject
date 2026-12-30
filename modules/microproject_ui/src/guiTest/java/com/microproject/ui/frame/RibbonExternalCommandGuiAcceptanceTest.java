@@ -1809,7 +1809,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		activateWindowForRobot(robot);
-		int documentsBefore = manager.getFrameManager().getAllFrames().size();
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		int fixtureViolationsBefore = recorder.count("edt-violation");
+		int documentsBefore = SwingUiDispatcher.callAndWait(() -> manager.getFrameManager().getAllFrames().size());
+		assertEquals(fixtureViolationsBefore, recorder.count("edt-violation"),
+			"the File/Open fixture must inspect document frames on the EDT");
 
 		try (EdtSamples opening = EdtSamples.start()) {
 			clickBackstageOpenTile(robot);
@@ -1826,7 +1830,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
 			awaitWithWindowTrace(() -> chooserCallReturned.get() && visibleFileChooserDialog() == null,
 				() -> "Escape did not cancel File/Open\n" + opening.summary());
-			assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
+			assertEquals(documentsBefore, SwingUiDispatcher.callAndWait(() -> manager.getFrameManager().getAllFrames().size()),
 				"Escape cancellation must not open a project");
 
 			chooserCallReturned.set(false);
@@ -1840,7 +1844,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			click(robot, cancel);
 			awaitWithWindowTrace(() -> chooserCallReturned.get() && visibleFileChooserDialog() == null,
 				() -> "Physical Cancel did not close File/Open\n" + opening.summary());
-			assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
+			assertEquals(documentsBefore, SwingUiDispatcher.callAndWait(() -> manager.getFrameManager().getAllFrames().size()),
 				"Cancel must not open a project");
 		}
 	}

@@ -32,6 +32,29 @@ rows with failures, `uncaught`, `log-severe`, `edt-stall` or `edt-violation` fir
 - `edt-violation`: `RepaintManager.addInvalidComponent`/`addDirtyRegion` called outside the EDT, with the top 15 stack lines.
   A `repaint()` called directly by application code is allowed and is not recorded.
 
+## Classifying EDT violations
+
+The recorder keeps every violation in `events.jsonl` and `summary.json`. A `Test worker` thread name alone does not
+show whether the source is a fixture or a product route. When auditing synchronous fixture setup, compare the recorder
+count immediately before and after that setup, and assert that EDT-bound Swing construction and changes add no events.
+The run-wide count remains intact, so violations from later Robot input, product callbacks, and rendering are still
+visible. For events outside a measured setup block, inspect their stack and the test action that preceded them before
+assigning ownership. Do not subtract fixture-looking events from the recorder output.
+
+The #3809 Windows run [52683217532](https://github.com/tetsuji16/microProject/actions/runs/52683217532) recorded 198
+events in `RibbonExternalCommandGuiAcceptanceTest.robotEscapeAndCancelCloseTheFileOpenChooserWithoutOpeningAProject`.
+The extended local trace ended at `DefaultFrameManager.getProjectComboBox`, called by the test's off-EDT
+`getAllFrames()` count. That fixture read now runs through `SwingUiDispatcher.callAndWait` and has a recorder count
+assertion. The run also recorded eight events in each of the two `ResourceIntervalTableKeyboardGuiAcceptanceTest`
+methods and the `ResourceSheetRowPopupGuiAcceptanceTest` method. Their extended traces ended at fixture calls to
+`Project.markSaved`, which then notified `DocumentFrame` on the test thread. Those save-state calls now run on the EDT
+with recorder assertions. The focused physical run after these changes reported zero violations in all five tests.
+
+The same Windows run had eight events in `U26SpreadsheetInputTransactionGuiAcceptanceTest`. Its captured application
+frames ended in `RibbonControlPopups.lambda$installArrowHitArea` on the `Test worker` thread while an enabled property
+changed. The focused physical rerun did not reproduce them. They remain visible in the historical run and are not
+classified as fixture setup without a reproducible outer call path.
+
 `counts` in `summary.json`: `log-warning`, `log-severe`, `uncaught`, `edt-stall`, `edt-violation`, `step`, `snapshot`.
 
 ## State snapshot

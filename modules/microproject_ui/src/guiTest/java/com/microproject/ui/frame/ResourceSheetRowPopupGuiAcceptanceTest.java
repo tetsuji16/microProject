@@ -232,7 +232,11 @@ class ResourceSheetRowPopupGuiAcceptanceTest {
 
 		SpreadSheet sheet = resourceView.getSpreadSheet();
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Resource Sheet painted");
-		project.markSaved();
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		int fixtureViolationsBefore = recorder.count("edt-violation");
+		SwingUtilities.invokeAndWait(project::markSaved);
+		assertEquals(fixtureViolationsBefore, recorder.count("edt-violation"),
+			"Resource Sheet fixture save-state setup must stay on the EDT");
 		int row = rowForResource(sheet, "Alpha");
 		assertTrue(row >= 0, "the test resource must be present in the Resource Sheet rows");
 
