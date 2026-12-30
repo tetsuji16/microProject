@@ -232,6 +232,324 @@ class CostResourceAmountImportTest {
 		return line.toString();
 	}
 
+    @Test
+    void manualWorkActualCostMustSurviveXmlAndMpo(@TempDir Path directory) throws Exception {
+        for (Double amount : java.util.Arrays.asList(173.21D, 0D, null)) {
+        String cents = amount == null ? null : java.math.BigDecimal.valueOf(amount).movePointRight(2).toPlainString();
+        Path caseDirectory = java.nio.file.Files.createDirectory(directory.resolve(amount == null ? "absent" : "cost-" + amount));
+        Path xml = caseDirectory.resolve("manual.xml");
+        String body = manualActualCostXml();
+        if (cents == null) body = body.replace("<ActualCost>17321</ActualCost>", "").replace("<Cost>17321</Cost>", "");
+        else body = body.replace("<ActualCost>17321</ActualCost>", "<ActualCost>" + cents + "</ActualCost>")
+            .replace("<Cost>17321</Cost>", "<Cost>" + cents + "</Cost>");
+        java.nio.file.Files.writeString(xml, body);
+        var independent = new org.mpxj.reader.UniversalProjectReader().read(xml.toFile());
+        var original = independent.getResourceAssignments().getFirst();
+        assertEquals("ManualCostWorker", original.getResource().getName());
+        assertEquals(amount, original.getActualCost(), "independent source actual cost");
+        assertEquals(amount, original.getCost(), "independent source total cost");
+        var importer = new MspImporter();
+        Project project = importer.importProject(xml.toString(), (value, label) -> {});
+        opened.open(project);
+        Assignment imported = manualCostWorker(project);
+        assertTrue(project.isManualActualCostMode());
+        assertEquals(amount == null ? 0D : amount, imported.getCost(null), 0.005D);
+        assertEquals(0D, imported.getRemainingCost(null), 0.005D);
+        assertEquals(amount, imported.getManualActualCost());
+        assertEquals(amount == null ? 0D : amount, imported.getActualCost(null), 0.005D);
+        Path mpo = caseDirectory.resolve("saved.mpo");
+        var writer = new MpoFileImporter();
+        writer.setProject(project); writer.setFileName(mpo.toString()); writer.exportFile();
+        var reader = new MpoFileImporter();
+        reader.setProjectFactory(ProjectFactory.getInstance()); reader.setFileName(mpo.toString()); reader.importFile();
+        opened.open(reader.getProject());
+        Assignment reopened = manualCostWorker(reader.getProject());
+        assertTrue(reader.getProject().isManualActualCostMode());
+        assertEquals(amount == null ? 0D : amount, reopened.getCost(null), 0.005D);
+        assertEquals(0D, reopened.getRemainingCost(null), 0.005D);
+        assertEquals(amount, reopened.getManualActualCost());
+        assertEquals(amount == null ? 0D : amount, reopened.getActualCost(null), 0.005D);
+        Path out = caseDirectory.resolve("roundtrip.xml");
+        var xmlWriter = new MicrosoftImporter();
+        xmlWriter.setProject(reader.getProject()); xmlWriter.setFileName(out.toString()); xmlWriter.exportFile();
+        var independentlyRead = new org.mpxj.reader.UniversalProjectReader().read(out.toFile());
+        assertTrue(independentlyRead.getProjectProperties().getEditableActualCosts());
+        var outputRow = independentlyRead.getResourceAssignments().stream()
+            .filter(row -> "ManualCostWorker".equals(row.getResource().getName())).findFirst().orElseThrow();
+        assertEquals(amount, outputRow.getActualCost());
+
+        // Old files omitted the editable switch; normal rate-based calculation still applies.
+        Path oldXml = caseDirectory.resolve("legacy.xml");
+        java.nio.file.Files.writeString(oldXml, body.replace("<EditableActualCosts>1</EditableActualCosts>", ""));
+        Project automatic = openXml(oldXml);
+        assertTrue(!automatic.isManualActualCostMode());
+        assertEquals(400D, manualCostWorker(automatic).getActualCost(null), 0.005D);
+        }
+    }
+
+    @Test
+    void unsupportedManualCostsRefuseBeforeAdmissionWithoutChangingSource(@TempDir Path directory) throws Exception {
+        String base = manualActualCostXml();
+        String row = "<TimephasedData><Type>6</Type><UID>1</UID>"
+            + "<Start>2026-03-02T08:00:00</Start><Finish>2026-03-02T17:00:00</Finish>"
+            + "<Unit>2</Unit><Value>17321</Value></TimephasedData>";
+        String validProfile = base.replace("</Assignment>", row + "</Assignment>");
+        String missingDate = validProfile.replace("<Finish>2026-03-02T17:00:00</Finish><Unit>2</Unit>", "<Unit>2</Unit>");
+        String mismatchedTask = base.replace("<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>17321</ActualCost>",
+            "<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>99900</ActualCost>");
+        String mismatchedAssignment = base.replace("<ActualWork>PT8H0M0S</ActualWork><Cost>17321</Cost>",
+            "<ActualWork>PT8H0M0S</ActualWork><Cost>99900</Cost>");
+        List<String> fixtures = List.of(validProfile, missingDate, mismatchedTask, mismatchedAssignment);
+        List<String> expected = List.of("timephased", "timephased", "source 999.0", "source 999.0");
+        for (int i = 0; i < fixtures.size(); i++) {
+            Path file = directory.resolve("unsupported-" + i + ".xml");
+            java.nio.file.Files.writeString(file, fixtures.get(i));
+            byte[] original = java.nio.file.Files.readAllBytes(file);
+            if (i == 0) {
+                var source = new org.mpxj.reader.UniversalProjectReader().read(file.toFile());
+                var rows = source.getResourceAssignments().getFirst().getRawTimephasedActualCost();
+                assertEquals(1, rows.size());
+                assertEquals(173.21D, rows.getFirst().getTotalAmount().doubleValue(), 0.005D);
+            }
+            var importer = new MspImporter();
+            var error = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> importer.importProject(file.toString(), (value, label) -> {}));
+            assertTrue(error.getMessage().contains("ManualCostTask"), error.getMessage());
+            assertTrue(error.getMessage().contains(expected.get(i)), error.getMessage());
+            if (i != 2) assertTrue(error.getMessage().contains("ManualCostWorker"), error.getMessage());
+            org.junit.jupiter.api.Assertions.assertArrayEquals(original, java.nio.file.Files.readAllBytes(file));
+        }
+
+        Path automatic = directory.resolve("automatic.xml");
+        java.nio.file.Files.writeString(automatic, validProfile.replace("<EditableActualCosts>1</EditableActualCosts>",
+            "<EditableActualCosts>0</EditableActualCosts>"));
+        Project project = openXml(automatic);
+        assertTrue(!project.isManualActualCostMode());
+        assertEquals(400D, manualCostWorker(project).getActualCost(null), 0.005D);
+    }
+
+    @Test
+    void rejectedManualTaskTotalLeavesRegisteredOwnerAndHistoryUnchanged(@TempDir Path directory) throws Exception {
+        Path current = directory.resolve("current.xml");
+        java.nio.file.Files.writeString(current, manualActualCostXml()
+            .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>")
+            .replace("ManualCostWorker", "ExistingResource"));
+        Project owner = openXml(current);
+        var pool = owner.getResourcePool();
+        var factory = com.microproject.model.resource.ResourcePoolFactory.getInstance();
+        pool.addProject(owner);
+        factory.registerPool(pool);
+        try {
+            var resource = com.microproject.model.resource.ResourcePool.findResource("ExistingResource");
+            assertTrue(resource != null);
+            assertTrue(pool.getResourceList().stream().anyMatch(candidate -> candidate == resource));
+            var history = owner.getUndoController();
+            history.addEdit(new javax.swing.undo.AbstractUndoableEdit() {
+                @Override public String getPresentationName() { return "prior owner marker"; }
+            });
+            assertTrue(history.canUndo());
+            var dirty = owner.captureDirtyState();
+            long revision = owner.getMutationState().revision();
+            long poolRevision = pool.getCoordinationRevision();
+            String undo = history.getUndoPresentationName();
+
+            Path bad = directory.resolve("contradictory-manual.xml");
+            java.nio.file.Files.writeString(bad, manualActualCostXml()
+                .replace("<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>17321</ActualCost>",
+                    "<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>99900</ActualCost>"));
+            byte[] original = java.nio.file.Files.readAllBytes(bad);
+            var importer = new MicrosoftImporter();
+            importer.setProjectFactory(ProjectFactory.getInstance());
+            importer.setFileName(bad.toString());
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, importer::importFile);
+            assertTrue(failure.getMessage().contains("ManualCostTask"), failure.getMessage());
+            org.junit.jupiter.api.Assertions.assertSame(resource,
+                com.microproject.model.resource.ResourcePool.findResource("ExistingResource"));
+            assertTrue(com.microproject.model.resource.ResourcePool.findResource("ManualCostWorker") == null);
+            assertEquals(dirty, owner.captureDirtyState());
+            assertEquals(revision, owner.getMutationState().revision());
+            assertEquals(poolRevision, pool.getCoordinationRevision());
+            org.junit.jupiter.api.Assertions.assertSame(history, owner.getUndoController());
+            assertEquals(undo, history.getUndoPresentationName());
+            assertTrue(history.canUndo());
+            org.junit.jupiter.api.Assertions.assertArrayEquals(original, java.nio.file.Files.readAllBytes(bad));
+            assertTrue(!Environment.isImporting());
+        } finally {
+            pool.removeProject(owner);
+            factory.retireClosedPool(pool);
+        }
+    }
+
+    @Test
+    void tentativePoolFailureDoesNotDisplaceLaterPoolOrResurrectEarlierFailedPool(@TempDir Path directory) throws Exception {
+        Path current = directory.resolve("current.xml");
+        java.nio.file.Files.writeString(current, manualActualCostXml()
+            .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>")
+            .replace("ManualCostWorker", "ExistingResource"));
+        Project owner = openXml(current);
+        var resource = com.microproject.model.resource.ResourcePool.findResource("ExistingResource");
+        assertTrue(resource != null);
+        var first = com.microproject.model.resource.ResourcePool.createTentativePool("first",
+            new com.microproject.undo.DataFactoryUndoController());
+        var second = com.microproject.model.resource.ResourcePool.createTentativePool("second",
+            new com.microproject.undo.DataFactoryUndoController());
+        try {
+            var later = second.pool().newResourceInstance();
+            later.setName("LaterResource");
+            first.close();
+            org.junit.jupiter.api.Assertions.assertSame(later,
+                com.microproject.model.resource.ResourcePool.findResource("LaterResource"));
+            second.close();
+            org.junit.jupiter.api.Assertions.assertSame(resource,
+                com.microproject.model.resource.ResourcePool.findResource("ExistingResource"));
+        } finally {
+            first.close();
+            second.close();
+        }
+    }
+
+    @Test
+    void explicitZeroOnUnmappedAssignmentIsNotSilentlyDiscarded() throws Exception {
+        ProjectFile source = microsoftFile();
+        source.getProjectProperties().setEditableActualCosts(true);
+        var skipped = source.getResourceAssignments().getFirst();
+        skipped.getTask().setNull(true);
+        skipped.setActualCost(0D);
+        assertEquals(0D, skipped.getActualCost().doubleValue());
+        var importer = new MspImporter();
+        importer.mpxProjectFile = source;
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.lang.reflect.InvocationTargetException.class,
+            () -> load(importer));
+        assertTrue(failure.getCause() instanceof java.io.IOException, String.valueOf(failure.getCause()));
+        assertTrue(failure.getCause().getMessage().contains("Planned"), failure.getCause().getMessage());
+        assertTrue(failure.getCause().getMessage().contains("Travel"), failure.getCause().getMessage());
+    }
+
+    @Test
+    void tentativePoolRollbackCannotRestoreOwnerRetiredDuringImport(@TempDir Path directory) throws Exception {
+        Path fallbackFile = directory.resolve("fallback.xml");
+        Path priorFile = directory.resolve("prior.xml");
+        String ordinary = manualActualCostXml()
+            .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>");
+        java.nio.file.Files.writeString(fallbackFile, ordinary.replace("ManualCostWorker", "FallbackResource"));
+        java.nio.file.Files.writeString(priorFile, ordinary.replace("ManualCostWorker", "PriorResource"));
+        Project fallback = openXml(fallbackFile);
+        var fallbackPool = fallback.getResourcePool();
+        Project prior = openXml(priorFile);
+        var priorPool = prior.getResourcePool();
+        var factory = com.microproject.model.resource.ResourcePoolFactory.getInstance();
+        fallbackPool.addProject(fallback);
+        factory.registerPool(fallbackPool);
+        priorPool.addProject(prior);
+        factory.registerPool(priorPool);
+        try {
+            var expected = com.microproject.model.resource.ResourcePool.findResourceByName("FallbackResource", fallbackPool);
+            assertTrue(expected != null);
+            try (var provisional = com.microproject.model.resource.ResourcePool.createTentativePool("provisional",
+                    new com.microproject.undo.DataFactoryUndoController())) {
+                var temporary = provisional.pool().newResourceInstance();
+                temporary.setName("TemporaryResource");
+                priorPool.removeProject(prior);
+                factory.retireClosedPool(priorPool);
+                org.junit.jupiter.api.Assertions.assertSame(temporary,
+                    com.microproject.model.resource.ResourcePool.findResource("TemporaryResource"));
+            }
+            org.junit.jupiter.api.Assertions.assertSame(expected,
+                com.microproject.model.resource.ResourcePool.findResource("FallbackResource"));
+            assertTrue(com.microproject.model.resource.ResourcePool.findResource("PriorResource") == null);
+        } finally {
+            priorPool.removeProject(prior);
+            factory.retireClosedPool(priorPool);
+            fallbackPool.removeProject(fallback);
+            factory.retireClosedPool(fallbackPool);
+        }
+    }
+
+    private static String manualActualCostXml() {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Project xmlns="http://schemas.microsoft.com/project">
+              <SaveVersion>14</SaveVersion><ScheduleFromStart>1</ScheduleFromStart>
+              <StartDate>2026-03-02T08:00:00</StartDate><MinutesPerDay>480</MinutesPerDay>
+              <EditableActualCosts>1</EditableActualCosts>
+              <Tasks><Task><UID>1</UID><ID>1</ID><Name>ManualCostTask</Name><OutlineLevel>1</OutlineLevel>
+                <Start>2026-03-02T08:00:00</Start><Finish>2026-03-02T17:00:00</Finish>
+                <Duration>PT8H0M0S</Duration><PercentComplete>100</PercentComplete><PercentWorkComplete>100</PercentWorkComplete>
+                <Cost>17321</Cost><ActualStart>2026-03-02T08:00:00</ActualStart><ActualFinish>2026-03-02T17:00:00</ActualFinish>
+                <ActualDuration>PT8H0M0S</ActualDuration><ActualCost>17321</ActualCost><ActualWork>PT8H0M0S</ActualWork>
+                <RemainingCost>0</RemainingCost><RemainingWork>PT0H0M0S</RemainingWork><Work>PT8H0M0S</Work>
+              </Task></Tasks>
+              <Resources><Resource><UID>1</UID><ID>1</ID><Name>ManualCostWorker</Name><Type>1</Type>
+                <IsCostResource>0</IsCostResource><MaxUnits>1</MaxUnits><StandardRate>50</StandardRate><StandardRateFormat>2</StandardRateFormat>
+              </Resource></Resources>
+              <Assignments><Assignment><UID>1</UID><TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>
+                <PercentWorkComplete>100</PercentWorkComplete><ActualCost>17321</ActualCost>
+                <ActualFinish>2026-03-02T17:00:00</ActualFinish><ActualStart>2026-03-02T08:00:00</ActualStart>
+                <ActualWork>PT8H0M0S</ActualWork><Cost>17321</Cost>
+                <Finish>2026-03-02T17:00:00</Finish><RemainingCost>0</RemainingCost><RemainingWork>PT0H0M0S</RemainingWork>
+                <Start>2026-03-02T08:00:00</Start><Units>1</Units><Work>PT8H0M0S</Work>
+              </Assignment></Assignments>
+            </Project>
+            """;
+    }
+
+    private static Assignment manualCostWorker(Project project) {
+        for (NormalTask task : tasks(project))
+            if ("ManualCostTask".equals(task.getName()))
+                for (Object value : task.getAssignments())
+                    if (value instanceof Assignment a && "ManualCostWorker".equals(a.getResource().getName()))
+                        return a;
+        throw new AssertionError("Missing ManualCostTask/ManualCostWorker assignment");
+    }
+
+	@Test
+	void unsupportedManualCostExportsRefuseBeforePublishing(@TempDir Path directory) throws Exception {
+		Path xml = directory.resolve("manual.xml");
+		java.nio.file.Files.writeString(xml, manualActualCostXml());
+		Project project = openXml(xml);
+		assertTrue(project.isManualActualCostMode());
+		var mppFailure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+			() -> com.microproject.exchange.mpp.Mpp14Export.snapshot(project));
+		assertTrue(mppFailure.getMessage().contains("Manual actual costs"));
+		var raw = new org.mpxj.reader.UniversalProjectReader().read(xml.toFile());
+		assertTrue(raw.getProjectProperties().getEditableActualCosts());
+		var out = new java.io.ByteArrayOutputStream();
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+			() -> new com.microproject.exchange.mpp.Mpp14Writer().write(raw, out));
+		assertEquals(0, out.size());
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+			() -> new com.microproject.exchange.xlsx.MicroProjectXlsxWriter().writeMicroProjectProject(project, out));
+		assertEquals(0, out.size());
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+			() -> new com.microproject.exchange.xlsx.MicroProjectXlsxWriter().write(raw, out));
+		assertEquals(0, out.size());
+		var xlsx = new com.microproject.exchange.xlsx.MicroProjectXlsxWriter();
+		var existing = directory.resolve("existing.xlsx");
+		byte[] original = { 1, 2, 3, 4 };
+		java.nio.file.Files.write(existing, original);
+		for (boolean list : new boolean[] { false, true }) {
+			org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> {
+				if (list) xlsx.write(List.of(raw), existing.toFile()); else xlsx.write(raw, existing.toFile());
+			});
+			org.junit.jupiter.api.Assertions.assertArrayEquals(original, java.nio.file.Files.readAllBytes(existing));
+			Path missing = directory.resolve("missing-" + list + ".xlsx");
+			org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> {
+				if (list) xlsx.write(List.of(raw), missing.toString()); else xlsx.write(raw, missing.toString());
+			});
+			assertTrue(!java.nio.file.Files.exists(missing));
+		}
+		for (String extension : List.of("mpx", "pmxml", "planner", "json", "sdef", "xlsx")) {
+			Path destination = directory.resolve("existing." + extension);
+			java.nio.file.Files.write(destination, original);
+			var exporter = new MicrosoftImporter();
+			exporter.setProject(project);
+			exporter.setFileName(destination.toString());
+			org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, exporter::exportFile);
+			org.junit.jupiter.api.Assertions.assertArrayEquals(original, java.nio.file.Files.readAllBytes(destination));
+		}
+		assertEquals(173.21D, manualCostWorker(project).getActualCost(null), 0.005D);
+	}
+
 	private static Project load(MspImporter importer) throws Exception {
 		java.lang.reflect.Method load = MspImporter.class.getDeclaredMethod("importProject_", MspImporter.ProgressClosure.class);
 		load.setAccessible(true);

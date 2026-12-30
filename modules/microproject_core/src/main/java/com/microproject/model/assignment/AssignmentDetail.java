@@ -71,6 +71,8 @@ import com.microproject.util.DateTime;
  */
 public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable, Serializable, ContourTypes {// , Schedule {
 	static final long serialVersionUID = 867792734923243L;
+	/** Null denotes absence, not an explicitly entered zero. Copied with history detail. */
+	transient Double manualActualCost; // Native MPO stores this in MSPDI, not legacy POD.
 	transient Rate rate = new Rate(1.0D,TimeUnit.PERCENT); // units can never be 0!!!
  	double percentComplete = 0;
  	long duration = 0;
@@ -1263,6 +1265,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		target.importedRemainingWorkContour = importedRemainingWorkContour == null ? null
 			: (AbstractContour) importedRemainingWorkContour.clone();
 		target.importedAggregateWork = importedAggregateWork;
+		target.manualActualCost = manualActualCost;
 		target.historicalFlatWork = historicalFlatWork;
 		target.actualExceptionsCalendar = actualExceptionsCalendar;
 		target.intersectionCalendar = intersectionCalendar;

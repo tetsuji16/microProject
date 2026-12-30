@@ -1551,13 +1551,20 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * Time Distributed Fields
 	 **************************************************************************/
 	public boolean fieldHideCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(java.util.List.of(this), fieldContext, false, false);
+	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return fieldHideCost(fieldContext);
+	}
+	@Override
+	public boolean fieldHideAcwp(FieldContext context) {
+		return isFieldHidden(context) || TimeDistributedFieldVisibility.hasUnknownManualCost(java.util.List.of(this), context, true, true);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext) || getProject() != null && getProject().hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(java.util.List.of(this), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(java.util.List.of(this), fieldContext, true, false);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext) || getProject() != null && getProject().hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(java.util.List.of(this), fieldContext, true);

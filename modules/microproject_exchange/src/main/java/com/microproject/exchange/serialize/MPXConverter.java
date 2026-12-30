@@ -240,6 +240,7 @@ public class MPXConverter {
 		// forward schedule and loses a finish-scheduled project's semantics.
 		projectHeader.setScheduleFrom(project.isForward() ? ScheduleFrom.START : ScheduleFrom.FINISH);
 		projectHeader.setNewTasksAreManual(project.isNewTasksManual());
+		projectHeader.setEditableActualCosts(project.isManualActualCostMode());
 		projectHeader.setStartDate(toMpxDate(project.getStartDate()));
 		// In a native forward schedule the finish is a derived wall time, not an instant.
 		// Applying the host's offset can shift it on a DST Sunday, including on recovery.
@@ -854,6 +855,11 @@ private static int autoId = 0;
 		mpxTask.setConstraintType(ConstraintType.getInstance(sourceTask.getConstraintType()));
 		mpxTask.setConstraintDate(toMpxDate(sourceTask.getConstraintDate()));
 		mpxTask.setPriority(Priority.getInstance(sourceTask.getPriority()));
+		if (sourceTask.getProject().isManualActualCostMode()) {
+			mpxTask.setActualCost(sourceTask.getActualCost(null));
+			mpxTask.setRemainingCost(sourceTask.getRemainingCost(null));
+			mpxTask.setCost(sourceTask.getCost(null));
+		}
 		mpxTask.setFixedCost(sourceTask.getFixedCost());
 		mpxTask.setFixedCostAccrual(AccrueType.getInstance(sourceTask.getFixedCostAccrual()));
 		mpxTask.setMilestone(sourceTask.isMarkTaskAsMilestone());

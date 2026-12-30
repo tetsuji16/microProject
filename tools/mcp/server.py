@@ -97,7 +97,18 @@ def archive_parts(stream):
 		require(read("mimetype", 128) == b"application/vnd.microproject.openproject")
 		manifest = parse_xml(read("META-INF/manifest.xml", 512 * 1024))
 		require(manifest.tag == "manifest" and manifest.get("format") == "mpof")
-		require(re.fullmatch(r"[123]\.[0-9]{1,4}", manifest.get("formatVersion", "")))
+		version = manifest.get("formatVersion", "")
+		require(re.fullmatch(r"[1234]\.[0-9]{1,4}", version))
+		manual_marker = "microproject/manual-actual-costs-v1"
+		if version.startswith("4."):
+			# The protected profile changes cost semantics, not the saved task,
+			# resource and dependency snapshot exposed by these read-only tools.
+			marker = read(manual_marker, 128)
+			require(marker == b"manual-actual-costs:1\n")
+			entries = [entry for entry in manifest.findall("entry") if entry.get("path") == manual_marker]
+			require(len(entries) == 1 and entries[0].get("sha256") == hashlib.sha256(marker).hexdigest())
+		else:
+			require(manual_marker not in archive.namelist())
 		require(manifest.get("projectEntry") == "content.xml")
 		content = read("content.xml", XML_MAX)
 		require(hashlib.sha256(content).hexdigest() == manifest.get("projectSha256"))

@@ -10897,4 +10897,99 @@ class MpoFileImporterTest {
 		return new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8)
 				.replaceFirst("(?s).*documentId=\\\"([0-9a-f-]{36})\\\".*", "$1");
 	}
+
+	@Test
+	void manualCostNativeProfileProtectsBothArchivePartsAndEmbeddedChildren(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project child = projectForRoundTrip();
+		child.setManualActualCostMode(true);
+		File childFile = dir.resolve("manual-child.mpo").toFile();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(child, out));
+		byte[] childBytes = out.toByteArray();
+		Files.write(childFile.toPath(), childBytes);
+		Map<String, byte[]> parts = readEntries(childBytes);
+		ManifestData manifest = MpoManifest.readManifest(parts.get(MpoFileImporter.MANIFEST_ENTRY),
+			parts.get(MpoFileImporter.PROJECT_ENTRY));
+		assertEquals("4.0", manifest.formatVersion());
+		assertEquals("4.0", MpoManifest.validateMeta(parts.get(MpoFileImporter.META_ENTRY)));
+		assertEquals(MpoFileImporter.sha256(parts.get(MpoFormatVersion.MANUAL_COST_ENTRY)),
+			manifest.checksums().get(MpoFormatVersion.MANUAL_COST_ENTRY));
+		assertTrue(loadFromBytes(childBytes).isManualActualCostMode());
+		parts.put(MpoFormatVersion.MANUAL_COST_ENTRY, new byte[] { 42 });
+		updateEntryChecksum(parts, MpoFormatVersion.MANUAL_COST_ENTRY);
+		byte[] tampered = zip(parts).toByteArray();
+		assertThrows(IOException.class, () -> readFromBytes(tampered));
+
+		Project master = projectForRoundTrip();
+		master.setMaster(true);
+		addEmbeddedReference(master, child, childFile);
+		out.reset();
+		assertTrue(new MpoFileImporter().saveProject(master, out));
+		parts = readEntries(out.toByteArray());
+		manifest = MpoManifest.readManifest(parts.get(MpoFileImporter.MANIFEST_ENTRY),
+			parts.get(MpoFileImporter.PROJECT_ENTRY));
+		assertEquals("4.0", manifest.formatVersion());
+		assertEquals("4.0", MpoManifest.validateMeta(parts.get(MpoFileImporter.META_ENTRY)));
+		Project reopenedMaster = loadFromBytes(out.toByteArray());
+		assertFalse(reopenedMaster.isManualActualCostMode());
+		File extracted = new File(findSubproject(reopenedMaster).getSubprojectFile());
+		assertTrue(extracted.isFile());
+		assertTrue(loadFromBytes(Files.readAllBytes(extracted.toPath())).isManualActualCostMode());
+	}
+
+	@Test
+	void manuallyEnabledDocumentCanReturnToOrdinaryNativeProfile() throws Exception {
+		Project project = projectForRoundTrip();
+		project.setManualActualCostMode(true);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, out));
+		Project reopened = loadFromBytes(out.toByteArray());
+		assertTrue(reopened.isManualActualCostMode());
+		reopened.setManualActualCostMode(false);
+		out.reset();
+		assertTrue(new MpoFileImporter().saveProject(reopened, out));
+		Map<String, byte[]> parts = readEntries(out.toByteArray());
+		assertFalse(parts.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY));
+		assertEquals("2.0", MpoManifest.readManifest(parts.get(MpoFileImporter.MANIFEST_ENTRY),
+			parts.get(MpoFileImporter.PROJECT_ENTRY)).formatVersion());
+		assertEquals("2.0", MpoManifest.validateMeta(parts.get(MpoFileImporter.META_ENTRY)));
+		assertFalse(loadFromBytes(out.toByteArray()).isManualActualCostMode());
+	}
+
+	@Test
+	void legacyEmbeddedManualHeaderAlsoPromotesParentWithoutChangingChild(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project child = projectForRoundTrip();
+		child.setManualActualCostMode(true);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(child, out));
+		Map<String, byte[]> parts = readEntries(out.toByteArray());
+		parts.remove(MpoFormatVersion.MANUAL_COST_ENTRY);
+		var manifest = MpoXmlRewriter.parse(parts.get(MpoFileImporter.MANIFEST_ENTRY));
+		manifest.getDocumentElement().setAttribute("formatVersion", "2.0");
+		var entries = manifest.getElementsByTagName("entry");
+		for (int index = entries.getLength() - 1; index >= 0; index--) {
+			var entry = (org.w3c.dom.Element) entries.item(index);
+			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(entry.getAttribute("path")))
+				entry.getParentNode().removeChild(entry);
+		}
+		parts.put(MpoFileImporter.MANIFEST_ENTRY, MpoXmlRewriter.serialize(manifest));
+		parts.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(parts).getBytes(StandardCharsets.UTF_8));
+		updateEntryChecksum(parts, MpoFileImporter.META_ENTRY);
+		byte[] legacy = zip(parts).toByteArray();
+		assertTrue(loadFromBytes(legacy).isManualActualCostMode());
+		File childFile = dir.resolve("legacy-manual.mpo").toFile();
+		Files.write(childFile.toPath(), legacy);
+		Project master = projectForRoundTrip();
+		master.setMaster(true);
+		addEmbeddedReference(master, child, childFile);
+		out.reset();
+		assertTrue(new MpoFileImporter().saveProject(master, out));
+		parts = readEntries(out.toByteArray());
+		assertEquals("4.0", MpoManifest.readManifest(parts.get(MpoFileImporter.MANIFEST_ENTRY),
+			parts.get(MpoFileImporter.PROJECT_ENTRY)).formatVersion());
+		assertArrayEquals(legacy, Files.readAllBytes(childFile.toPath()));
+	}
+
 }

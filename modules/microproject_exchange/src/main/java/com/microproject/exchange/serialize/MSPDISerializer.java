@@ -395,6 +395,19 @@ public class MSPDISerializer {
 			else saveTasks(project, projectFile, resourceMap);
 	        if (job!=null) job.setProgress(0.7f);
 
+			for (Assignment source : exportedAssignments.values()) {
+				if (source.usesManualActualCost() != project.isManualActualCostMode())
+					throw new IOException("Mixed manual and automatic actual costs cannot be represented in one project XML.");
+			}
+			if (project.isManualActualCostMode()) {
+				for (var row : exportedAssignments.entrySet()) {
+					Assignment source = row.getValue();
+					ResourceAssignment target = row.getKey();
+					target.setActualCost(source.getManualActualCost());
+					target.setRemainingCost(source.getRemainingCost(null));
+					target.setCost(source.getCost(null));
+				}
+			}
 			exportedResources = resourceMap;
 			return projectFile;
         } finally {
@@ -704,6 +717,7 @@ public class MSPDISerializer {
 				&& taskBaselineTotalCosts.isEmpty() && taskBaselineWork.isEmpty() && zeroUnassignedTaskWork.isEmpty()
 				&& materialAssignments.isEmpty() && materialResources.isEmpty()
 				&& exactWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()
+				&& !data.getProjectProperties().getEditableActualCosts()
 				&& !hasWorkRates(data)) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
@@ -760,9 +774,18 @@ public class MSPDISerializer {
 			throw new IOException("MSPDI output omitted a task with baseline total cost");
 		Set<String> seenMaterialAssignments = new HashSet<>();
 		Map<String, Assignment> exportedByUid = exportedAssignmentsByUid();
+		Set<String> manualCosts = new HashSet<>();
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
 			org.w3c.dom.Element assignmentNode = (org.w3c.dom.Element) assignmentNodes.item(index);
 			String uid = childText(assignmentNode, "UID");
+			Assignment sourceAssignment = exportedByUid.get(uid);
+			if (data.getProjectProperties().getEditableActualCosts() && sourceAssignment != null) {
+				Double amount = sourceAssignment.getManualActualCost();
+				if (amount != null) {
+					if (!manualCosts.add(uid)) throw new IOException("Duplicate manual cost assignment UID");
+					writeManualActualCost(assignmentNode, amount);
+				}
+			}
 			Assignment material = materialAssignments.get(uid);
 			if (material != null) {
 				if (!seenMaterialAssignments.add(uid))
@@ -788,6 +811,12 @@ public class MSPDISerializer {
 			for (Map.Entry<Integer, Assignment.BaselineValues> zeroWork : zeroWorkSlots.entrySet()) {
 				int slot = zeroWork.getKey().intValue();
 				preserveExplicitZeroBaselineWork(document, assignmentNode, slot);
+			}
+		}
+		if (data.getProjectProperties().getEditableActualCosts()) {
+			for (var entry : exportedByUid.entrySet()) {
+				if (entry.getValue().getManualActualCost() != null && !manualCosts.contains(entry.getKey()))
+					throw new IOException("MSPDI output omitted a manual cost assignment");
 			}
 		}
 		if (!seenMaterialAssignments.equals(materialAssignments.keySet()))
@@ -856,6 +885,22 @@ public class MSPDISerializer {
 		transformer.transform(new javax.xml.transform.dom.DOMSource(document),
 			new javax.xml.transform.stream.StreamResult(result));
 		return result.toByteArray();
+	}
+
+	/** MPXJ omits numeric zero; an authored zero must be distinguished from no value. */
+	private static void writeManualActualCost(org.w3c.dom.Element node, double amount) throws IOException {
+		List<org.w3c.dom.Element> fields = directChildren(node, "ActualCost");
+		if (fields.size() > 1) throw new IOException("Duplicated actual cost");
+		org.w3c.dom.Element field;
+		if (fields.isEmpty()) {
+			field = node.getOwnerDocument().createElementNS(node.getNamespaceURI(), "ActualCost");
+			// ActualCost follows the assignment identifiers and PercentWorkComplete.
+			org.w3c.dom.Element before = childElement(node, "PercentWorkComplete");
+			if (before == null) before = childElement(node, "ResourceUID");
+			if (before == null) throw new IOException("Missing manual cost assignment identity");
+			node.insertBefore(field, before.getNextSibling());
+		} else field = fields.getFirst();
+		field.setTextContent(BigDecimal.valueOf(amount).movePointRight(2).toPlainString());
 	}
 
 	/** Restore full precision in existing native XML fields the external writer shortens. */

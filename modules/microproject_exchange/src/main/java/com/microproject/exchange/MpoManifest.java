@@ -96,8 +96,8 @@ final class MpoManifest {
 	static void requireReadableFormatVersion(String value) throws IOException {
 		if (value == null || value.isBlank()) throw new IOException("MPOF manifest is missing formatVersion");
 		MpoFormatVersion version = MpoFormatVersion.parse(value);
-		if (!version.isReadableBy(MpoFormatVersion.HISTORICAL_FLAT)) {
-			throw new IOException("Unsupported MPOF format version " + value + "; this build reads 1.x, 2.x and historical flat 3.x");
+		if (!version.isReadableBy(MpoFormatVersion.MANUAL_ACTUAL_COSTS)) {
+			throw new IOException("Unsupported MPOF format version " + value + "; this build reads 1.x, 2.x, historical flat 3.x and manual actual costs 4.x");
 		}
 	}
 	static void validateManifest(String manifest, byte[] projectXml) throws IOException {
@@ -139,6 +139,9 @@ final class MpoManifest {
 				} else throw new IOException("Unsupported MPOF manifest entry: " + child.getTagName());
 			}
 			requireProfile(formatVersion, checksums.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY));
+			boolean manualProfile = MpoFormatVersion.parse(formatVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major();
+			if (manualProfile != checksums.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY))
+				throw new IOException("MPOF manual actual costs profile requires a checksummed marker");
 			String sharedResourcePoolPath = root.getAttribute("sharedResourcePoolPath");
 			return new ManifestData(formatVersion, documentId.isBlank() ? null : documentId, projectUniqueId, statusDate,
 				sharedResourcePoolProjectId,
@@ -153,13 +156,17 @@ final class MpoManifest {
 		String formatVersion = MpoFileImporter.text(root, "formatVersion");
 		requireReadableFormatVersion(formatVersion);
 		requireProfile(formatVersion, false); // Draft JSON has no entry checksums.
+		if (MpoFormatVersion.parse(formatVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
+			throw new IOException("MPOF manual actual costs profile requires an XML manifest");
 		if (!MpoFileImporter.sha256(projectXml).equals(MpoFileImporter.text(root, "projectSha256"))) throw new IOException("content.xml checksum does not match its draft MPOF manifest");
 		String documentId = root.path("documentId").isTextual() ? root.path("documentId").textValue() : null;
 		Long projectUniqueId = root.path("projectUniqueId").canConvertToLong() ? Long.valueOf(root.path("projectUniqueId").longValue()) : null;
 		return new ManifestData(formatVersion, documentId, projectUniqueId, null, null, null, java.util.List.of(), java.util.Map.of());
 	}
 	private static void requireProfile(String version, boolean hasHistoricalSource) throws IOException {
-		if ((MpoFormatVersion.parse(version).major() == MpoFormatVersion.HISTORICAL_FLAT.major()) != hasHistoricalSource)
+		int major = MpoFormatVersion.parse(version).major();
+		if (major != MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
+				&& (major == MpoFormatVersion.HISTORICAL_FLAT.major()) != hasHistoricalSource)
 			throw new IOException("Unsupported MPOF format version " + version
 				+ " for this archive: only 3.x requires a checksummed historical flat source");
 	}
@@ -169,8 +176,18 @@ final class MpoManifest {
 			byte[] draftOperations, byte[] taskIdentities, byte[] projectXml,
 			java.util.Map<String, byte[]> extensions) throws IOException {
 		boolean historical = extensions.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY);
+		MpoFormatVersion.validateManualMarker(manifest.formatVersion(), extensions);
+		if (historical && MpoFormatVersion.parse(manifest.formatVersion()).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
+				&& !manifest.checksums().containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY))
+			throw new IOException("MPOF historical flat source requires a checksum");
 		requireProfile(manifest.formatVersion(), historical);
-		if (meta != null) requireProfile(validateMeta(meta), historical);
+		if (meta != null) {
+			String metaVersion = validateMeta(meta);
+			requireProfile(metaVersion, historical);
+			if ((MpoFormatVersion.parse(metaVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
+					!= (MpoFormatVersion.parse(manifest.formatVersion()).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()))
+				throw new IOException("MPOF manifest and metadata manual cost versions disagree");
+		}
 		if (manifest.checksums().isEmpty()) return; // Older MPOF versions only checksum content.xml and children.
 		java.util.Map<String, byte[]> actual = new java.util.LinkedHashMap<>();
 		if (mimetype != null) actual.put(MpoFileImporter.MIMETYPE_ENTRY, mimetype);

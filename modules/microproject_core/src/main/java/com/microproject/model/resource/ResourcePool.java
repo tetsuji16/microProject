@@ -73,15 +73,25 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 	private transient volatile long coordinationRevision;
 	private WorkingCalendar defaultCalendar;
     private static volatile ResourcePool globalPool;
+    private static final java.util.Set<TentativePool> tentativePools =
+        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     static synchronized void retireGlobalPool(ResourcePool retired, ResourcePool replacement) {
         if (globalPool == retired) globalPool = replacement;
+        // A predecessor can close while a provisional import is current.
+        // Never revive the retired owner on a later abort.
+        for (TentativePool token : tentativePools)
+            if (token.previous == retired) token.previous = replacement;
     }
 	private static synchronized void setGlobalPool(ResourcePool pool) {
 		globalPool = pool;
 	}
 	protected ResourcePool(String name,DataFactoryUndoController undo) {
+		this(name, undo, true);
+	}
+
+	private ResourcePool(String name, DataFactoryUndoController undo, boolean publish) {
 		this.name = name;
-		setGlobalPool(this);
+		if (publish) setGlobalPool(this);
 		defaultCalendar = CalendarService.getInstance().getDefaultInstance();
 		undoController=undo;
 		
@@ -92,6 +102,66 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 		return pool;
 	}
 	
+	/**
+	 * Scope a provisional importer pool that may be rejected before document
+	 * admission. An abort restores the exact predecessor only while the
+	 * provisional pool is still current. It cannot displace a later owner.
+	 */
+	public static TentativePool createTentativePool(String name, DataFactoryUndoController undo) {
+		ResourcePool pool = new ResourcePool(name, undo, false);
+		TentativePool token;
+		synchronized (ResourcePool.class) {
+			token = new TentativePool(pool, globalPool);
+			tentativePools.add(token);
+			globalPool = pool;
+		}
+		try {
+			pool.initializeOutlines();
+			return token;
+		} catch (RuntimeException | Error failure) {
+			token.close();
+			throw failure;
+		}
+	}
+
+	public static final class TentativePool implements AutoCloseable {
+		private final ResourcePool pool;
+		private ResourcePool previous;
+		private boolean closed;
+		private boolean committed;
+
+		private TentativePool(ResourcePool pool, ResourcePool previous) {
+			this.pool = pool;
+			this.previous = previous;
+		}
+
+		public ResourcePool pool() { return pool; }
+
+		public void commit() {
+			synchronized (ResourcePool.class) {
+				if (closed) throw new IllegalStateException("Tentative resource pool already closed");
+				committed = true;
+			}
+		}
+
+		@Override
+		public void close() {
+			synchronized (ResourcePool.class) {
+				if (closed) return;
+				closed = true;
+				tentativePools.remove(this);
+				if (!committed) {
+					// Rewrite only live tokens; a closed token never leaves a
+					// persistent retention chain in a retired model.
+					for (TentativePool token : tentativePools)
+						if (token.previous == pool) token.previous = previous;
+					if (globalPool == pool) globalPool = previous;
+				}
+				previous = null;
+			}
+		}
+	}
+
     private transient HashMap<Long,Resource> idMap = null;
 	public Resource findById(long id) {
 		return ProjectMutationState.coordinated(() -> {

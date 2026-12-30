@@ -46,6 +46,8 @@ public final class Mpp14Writer implements ProjectWriter {
 	}
 
 	private static byte[] encode(ProjectFile project) throws IOException {
+		if (project.getProjectProperties().getEditableActualCosts())
+			throw new IOException("Manual actual costs are not supported by experimental MPP export; save as MPO or XML.");
 		Map<String, byte[]> streams = new HashMap<>();
 		try {
 			Mpp14Properties.encode(project, streams);

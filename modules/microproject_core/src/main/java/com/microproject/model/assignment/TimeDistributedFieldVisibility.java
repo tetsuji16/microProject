@@ -11,6 +11,21 @@ public final class TimeDistributedFieldVisibility {
 	private TimeDistributedFieldVisibility() {
 	}
 
+	/** A scalar manual cost cannot be apportioned, including inside mixed-owner rollups. */
+	public static boolean hasUnknownManualCost(Iterable<?> children, FieldContext context, boolean actual, boolean earnedValue) {
+		var pending = new java.util.ArrayDeque<Object>();
+		for (Object child : children) if (child != null) pending.add(child);
+		var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());
+		while (!pending.isEmpty()) {
+			Object child = pending.removeLast();
+			if (!visited.add(child)) continue;
+			if (child instanceof Assignment assignment && assignment.hasUnknownManualCost(context, earnedValue)) return true;
+			if (child instanceof com.microproject.model.task.NormalTask task)
+				for (Object value : task.aggregateVisibilityChildren(actual)) if (value != null) pending.add(value);
+		}
+		return false;
+	}
+
 	public static boolean hasAggregateOwner(Object value) {
 		if (value instanceof Assignment assignment) return assignment.getImportedAggregateWork() != null;
 		if (value instanceof com.microproject.model.task.Project project) return project.hasImportedAggregateWork();

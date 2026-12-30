@@ -30,11 +30,13 @@ final class MpoExternalMerge {
 		java.util.List<EmbeddedProject> embeddedProjects = MpoEmbeddedProjects.readEmbeddedProjects(metadata.embeddedSources());
 		java.util.LinkedHashMap<String, byte[]> archiveEntries = new java.util.LinkedHashMap<>();
 		archiveEntries.put(MpoFileImporter.MIMETYPE_ENTRY, MpoFormatIdentifiers.WRITE_AND_READ_MIME_TYPE.getBytes(StandardCharsets.US_ASCII));
-		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(capture.entries()).getBytes(StandardCharsets.UTF_8));
+		archiveEntries.put(MpoFileImporter.META_ENTRY, new byte[0]);
 		archiveEntries.put(MpoFileImporter.PROJECT_ENTRY, projectXml);
 		for (EmbeddedProject embedded : embeddedProjects)
 			archiveEntries.put(embedded.entryName(), embedded.contents());
 		archiveEntries.putAll(capture.entries());
+		MpoFormatVersion.protectManualCosts(archiveEntries, projectXml, embeddedProjects);
+		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(archiveEntries).getBytes(StandardCharsets.UTF_8));
 		byte[] origin = archiveEntries.get(MpoNativeOrigin.ENTRY);
 		if (origin != null)
 			archiveEntries.put(MpoNativeOrigin.ENTRY, MpoNativeOrigin.seal(origin, projectXml));
