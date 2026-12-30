@@ -91,11 +91,30 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 
 	}
     public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-        for (Iterator<?> iterator = compositeEvent.getNodeEvents().iterator(); iterator.hasNext();){
-            CacheEvent event = (CacheEvent) iterator.next();
-            ArrayList<CacheInterval> intervals = new ArrayList<>(event.getIntervalCount());
-            event.forIntervals(obj -> intervals.add((CacheInterval) obj));
-            fireIntervalEvents(event.getType(), intervals);
+        // The tables showing this model keep their selection across the whole update, not interval by interval.
+        ArrayList<Runnable> finishers = new ArrayList<>();
+        try {
+            for (javax.swing.event.TableModelListener listener : getTableModelListeners())
+                if (listener instanceof CommonSpreadSheet sheet)
+                    finishers.add(sheet.beginProjectionUpdate());
+            for (Iterator<?> iterator = compositeEvent.getNodeEvents().iterator(); iterator.hasNext();){
+                CacheEvent event = (CacheEvent) iterator.next();
+                ArrayList<CacheInterval> intervals = new ArrayList<>(event.getIntervalCount());
+                event.forIntervals(obj -> intervals.add((CacheInterval) obj));
+                fireIntervalEvents(event.getType(), intervals);
+            }
+        } finally {
+            runAll(finishers.iterator());
+        }
+    }
+
+    /** Runs every step even when one fails, so that no table is left waiting for the end of the update. */
+    private static void runAll(Iterator<Runnable> steps) {
+        if (!steps.hasNext()) return;
+        try {
+            steps.next().run();
+        } finally {
+            runAll(steps);
         }
     }
 

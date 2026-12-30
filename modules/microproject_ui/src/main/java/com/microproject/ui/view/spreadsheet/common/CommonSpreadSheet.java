@@ -344,7 +344,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.valueChanged(event);
 		if (rowHeader != null)
 			rowHeader.repaint();
-		if (!event.getValueIsAdjusting())
+		if (!event.getValueIsAdjusting() && !projectionUpdateInProgress)
 			rememberSelectedRowIdentities();
 	}
 
@@ -353,6 +353,9 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	private Object[] rememberedIdentities = new Object[0];
 	/** What the row that Shift+click extends from showed, or null when that row was not selected. */
 	private Object rememberedAnchor;
+	private long rememberedTopologyRevision = -1L;
+	/** True only inside {@link #beginProjectionUpdate()} and its finisher, while rows and selection disagree. */
+	private boolean projectionUpdateInProgress;
 
 	private void rememberSelectedRowIdentities() {
 		int[] rows = getSelectedRows();
@@ -365,6 +368,103 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		rememberedIdentities = identities;
 		int anchor = java.util.Arrays.binarySearch(rows, getSelectionModel().getAnchorSelectionIndex());
 		rememberedAnchor = anchor < 0 ? null : identities[anchor];
+		rememberedTopologyRevision = projectionTopologyRevision();
+	}
+
+	private long projectionTopologyRevision() {
+		NodeModelCache cache = getCache();
+		return cache == null || cache.getVisibleNodes() == null ? -1L
+				: cache.getVisibleNodes().getProjectionIndex().topologyRevision();
+	}
+
+	/**
+	 * Called by the model before it reports the rows of one cache update. While those rows are reported one
+	 * interval at a time the selected indexes do not yet match the table, so selection listeners are not told.
+	 * The returned step must run when all rows have been reported, also after a failure: it selects the same
+	 * items again and tells the listeners once. A value update that leaves the rows in place does nothing.
+	 */
+	Runnable beginProjectionUpdate() {
+		if (projectionUpdateInProgress || getSelectedRowCount() == 0
+				|| projectionTopologyRevision() == rememberedTopologyRevision)
+			return () -> {};
+		SelectionSnapshot snapshot = captureSelection();
+		projectionUpdateInProgress = true;
+		return () -> {
+			try {
+				if (snapshot != null) {
+					clearSelection();
+					if (snapshot.headerColumns() && snapshot.columns().length > 0)
+						restoreColumnAndAllRows(snapshot.columns()[0]);
+					else
+						restoreSelection(snapshot);
+					rememberSelectedRowIdentities();
+				}
+			} finally {
+				projectionUpdateInProgress = false;
+			}
+			com.microproject.ui.view.spreadsheet.selection.event.SpreadSheetNodeSelectionListener
+					.publishCurrentSelection(this);
+		};
+	}
+
+	/** The selection by what its rows show; columns do not move when rows do, so they stay indexes. */
+	private record SelectionSnapshot(Object[] identities, Object anchor, Object lead, Object active,
+			int[] columns, int columnAnchor, int columnLead, int activeColumn, boolean explicitRange,
+			boolean headerColumns, boolean rowHeader) {
+	}
+
+	/** @return null when what the selected rows showed is not known. */
+	private SelectionSnapshot captureSelection() {
+		// The model may already show the new order, so the identities were remembered with the selection.
+		int[] rows = getSelectedRows();
+		Object[] identities = rememberedIdentities;
+		if (!hasSelectionModel() || !java.util.Arrays.equals(rows, rememberedRows))
+			return null;
+		int activeRow = getSelection().getActiveRow();
+		int rowAnchor = getSelectionModel().getAnchorSelectionIndex(), rowLead = getSelectionModel().getLeadSelectionIndex();
+		Object activeIdentity = null, anchorIdentity = null, leadIdentity = null;
+		for (int i = 0; i < rows.length; i++) {
+			if (identities[i] == null) return null;
+			if (rows[i] == activeRow) activeIdentity = identities[i];
+			if (rows[i] == rowAnchor) anchorIdentity = identities[i];
+			if (rows[i] == rowLead) leadIdentity = identities[i];
+		}
+		return new SelectionSnapshot(identities, anchorIdentity, leadIdentity, activeIdentity, getSelectedColumns(),
+				getColumnModel().getSelectionModel().getAnchorSelectionIndex(),
+				getColumnModel().getSelectionModel().getLeadSelectionIndex(), getSelection().getActiveColumn(),
+				getSelection().hasExplicitCellRange(), headerColumnSelectionActive, rowHeaderSelectionActive);
+	}
+
+	/** Selects the snapshot's surviving items where they are now; a removed item is not replaced. */
+	private void restoreSelection(SelectionSnapshot snapshot) {
+		java.util.Map<Object, Integer> viewRows = new java.util.IdentityHashMap<>();
+		for (int row = 0, rowCount = getRowCount(); row < rowCount; row++) {
+			Object identity = rowIdentity(row);
+			if (identity != null) viewRows.putIfAbsent(identity, row);
+		}
+		int[] restored = new int[snapshot.identities().length];
+		for (int i = 0; i < restored.length; i++)
+			restored[i] = viewRows.getOrDefault(snapshot.identities()[i], -1);
+		restoreSelectedRows(restored);
+		if (getSelectedRowCount() == 0)
+			return;
+		var columnModel = getColumnModel().getSelectionModel();
+		for (int column : snapshot.columns())
+			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
+		// Re-adding intervals moves the endpoints. Restore only still-selected
+		// identities, without selecting additional cells or changing the range mode.
+		SheetSelectionShape.restoreEndpoints(getSelectionModel(),
+			viewRows.getOrDefault(snapshot.anchor(), -1), viewRows.getOrDefault(snapshot.lead(), -1));
+		SheetSelectionShape.restoreEndpoints(columnModel, snapshot.columnAnchor(), snapshot.columnLead());
+		headerColumnSelectionActive = snapshot.headerColumns();
+		rowHeaderSelectionActive = snapshot.rowHeader();
+		int activeColumn = snapshot.activeColumn();
+		if (snapshot.active() == null || activeColumn < 0 || activeColumn >= getColumnCount())
+			return;
+		// When the active item itself is gone, the active cell stays in its column within what is still selected.
+		int activeRow = viewRows.getOrDefault(snapshot.active(), getSelectionModel().getMaxSelectionIndex());
+		if (snapshot.explicitRange()) getSelection().setActiveCellInRange(activeRow, activeColumn);
+		else getSelection().setActiveCell(activeRow, activeColumn);
 	}
 
 	/**
@@ -1783,6 +1883,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return selectionNodeListenerList.getListeners(SelectionNodeListener.class);
 	}
 	public void fireContentsChanged(Object source, List<? extends Node> nodes, Node currentNode) {
+		if (projectionUpdateInProgress) return;
 		Object[] listeners = selectionNodeListenerList.getListenerList();
 		SelectionNodeEvent e = null;
 		for (int i = listeners.length - 2; i >= 0; i -= 2) {
@@ -2168,11 +2269,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return ++deferredSelectionRestoreRevision;
 	}
 
-	/** Identifies the most recently admitted history-projection repair. */
-	public final long deferredSelectionRestoreRevision() {
-		return deferredSelectionRestoreRevision;
-	}
-
 	public final boolean ownsDeferredSelectionRestore(long revision) {
 		return deferredSelectionRestoreRevision == revision;
 	}
@@ -2246,75 +2342,19 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	public void tableChanged(javax.swing.event.TableModelEvent event) {
 		// JTable already shifts selected rows on insertion. Replaying the selection
 		// during outline expansion can select the newly visible children too.
-		if (event == null || event.getType() == javax.swing.event.TableModelEvent.INSERT
-				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 || !hasSelectionModel()) {
-			super.tableChanged(event);
-			return;
-		}
-		int rowCount = getRowCount();
-		// Rows are matched by what they showed before the update, never by position: an update that
-		// reorders rows must not move the selection onto the task that took the old index. By the time
-		// the table hears of the update the model already shows the new order, so the identities were
-		// remembered when the selection was made.
-		int[] rows = getSelectedRows();
-		Object[] identities = rememberedIdentities;
-		if (!java.util.Arrays.equals(rows, rememberedRows)) {
-			super.tableChanged(event);
-			return;
-		}
-		for (Object identity : identities) {
-			if (identity == null) {
-				super.tableChanged(event);
-				return;
-			}
-		}
-		int[] columns = getSelectedColumns();
-		int columnAnchor = getColumnModel().getSelectionModel().getAnchorSelectionIndex();
-		int columnLead = getColumnModel().getSelectionModel().getLeadSelectionIndex();
-		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
-		boolean explicitRange = getSelection().hasExplicitCellRange();
-		int rowAnchor = getSelectionModel().getAnchorSelectionIndex(), rowLead = getSelectionModel().getLeadSelectionIndex();
-		Object activeIdentity = null, anchorIdentity = null, leadIdentity = null;
-		for (int i = 0; i < rows.length; i++) {
-			if (rows[i] == activeRow) activeIdentity = identities[i];
-			if (rows[i] == rowAnchor) anchorIdentity = identities[i];
-			if (rows[i] == rowLead) leadIdentity = identities[i];
-		}
-		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
+		// A cache update is restored as a whole by beginProjectionUpdate's finisher.
+		SelectionSnapshot snapshot = projectionUpdateInProgress || event == null
+				|| event.getType() == javax.swing.event.TableModelEvent.INSERT
+				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 ? null : captureSelection();
+		int rowCount = snapshot == null ? 0 : getRowCount();
 		super.tableChanged(event);
+		// Rows are matched by what they showed before the update, never by position: an update that
+		// reorders rows must not move the selection onto the task that took the old index.
 		// On deletion, keep only surviving identities. On update, repair only a cleared selection.
-		if (!hasSelectionModel() || getRowCount() != rowCount
+		if (snapshot == null || !hasSelectionModel() || getRowCount() != rowCount
 				|| (event.getType() == javax.swing.event.TableModelEvent.UPDATE && getSelectedRowCount() != 0))
 			return;
-		java.util.Map<Object, Integer> viewRows = new java.util.IdentityHashMap<>();
-		for (int row = 0; row < rowCount; row++) {
-			Object identity = rowIdentity(row);
-			if (identity != null) viewRows.putIfAbsent(identity, row);
-		}
-		var columnModel = getColumnModel().getSelectionModel();
-		int restoredActive = -1;
-		int[] restored = new int[identities.length];
-		for (int i = 0; i < identities.length; i++) {
-			Integer row = viewRows.get(identities[i]);
-			restored[i] = row == null ? -1 : row;
-			if (row != null && identities[i] == activeIdentity) restoredActive = row;
-		}
-		restoreSelectedRows(restored);
-		if (getSelectedRowCount() == 0)
-			return;
-		for (int column : columns)
-			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
-		// Re-adding intervals moves the endpoints. Restore only still-selected
-		// identities, without selecting additional cells or changing the range mode.
-		SheetSelectionShape.restoreEndpoints(getSelectionModel(),
-			viewRows.getOrDefault(anchorIdentity, -1), viewRows.getOrDefault(leadIdentity, -1));
-		SheetSelectionShape.restoreEndpoints(columnModel, columnAnchor, columnLead);
-		headerColumnSelectionActive = headerColumns;
-		rowHeaderSelectionActive = rowHeader;
-		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount()) {
-			if (explicitRange) getSelection().setActiveCellInRange(restoredActive, activeColumn);
-			else getSelection().setActiveCell(restoredActive, activeColumn);
-		}
+		restoreSelection(snapshot);
 	}
 
 	/** The object a view row stands for (its node's task, resource, ...), or null when it cannot be told. */

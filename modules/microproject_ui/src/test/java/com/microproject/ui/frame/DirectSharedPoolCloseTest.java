@@ -397,6 +397,140 @@ class DirectSharedPoolCloseTest {
     }
 
     @Test
+    void sharingAnotherProjectDoesNotExpandResourceUsageSelectionAcrossRetiredAssignments() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            var selectionSheet = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.view.spreadsheet.SpreadSheet>();
+            var monitorSelectionEvents = new java.util.concurrent.atomic.AtomicBoolean();
+            var invalidSelectedRows = new java.util.concurrent.atomic.AtomicBoolean();
+            var staleCurrentRowFailure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
+            var notifiedSelectionNodes = new CopyOnWriteArrayList<List<Object>>();
+            fixture.open();
+            fixture.pool.setResourceUniqueId(fixture.resource, 901L);
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.save(fixture.second, fixture.secondFile);
+            SharedResourcePoolService.getInstance().share(fixture.first, fixture.second,
+                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            fixture.save(fixture.first, fixture.firstFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+            fixture.close(fixture.first);
+
+            HeadlessDocumentFixture.onEdt(() -> {
+                var frame = fixture.manager.getFrameForProject(fixture.second);
+                fixture.manager.setCurrentFrame(frame);
+                assertTrue(frame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL));
+                var sheet = frame.getActiveSpreadSheet();
+                selectionSheet.set(sheet);
+                sheet.addSelectionNodeListener(event -> {
+                    if (!monitorSelectionEvents.get()) return;
+                    int rowCount = sheet.getRowCount();
+                    if (java.util.Arrays.stream(sheet.getSelectedRows())
+                            .anyMatch(row -> row < 0 || row >= rowCount)) invalidSelectedRows.set(true);
+                    try {
+                        sheet.getCurrentRowImpl();
+                    } catch (RuntimeException failure) {
+                        staleCurrentRowFailure.compareAndSet(null, failure);
+                    }
+                    notifiedSelectionNodes.add(event.getNodes().stream().map(node -> node.getImpl()).toList());
+                });
+                sheet.expandAllOutlineLevels();
+                var viewCache = (com.microproject.ui.view.model.cache.ViewNodeModelCache) sheet.getCache();
+                viewCache.getViewTransformer().setUserFilterId("Filter.ResourcesWork");
+                viewCache.getViewTransformer().setUserSorter("Sorter.AssignmentProjectName", false);
+                viewCache.update();
+                sheet.expandAllOutlineLevels();
+                int liveRow = assignmentRow(sheet, fixture.secondAssignment);
+                assertTrue(liveRow >= 0, "the live assignment must remain visible under Work Resources");
+                int retiredRow = assignmentRow(sheet, fixture.firstAssignment);
+                assertTrue(retiredRow >= 0,
+                    "the retired booking must remain visible as a reservation");
+                assertEquals("Sorter.AssignmentProjectName", viewCache.getViewTransformer().getUserSorterId());
+                assertFalse(viewCache.getViewTransformer().isUserSorterAscending());
+                sheet.setRowSelectionInterval(liveRow, liveRow);
+                assertEquals(1, sheet.getSelectedRowCount());
+            });
+
+            var thirdUndo = new DataFactoryUndoController();
+            var thirdPool = ResourcePool.createRourcePool("Independent pool", thirdUndo);
+            var third = Project.createProject(thirdPool, thirdUndo);
+            third.initialize(false, false);
+            third.setLocal(true);
+            third.setName("Zulu project");
+            var thirdResource = thirdPool.createScriptedResource();
+            thirdResource.setName("Independent engineer");
+            thirdPool.setResourceUniqueId(thirdResource, 901L);
+            var thirdTask = third.createScriptedTask();
+            thirdTask.setName("Zulu booking");
+            thirdTask.setDuration(DAY);
+            var thirdAssignment = AssignmentService.getInstance().newAssignment(thirdTask, thirdResource, 1D, 0L, this);
+            third.recalculate();
+            var thirdFile = folder.resolve("independent.mpo");
+            third.setFileName(thirdFile.toString());
+            fixture.save(third, thirdFile);
+            third.setGroupDirty(false);
+            HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(third, false, false)));
+            fixture.settle();
+            var ownerEditCountAfterShare = new java.util.concurrent.atomic.AtomicInteger();
+            var ownerDirtyAfterShare = new java.util.concurrent.atomic.AtomicBoolean();
+            var expectedResourceWork = new java.util.concurrent.atomic.AtomicLong();
+            try {
+                HeadlessDocumentFixture.onEdt(() -> {
+                    var frame = fixture.manager.getFrameForProject(fixture.second);
+                    fixture.manager.setCurrentFrame(frame);
+                    expectedResourceWork.set(fixture.resource.getWork(null) + DAY);
+                    monitorSelectionEvents.set(true);
+                    SharedResourcePoolService.getInstance().share(third, fixture.second,
+                        SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+                    assertSame(fixture.resource, thirdAssignment.getResource(),
+                        "the incoming UID must resolve under the already displayed resource row");
+                    ownerEditCountAfterShare.set(fixture.second.getUndoController().getEditNames().size());
+                    ownerDirtyAfterShare.set(fixture.second.isGroupDirty());
+                });
+                fixture.settle();
+                HeadlessDocumentFixture.onEdt(() -> {
+                    monitorSelectionEvents.set(false);
+                    var frame = fixture.manager.getFrameForProject(fixture.second);
+                    var sheet = frame.getActiveSpreadSheet();
+                    assertFalse(invalidSelectedRows.get(), "selection listeners must not observe an out-of-range selected view row");
+                    assertNull(staleCurrentRowFailure.get(), "current-row synchronization must not fail during the projection update");
+                    assertTrue(notifiedSelectionNodes.stream().flatMap(List::stream)
+                            .allMatch(node -> node == fixture.secondAssignment),
+                        "selection listeners must not receive a different assignment from the stale row position");
+                    assertTrue(notifiedSelectionNodes.stream().anyMatch(nodes -> nodes.size() == 1
+                            && nodes.get(0) == fixture.secondAssignment),
+                        "selection listeners must receive the repaired live assignment after the projection settles");
+                    assertSame(selectionSheet.get(), sheet, "the displayed Resource Usage sheet must remain the same projection owner");
+                    assertEquals(1, sheet.getSelectedRowCount(),
+                        "sharing a third project must keep exactly the selected live assignment row");
+                    assertSame(fixture.secondAssignment, sheet.getNodeAtViewRow(sheet.getSelectedRow()).getImpl(),
+                        "the row must still identify the live booking after the assignment projection changes");
+                    assertTrue(assignmentRow(sheet, fixture.firstAssignment) >= 0,
+                        "the retired reservation must remain present without entering the selection");
+                    assertTrue(assignmentRow(sheet, thirdAssignment) >= 0,
+                        "the incoming live assignment must be present after sharing");
+                    assertEquals(expectedResourceWork.get(), fixture.resource.getWork(null),
+                        "shared assignments and the retired reservation must each contribute work once");
+                    assertEquals(ownerEditCountAfterShare.get(), fixture.second.getUndoController().getEditNames().size(),
+                        "selection restoration must not add owner history");
+                    assertEquals(ownerDirtyAfterShare.get(), fixture.second.isGroupDirty(),
+                        "selection restoration must not change the owner's dirty state");
+                });
+            } finally {
+                third.setGroupDirty(false);
+                fixture.close(third);
+            }
+        }
+    }
+
+    private static int assignmentRow(com.microproject.ui.view.spreadsheet.SpreadSheet sheet, Assignment assignment) {
+        for (int row = 0; row < sheet.getRowCount(); row++) {
+            var node = sheet.getNodeAtViewRow(row);
+            if (node != null && node.getImpl() == assignment) return row;
+        }
+        return -1;
+    }
+
+    @Test
     void closedPoolOriginCannotReplayHistoryFromSurvivingResourceView() throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();
