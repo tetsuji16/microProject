@@ -144,6 +144,10 @@ public final class SharedResourcePoolService {
 				markApplied.run();
 				try {
 					if (pool != sharerPool) {
+						// Either side can be the reopened document: the merge also carries source bookings over.
+						for (Project joining : java.util.List.of(sharer, poolProject))
+							for (ResourcePool holder : java.util.List.of(sharerPool, pool))
+								retireReopenedPoolReservations(joining, holder);
 						var replacements = mergeResources(sharerPool, pool, effectivePolicy);
 						pool.transferSharedResourceOutlines(sharerPool, replacements);
 					}
@@ -175,6 +179,27 @@ public final class SharedResourcePoolService {
 			}
 		} finally {
 			if (transaction == null) persistence.close();
+		}
+	}
+
+	/**
+	 * A saved document that joins a shared pool again supersedes every booking retained for it, also those
+	 * whose task or assignment it no longer has. A copy or another document keeps its bookings.
+	 */
+	private static void retireReopenedPoolReservations(Project reopened, ResourcePool pool) {
+		String file = reopened.getFileName();
+		if (reopened.getUniqueId() <= 0) return;
+		for (Resource resource : pool.getResourceList()) {
+			for (Object value : new ArrayList<>(resource.getAssignments())) {
+				if (!(value instanceof Assignment reservation)) continue;
+				var key = reservation.getRetainedPoolReservationIdentity();
+				if (key == null || key.projectUid() != reopened.getUniqueId()
+						|| !FilePathUtils.sameFileIdentity(file, key.canonicalFile())) continue;
+				resource.removeAssignment(reservation);
+				// PoolState restores the outline on failure. Publish only the committed outline update.
+				pool.retireAssignmentProjection(reservation, false);
+				pool.advanceCoordinationRevision();
+			}
 		}
 	}
 

@@ -38,7 +38,8 @@ class SharedPoolResolutionMpoRollbackTest {
 		Project savedOwner = newProject("owner", ownerFile, 4101L);
 		Project savedPool = newProject("pool", poolFile, 4102L);
 		Resource ownerResource = addResource(savedOwner, "Alex", 5101L);
-		addResource(savedPool, "Alex", 5101L);
+		Resource poolResource = addResource(savedPool, "Alex", 5101L);
+		addAssignment(savedPool, poolResource, 6103L, "Pool assignment");
 		addAssignment(savedOwner, ownerResource, 6101L, "First task");
 		addAssignment(savedOwner, ownerResource, 6102L, "Second task");
 		savedOwner.setSharedResourcePoolFile(poolFile.toString());
