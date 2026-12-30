@@ -77,6 +77,7 @@ public class MicroProjectXlsxWriter implements ProjectWriter {
 	}
 
 	public void write(ProjectFile projectFile, File file) throws IOException {
+		requireSupportedCosts(projectFile);
 		try (FileOutputStream out = new FileOutputStream(file)) {
 			write(projectFile, out);
 		}
@@ -93,25 +94,33 @@ public class MicroProjectXlsxWriter implements ProjectWriter {
 
 	@Override
 	public void write(java.util.List<ProjectFile> projectFiles, File file) throws IOException {
-		try (FileOutputStream out = new FileOutputStream(file)) {
-			write(projectFiles, out);
-		}
+		write(singleProject(projectFiles), file);
 	}
 
 	@Override
 	public void write(java.util.List<ProjectFile> projectFiles, OutputStream out) throws IOException {
-		// The XLSX format holds exactly one project.
-		if (projectFiles == null || projectFiles.size() != 1) {
+		write(singleProject(projectFiles), out);
+	}
+
+	private static ProjectFile singleProject(java.util.List<ProjectFile> projects) throws IOException {
+		if (projects == null || projects.size() != 1)
 			throw new IOException("XLSX export supports exactly one project");
-		}
-		write(projectFiles.get(0), out);
+		return projects.getFirst();
+	}
+
+	private static void requireSupportedCosts(ProjectFile project) throws IOException {
+		if (project.getProjectProperties().getEditableActualCosts())
+			throw new IOException("Manual actual costs cannot be kept in XLSX; save as MPO or XML.");
 	}
 
 	public void writeMicroProjectProject(Project project, OutputStream out) throws IOException {
+		if (project.hasManualActualCostModeInTaskOwnership())
+			throw new IOException("Manual actual costs cannot be kept in XLSX; save as MPO or XML.");
 		writeWorkbookFromMicroProjectProject(project, out);
 	}
 
 	private void writeWorkbookFromProjectFile(ProjectFile projectFile, OutputStream out) throws IOException {
+		requireSupportedCosts(projectFile);
 		XSSFWorkbook workbook = new XSSFWorkbook();
 		try {
 			writeMeta(workbook, PROJECT_FILE_KIND, PROJECT_FILE_VERSION);

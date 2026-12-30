@@ -68,6 +68,8 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	XYSeriesCollection seriesCollection;
 	XYSeriesCollection secondSeriesCollection = null;
 	private ResourceGraphData resourceGraph;
+	private boolean manualCostTraceUnavailable;
+	public boolean isManualCostTraceUnavailable() { return manualCostTraceUnavailable; }
 	CoordinatesConverter coord;
 
 	public ChartModel(CoordinatesConverter coord) {
@@ -111,6 +113,11 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 					}
 					if (!assignment.isDefault()) {// skip dummy assignment
 						if (resources == null || resources.contains(assignment.getResource())) {
+							// A partial series would misrepresent the selected rollup as complete.
+							if (assignment.hasUnavailableCostTrace(trace)) {
+								manualCostTraceUnavailable = true;
+								return null;
+							}
 							hasValues = true;
 							assignment.calcDataBetween(trace,generator,calculatedValues);
 						}
@@ -235,6 +242,7 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	 */
 	public void computeResourceGraph(Project project, List<?> tasks, List<Resource> resources, ResourceGraphSettings settings,
 			boolean selectedOnTop) {
+		manualCostTraceUnavailable = false;
 		GroupedCalculatedValues availability = (GroupedCalculatedValues) computeAvailability(resources);
 		int n = availability.size();
 		long[] dates = new long[n];
@@ -249,6 +257,11 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 		Object trace = cost ? COST : WORK;
 		GroupedCalculatedValues total = (GroupedCalculatedValues) computeTrace(project.getTaskOutlineIterator(), resources, trace, true, false);
 		GroupedCalculatedValues selected = (GroupedCalculatedValues) computeTrace(tasks == null ? null : tasks.iterator(), resources, trace, true, false);
+		if (cost && manualCostTraceUnavailable) {
+			resourceGraph = ResourceGraphData.compute(type, new long[0], null, null, null, null, null,
+				getScaleFactor(WORK), selectedOnTop);
+			return;
+		}
 		double[] totalValues = new double[n];
 		double[] selectedValues = new double[n];
 		for (int i = 0; i < n; i++) {
@@ -465,6 +478,7 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	
 	
 	public void computeValues(List<?> tasks, List<Resource> resources, boolean cumulative, Object[] traces, boolean histogram) {
+		manualCostTraceUnavailable = false;
 		if (tasks == null)
 			return;
 		CalculatedValues valuesArray[] = new CalculatedValues[traces.length];

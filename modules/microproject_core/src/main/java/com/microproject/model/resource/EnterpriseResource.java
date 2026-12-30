@@ -655,7 +655,14 @@ public class EnterpriseResource implements Resource {
 	}
 
 	public boolean fieldHideCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(activeAssignments(), fieldContext, false, false);
+	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return fieldHideCost(fieldContext);
+	}
+	@Override
+	public boolean fieldHideAcwp(FieldContext context) {
+		return isFieldHidden(context) || TimeDistributedFieldVisibility.hasUnknownManualCost(childrenToRollup(), context, true, true);
 	}
 	private transient boolean importedAggregateWork;
 	public void markImportedAggregateWork() { importedAggregateWork = true; }
@@ -664,7 +671,7 @@ public class EnterpriseResource implements Resource {
 		return isFieldHidden(fieldContext) || importedAggregateWork && TimeDistributedFieldVisibility.hasUnknownAggregate(activeAssignments(), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(childrenToRollup(), fieldContext, true, false);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext) || importedAggregateWork && TimeDistributedFieldVisibility.hasUnknownAggregate(childrenToRollup(), fieldContext, true);

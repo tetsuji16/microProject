@@ -276,6 +276,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		detail = (AssignmentDetail) from.detail.clone();
 		detail.clearImportedTimephasedWork();
 		detail.importedAggregateWork = null;
+
 	    detail.replaceResourceAndUnits(units,resource);
 
 		if (!compatibleTypes) // don't want to set units if not compatible
@@ -971,7 +972,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			} else { // accrue start or end
 				Accrual.Kind accrueAt = Accrual.Kind.fromCodeOrNull(detail.getResource().getAccrueAt());
 				long triggerDate = accrueAt == Accrual.Kind.START ? getStart() : getFinish();// use start or end
-				double total = overtimeOnly ? totalRatedOvertimeCost() : calcAll(COST);
+				double total = overtimeOnly ? totalRatedOvertimeCost() : ratedCalcAll(COST);
 				AssignmentFieldFunctor constantCost = ValueAtInstant.getInstance(triggerDate, total);
 				clause.select(constantCost).from(InstantIntervalGenerator.getInstance(triggerDate)); // just one instant
 				return constantCost;
@@ -1011,7 +1012,13 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return Accrual.Kind.fromCodeOrNull(detail.getResource().getAccrueAt()) == Accrual.Kind.PRORATED;
 	}
 
+	public boolean hasUnavailableCostTrace(Object type) {
+		return usesManualActualCost() && (type == COST || type == ACTUAL_COST || type == ACWP);
+	}
+
 	public AssignmentFieldFunctor getDataSelect(Object type, SelectFrom clause, boolean all) {
+		if (!all && hasUnavailableCostTrace(type))
+			throw new UnsupportedOperationException("Manual actual cost has no timephased distribution");
 		if (type == PERCENT_ALLOC) {
 			return percentAlloc(clause,false);
 		} else if (type == AVAILABILITY) {
@@ -1087,6 +1094,17 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @return
 	 */
 	public double calcAll(Object type) {
+		if (usesManualActualCost()) {
+			if (type == COST) return cost(FieldContext.defaultStart, FieldContext.defaultEnd);
+			if (type == ACTUAL_COST) return manualAmount();
+			if (type == ACWP) return acwp(FieldContext.defaultStart, FieldContext.defaultEnd);
+			if (type == REMAINING_COST) return ratedCost(FieldContext.defaultStart, FieldContext.defaultEnd, false)
+				- ratedActualCost(FieldContext.defaultStart, FieldContext.defaultEnd, false);
+		}
+		return ratedCalcAll(type);
+	}
+
+	private double ratedCalcAll(Object type) {
 		SelectFrom clause = SelectFrom.getInstance();
 		AssignmentFieldFunctor dataFunctor = getDataSelect(type,clause,true);
 		Query.getInstance().selectFrom(clause)
@@ -1713,6 +1731,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	//Costs and earned value
 	public double acwp(long start, long end) {
+		// A source scalar is not a timephased actual-cost distribution. Only an
+		// all-time query whose status date includes recorded progress can use it.
+		if (usesManualActualCost())
+			return FieldContext.isScalar(start, end) && getOwningProject().getStatusDate() >= Math.max(getStart(), getStop())
+				? manualAmount() : NO_VALUE_DOUBLE;
 		if (!isInRange(start,end))
 			return NO_VALUE_DOUBLE;
 		Query query = Query.getInstance();
@@ -1761,7 +1784,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			return 0.0D;
 		if (AdvancedOption.getInstance().isEarnedValueFieldsCumulative())
 			start = getStart(); // start from the beginning of the task and ignore the range start
-		double cost = actualCost(start,end);
+		// Preserve the pre-existing BCWP estimator independently of manual actual cost.
+		double cost = ratedActualCost(start,end,false);
 		if (cost == 0)
 			return 0;
 		return efficiency() * cost;
@@ -1783,6 +1807,15 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private double cost(long start, long end, boolean overtimeOnly) {
+		if (usesManualActualCost() && !overtimeOnly) {
+			if (FieldContext.isScalar(start, end))
+				return ratedCost(start, end, false) - ratedActualCost(start, end, false) + manualAmount();
+			return NO_VALUE_DOUBLE;
+		}
+		return ratedCost(start, end, overtimeOnly);
+	}
+
+	private double ratedCost(long start, long end, boolean overtimeOnly) {
 		if (!isInRange(start, end))
 			return NO_VALUE_DOUBLE;
 		return evaluateCost(SelectFrom.getInstance().whereInRange(start, end), overtimeOnly);
@@ -1823,15 +1856,39 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return (long) value;
 
 	}
+	/** Returns the source scalar, or null when it was not supplied. */
+	public Double getManualActualCost() { return detail.manualActualCost; }
+
+	public void setManualActualCost(Double amount) {
+		if (amount != null && !Double.isFinite(amount))
+			throw new IllegalArgumentException("Non-finite actual cost");
+		if (!java.util.Objects.equals(detail.manualActualCost, amount))
+			newDetail().manualActualCost = amount;
+	}
+
+	public boolean usesManualActualCost() {
+		return !isBaselineAssignment() && getTask() != null && getOwningProject() != null
+			&& getOwningProject().isManualActualCostMode();
+	}
+
+	private double manualAmount() {
+		return detail.manualActualCost == null ? 0D : detail.manualActualCost;
+	}
+
+	private double ratedActualCost(long start, long end, boolean overtimeOnly) {
+		if (!isInRange(start, end)) return NO_VALUE_DOUBLE;
+		return evaluateCost(SelectFrom.getInstance().whereInRange(
+			Math.max(start, detail.getStart()), Math.min(end, getStop())), overtimeOnly);
+	}
+
 	public double actualCost(long start, long end) {
 		return actualCost(start, end, false);
 	}
 
 	private double actualCost(long start, long end, boolean overtimeOnly) {
-		if (!isInRange(start, end))
-			return NO_VALUE_DOUBLE;
-		return evaluateCost(SelectFrom.getInstance().whereInRange(
-			Math.max(start, detail.getStart()), Math.min(end, getStop())), overtimeOnly);
+		if (usesManualActualCost())
+			return !overtimeOnly && FieldContext.isScalar(start, end) ? manualAmount() : NO_VALUE_DOUBLE;
+		return ratedActualCost(start, end, overtimeOnly);
 	}
 
 	public long actualWork(long start, long end) {
@@ -1973,7 +2030,18 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 
 	public boolean fieldHideCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || hasUnknownManualCost(fieldContext, false);
+	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return fieldHideCost(fieldContext);
+	}
+	public boolean hasUnknownManualCost(FieldContext context, boolean earnedValue) {
+		return usesManualActualCost() && (FieldContext.hasInterval(context)
+			|| earnedValue && getOwningProject().getStatusDate() < Math.max(getStart(), getStop()));
+	}
+	@Override
+	public boolean fieldHideAcwp(FieldContext context) {
+		return isFieldHidden(context) || hasUnknownManualCost(context, true);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
 		ImportedAggregateWork aggregate = recordedTotals();
@@ -1981,7 +2049,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			|| aggregate.work() == null && (aggregate.actualWork() == null || aggregate.remainingWork() == null));
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || hasUnknownManualCost(fieldContext, false);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
 		ImportedAggregateWork aggregate = recordedTotals();
@@ -3400,7 +3468,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private final class CostFacade {
 		double getCost() {
-			return calcAll(COST);
+			return usesManualActualCost() ? cost(FieldContext.defaultStart, FieldContext.defaultEnd) : calcAll(COST);
 		}
 
 		double getCost(FieldContext fieldContext) {

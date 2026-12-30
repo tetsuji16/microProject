@@ -601,4 +601,51 @@ class ResourceGraphDataTest {
 				ResourceGraphData.compute(null, DATES, TOTAL, SELECTED, AVAILABILITY, COST, SELECTED_COST, UNIT, false).getType());
 		}
 	}
+
+	@Test
+	void manualCostGraphNeverShowsFabricatedZeroBarsAndWorkStillPlots() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("manual-cost-graph", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		ResourceImpl resource = (ResourceImpl) pool.createScriptedResource();
+		resource.setStandardRate(new com.microproject.datatype.Rate(50D / 3600000D));
+		NormalTask task = project.createScriptedTask();
+		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		var assignment = AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		project.recalculate();
+		ChartModel model = new ChartModel(new CoordinatesConverter(project));
+		ResourceGraphSettings settings = new ResourceGraphSettings();
+		settings.setGraphType(GraphType.COST);
+		model.computeResourceGraph(project,List.of(task),List.of(resource),settings,false);
+		assertTrue(!model.isManualCostTraceUnavailable());
+		assertTrue(model.getResourceGraph().getSeries(Item.ALLOCATED_FILTERED).y().length > 0);
+		project.setManualActualCostMode(true);
+		assignment.setManualActualCost(173.21D);
+		for (var type : List.of(GraphType.COST, GraphType.CUMULATIVE_COST)) {
+			settings.setGraphType(type);
+			model.computeResourceGraph(project,List.of(task),List.of(resource),settings,false);
+			assertTrue(model.isManualCostTraceUnavailable());
+			assertTrue(model.getResourceGraph().getSeries().stream().allMatch(ResourceGraphData.Series::isEmpty));
+			var chart = TimeChartPanel.annotateManualCostUnavailable(
+				ResourceGraphChart.build(model.getResourceGraph(), settings), model);
+			String message = com.microproject.i18n.Messages.getString("Chart.ManualCostTimephasedUnavailable");
+			assertTrue(chart.getSubtitles().stream().anyMatch(title -> title instanceof org.jfree.chart.title.TextTitle text
+				&& message.equals(text.getText())));
+			XYPlot plot = chart.getXYPlot();
+			for (int i = 0; i < plot.getDatasetCount(); i++) assertNull(plot.getDataset(i));
+		}
+		settings.setGraphType(GraphType.WORK);
+		model.computeResourceGraph(project,List.of(task),List.of(resource),settings,false);
+		assertTrue(!model.isManualCostTraceUnavailable());
+		assertTrue(model.getResourceGraph().getSeries(Item.ALLOCATED_FILTERED).y().length > 0);
+		project.setManualActualCostMode(false);
+		settings.setGraphType(GraphType.COST);
+		model.computeResourceGraph(project,List.of(task),List.of(resource),settings,false);
+		assertTrue(!model.isManualCostTraceUnavailable());
+		assertTrue(model.getResourceGraph().getSeries(Item.ALLOCATED_FILTERED).y().length > 0);
+	}
+
+
+
 }

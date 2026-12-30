@@ -165,7 +165,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	* MPOF 2.x adds a required exact dependency-lag sidecar. This reader also imports
 	* MPOF 1.x and upgrades it on save; older readers reject 2.x before writing.
 	*/
-	static final int SUPPORTED_FORMAT_MAJOR = MpoFormatVersion.HISTORICAL_FLAT.major();
+	static final int SUPPORTED_FORMAT_MAJOR = MpoFormatVersion.MANUAL_ACTUAL_COSTS.major();
 	/** Marker added once MPOF snapshots use the MSPDI minute-based delay unit. */
 	static final String LEVELING_DELAY_UNIT_ATTRIBUTE = "levelingDelayUnit";
 	static final String LEVELING_DELAY_UNIT_MINUTES = "minutes";
@@ -1400,6 +1400,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || RESOURCE_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
+			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey())) continue;
 			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}

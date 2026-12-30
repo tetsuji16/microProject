@@ -27,6 +27,7 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -109,6 +110,8 @@ public class MspImporter {
 
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 	private boolean rawScheduleFromOmitted;
+	private record RawManualCost(String name, double amount) {}
+	private Map<Long, RawManualCost> rawManualAssignmentCosts = Map.of();
 	private final List<String> importWarnings = new ArrayList<>();
 	private final java.util.Map<Long, com.microproject.exchange.LegacyCcpmAggregatePreview.AssignmentRow> legacyRows = new java.util.HashMap<>();
 	private java.util.Map<Long, Long> legacyOriginalIds = java.util.Map.of();
@@ -198,16 +201,42 @@ public class MspImporter {
 			return nativeProject;
 		}
 		progress.updateProgress(0.2f, "File parsed");
+		rejectSourceManualCostProfiles();
 		state.initializeMpxTimephasedMap();
 		importedAssignmentScheduleDelays.clear();
 
 		DataFactoryUndoController undo = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePool.createRourcePool("imported", undo);
+		if (!mpxProjectFile.getProjectProperties().getEditableActualCosts()) {
+			// Leave established non-manual import behavior unchanged.
+			ResourcePool pool = ResourcePool.createRourcePool("imported", undo);
+			return finishImportedProject(progress, createImportedProject(pool, undo));
+		}
+		try (ResourcePool.TentativePool tentative = ResourcePool.createTentativePool("imported", undo)) {
+			Project project = createImportedProject(tentative.pool(), undo);
+			try {
+				Project result = finishImportedProject(progress, project);
+				tentative.commit();
+				return result;
+			} catch (Exception | Error failure) {
+				// This model was never admitted to the document factory. Dispose
+				// only its own initialized listeners/content, not an existing owner.
+				try { project.disconnect(); }
+				catch (RuntimeException | Error cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+				try { project.dispose(); }
+				catch (RuntimeException | Error cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+				throw failure;
+			}
+		}
+	}
+
+	private Project createImportedProject(ResourcePool pool, DataFactoryUndoController undo) {
 		// Task creation precedes the rest of the header. Start with the file's
 		// duration defaults, not settings for a new, empty desktop project.
-		Project project = Project.createImportedProject(resourcePool, undo,
+		return Project.createImportedProject(pool, undo,
 			MpxProjectConverter.durationDefaults(mpxProjectFile.getProjectProperties()));
+	}
 
+	private Project finishImportedProject(ProgressClosure progress, Project project) throws Exception {
 		importOptions(project);
 		progress.updateProgress(0.3f, "Options converted");
 		importCalendars(project);
@@ -236,10 +265,12 @@ public class MspImporter {
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
 		restoreImportedAssignmentScheduleDelays();
+		restoreManualActualCosts(project);
 		// An MPO has its own rates and units, and restores its saved task dates after this import; its timephased
 		// work waits for them.
 		if (!state.isNativeMpoSnapshot()) {
 			keepResourceAmounts();
+			validateManualActualCosts(project);
 			state.validatePostSchedule();
 			warnOvertimeNotKept();
 		}
@@ -257,6 +288,144 @@ public class MspImporter {
 		}
 		progress.updateProgress(1f, "Completed");
 		return project;
+	}
+
+	/**
+	 * MPXJ's raw actual-cost list contains source rows, not an inferred
+	 * allocation. The model cannot preserve authored date buckets yet.
+	 * Fail before creating a model and never offer a lossy save.
+	 */
+	private void rejectSourceManualCostProfiles() throws IOException {
+		if (!mpxProjectFile.getProjectProperties().getEditableActualCosts()) return;
+		Map<Long, RawManualCost> unseen = new HashMap<>(rawManualAssignmentCosts);
+		for (ResourceAssignment source : mpxProjectFile.getResourceAssignments()) {
+			Long uid = source.getUniqueID() == null ? null : source.getUniqueID().longValue();
+			RawManualCost expected = unseen.remove(uid);
+			if (expected != null && (!(source.getCachedValue(AssignmentField.ACTUAL_COST) instanceof Number amount)
+					|| amount.doubleValue() != expected.amount()))
+				throw new IOException("Unrepresented manual actual cost: " + expected.name() + ": " + expected.amount());
+			if (!source.getRawTimephasedActualCost().isEmpty())
+				throw new IOException("Unsupported manual timephased actual cost: " + assignmentName(source)
+					+ ": " + source.getRawTimephasedActualCost().getFirst().getTotalAmount());
+		}
+		if (!unseen.isEmpty()) {
+			RawManualCost missing = unseen.values().iterator().next();
+			throw new IOException("Unrepresented manual actual cost: " + missing.name() + ": " + missing.amount());
+		}
+	}
+
+	/** The raw XML can contain rows that the reader filters (for example missing dates). */
+	private void rejectRawManualCostProfiles(org.w3c.dom.Document document, String namespace)
+			throws IOException {
+		String mode = xmlChildText(document.getDocumentElement(), "EditableActualCosts", namespace);
+		if (mode == null || !"1".equals(mode.trim()) && !"true".equals(mode.trim())) return;
+		var assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));
+		Map<Long, RawManualCost> authored = new HashMap<>();
+		Map<String, String> tasks = xmlSourceNames(document, namespace, "Task");
+		Map<String, String> resources = xmlSourceNames(document, namespace, "Resource");
+		for (int index = 0; index < assignments.getLength(); index++) {
+			org.w3c.dom.Element source = (org.w3c.dom.Element) assignments.item(index);
+			String taskUid = xmlChildText(source, "TaskUID", namespace);
+			String resourceUid = xmlChildText(source, "ResourceUID", namespace);
+			String task = tasks.getOrDefault(taskUid == null ? "" : taskUid.trim(), "Task UID " + taskUid);
+			String resource = resources.getOrDefault(resourceUid == null ? "" : resourceUid.trim(), "Resource UID " + resourceUid);
+			String name = task + " (" + resource + ")";
+			for (org.w3c.dom.Element row : xmlDirectChildren(source, "TimephasedData", namespace)) {
+				String type = xmlChildText(row, "Type", namespace);
+				if (type == null || !"6".equals(type.trim())) continue;
+				String value = xmlChildText(row, "Value", namespace);
+				throw new IOException("Unsupported manual timephased actual cost: " + name
+					+ ": " + value + " (source MSPDI currency units)");
+			}
+			var fields = xmlDirectChildren(source, "ActualCost", namespace);
+			if (fields.isEmpty()) continue;
+			String uid = xmlChildText(source, "UID", namespace);
+			if (fields.size() != 1 || uid == null)
+				throw new IOException("Ambiguous manual actual cost: " + name);
+			double value = parseMspdiCurrency(fields.getFirst().getTextContent(), "manual ActualCost");
+			if (authored.put(Long.valueOf(uid.trim()), new RawManualCost(name, value)) != null)
+				throw new IOException("Duplicate manual actual cost assignment: " + name);
+		}
+		rawManualAssignmentCosts = Map.copyOf(authored);
+	}
+
+	private static Map<String, String> xmlSourceNames(org.w3c.dom.Document document, String namespace, String element) {
+		Map<String, String> names = new HashMap<>();
+		var nodes = document.getElementsByTagNameNS(namespace, element);
+		for (int index = 0; index < nodes.getLength(); index++) {
+			org.w3c.dom.Element node = (org.w3c.dom.Element) nodes.item(index);
+			String uid = xmlChildText(node, "UID", namespace);
+			String name = xmlChildText(node, "Name", namespace);
+			if (uid != null && name != null) names.put(uid.trim(), name);
+		}
+		return names;
+	}
+
+	private static String assignmentName(ResourceAssignment source) {
+		return (source.getTask() == null ? "" : source.getTask().getName())
+			+ " (" + (source.getResource() == null ? "unassigned" : source.getResource().getName()) + ")";
+	}
+
+	private Assignment manualCostTarget(ResourceAssignment source, Map<ResourceAssignment, Assignment> targets) {
+		Assignment target = targets.get(source);
+		if (target == null && isUnassignedAssignment(source)
+				&& state.getTask(source.getTask()) instanceof NormalTask task)
+			target = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		return target;
+	}
+
+	private Map<ResourceAssignment, Assignment> manualCostTargets() {
+		Map<ResourceAssignment, Assignment> targets = new java.util.IdentityHashMap<>();
+		for (ImportedAssignmentScheduleDelays imported : importedAssignmentScheduleDelays)
+			targets.put(imported.source(), imported.target());
+		return targets;
+	}
+
+	/** Install the authored scalar after attachment and schedule initialization. */
+	private void restoreManualActualCosts(Project project) throws IOException {
+		boolean manual = mpxProjectFile.getProjectProperties().getEditableActualCosts();
+		project.setManualActualCostMode(manual);
+		if (!manual) return;
+		Map<ResourceAssignment, Assignment> targets = manualCostTargets();
+		Set<Assignment> handled = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		for (ResourceAssignment source : mpxProjectFile.getResourceAssignments()) {
+			Assignment target = manualCostTarget(source, targets);
+			Object raw = source.getCachedValue(AssignmentField.ACTUAL_COST);
+			if (raw instanceof Number amount) {
+				double cost = amount.doubleValue();
+				if (target != null && handled.add(target) && Double.isFinite(cost))
+					target.setManualActualCost(Double.valueOf(cost));
+				else
+					throw new IOException("Unrepresented manual actual cost: " + assignmentName(source) + ": " + amount);
+			}
+		}
+	}
+
+	/** Refuse mismatched authored totals rather than allow an import to save recomputed amounts. */
+	private void validateManualActualCosts(Project project) throws IOException {
+		if (!project.isManualActualCostMode()) return;
+		Map<ResourceAssignment, Assignment> targets = manualCostTargets();
+		for (ResourceAssignment source : mpxProjectFile.getResourceAssignments()) {
+			Assignment target = manualCostTarget(source, targets);
+			if (target == null) continue;
+			String name = assignmentName(source);
+			requireManualAmount(name, "actual cost", source.getCachedValue(AssignmentField.ACTUAL_COST), target.getActualCost(null));
+			requireManualAmount(name, "remaining cost", source.getCachedValue(AssignmentField.REMAINING_COST), target.getRemainingCost(null));
+			requireManualAmount(name, "cost", source.getCachedValue(AssignmentField.COST), target.getCost(null));
+		}
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (!(state.getTask(source) instanceof NormalTask task)) continue;
+			String name = source.getName();
+			requireManualAmount(name, "actual cost", source.getCachedValue(TaskField.ACTUAL_COST), task.getActualCost(null));
+			requireManualAmount(name, "remaining cost", source.getCachedValue(TaskField.REMAINING_COST), task.getRemainingCost(null));
+			requireManualAmount(name, "cost", source.getCachedValue(TaskField.COST), task.getCost(null));
+		}
+	}
+
+	private static void requireManualAmount(String name, String field, Object raw, double actual) throws IOException {
+		if (raw instanceof Number source && (!Double.isFinite(source.doubleValue()) || !Double.isFinite(actual)
+				|| Math.abs(actual - source.doubleValue()) >= 0.005D))
+			throw new IOException("Unrepresented manual " + field + ": " + name + ": source " + source + ", computed " + actual);
 	}
 
 	private static void captureImportedBaselineFixedCostProfiles(Project project) {
@@ -403,6 +572,7 @@ public class MspImporter {
 		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		rawScheduleFromOmitted = false;
+		rawManualAssignmentCosts = Map.of();
 		mpxProjectFile = null;
 		nativeProject = null;
 		reader = null;
@@ -509,6 +679,7 @@ public class MspImporter {
 				: com.microproject.exchange.MpoExternalPredecessors.linkedFileReferences(document);
 		MspdiProjectBoundary.Declarations projectBoundary = MspdiProjectBoundary.declarations(document);
 		String namespace = document.getDocumentElement().getNamespaceURI();
+		rejectRawManualCostProfiles(document, namespace);
 		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
 			.validateMspdiValues(document, namespace);
 		org.w3c.dom.NodeList assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));

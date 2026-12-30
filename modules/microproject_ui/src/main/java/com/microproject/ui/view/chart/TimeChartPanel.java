@@ -201,7 +201,7 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 
 	protected JFreeChart buildChart() {
 		if (chartInfo.isResourceGraph() && chartInfo.getModel().getResourceGraph() != null)
-			return ResourceGraphChart.build(chartInfo.getModel().getResourceGraph(), chartInfo.getResourceGraphSettings());
+			return annotateManualCostUnavailable(ResourceGraphChart.build(chartInfo.getModel().getResourceGraph(), chartInfo.getResourceGraphSettings()), chartInfo.getModel());
 		JFreeChart newChart = ChartHelper.createChart(chartInfo.getModel().getDataset(), chartInfo.isHistogram(), chartInfo.getModel()
 				.getSecondDataset());
 		NumberFormat numberFormat = NumberFormat.getPercentInstance(); // default
@@ -235,11 +235,17 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 		}
 
 		((NumberAxis) newChart.getXYPlot().getRangeAxis()).setNumberFormatOverride(numberFormat);
-		return newChart;
+		return annotateManualCostUnavailable(newChart, chartInfo.getModel());
+	}
+
+	static JFreeChart annotateManualCostUnavailable(JFreeChart chart, ChartModel model) {
+		if (model.isManualCostTraceUnavailable())
+			chart.addSubtitle(new org.jfree.chart.title.TextTitle(com.microproject.i18n.Messages.getString("Chart.ManualCostTimephasedUnavailable")));
+		return chart;
 	}
 
 	public static JFreeChart buildChart(ChartModel model) {
-		return ChartHelper.createChart(model.getDataset(), true, model.getSecondDataset());
+		return annotateManualCostUnavailable(ChartHelper.createChart(model.getDataset(), true, model.getSecondDataset()), model);
 	}
 
 	public void updateChart() {

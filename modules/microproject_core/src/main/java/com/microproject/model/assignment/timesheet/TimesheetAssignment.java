@@ -205,6 +205,9 @@ public class TimesheetAssignment implements Schedule, AssignmentSpecificFields, 
 	public boolean fieldHideCost(FieldContext fieldContext) {
 		return assignment != null && assignment.fieldHideCost(fieldContext);
 	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return assignment != null && assignment.fieldHideRemainingCost(fieldContext);
+	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
 		return assignment != null && assignment.fieldHideWork(fieldContext);
 	}

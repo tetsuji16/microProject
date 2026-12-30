@@ -81,7 +81,7 @@ public interface EarnedValueFields extends BasicEarnedValueFields {
 	
 	/** Returns whether the CV field should be hidden in the supplied context. */
 	default boolean fieldHideCv(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 	/** Returns whether the SV field should be hidden in the supplied context. */
@@ -91,17 +91,17 @@ public interface EarnedValueFields extends BasicEarnedValueFields {
 
 	/** Returns whether the EAC field should be hidden in the supplied context. */
 	default boolean fieldHideEac(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 	/** Returns whether the VAC field should be hidden in the supplied context. */
 	default boolean fieldHideVac(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 	/** Returns whether the CPI field should be hidden in the supplied context. */
 	default boolean fieldHideCpi(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 	/** Returns whether the SPI field should be hidden in the supplied context. */
@@ -111,7 +111,7 @@ public interface EarnedValueFields extends BasicEarnedValueFields {
 
 	/** Returns whether the CV-percent field should be hidden in the supplied context. */
 	default boolean fieldHideCvPercent(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 	/** Returns whether the SV-percent field should be hidden in the supplied context. */
@@ -121,7 +121,7 @@ public interface EarnedValueFields extends BasicEarnedValueFields {
 
 	/** Returns whether the TCPI field should be hidden in the supplied context. */
 	default boolean fieldHideTcpi(FieldContext context) {
-		return hideEarnedValueFields(context);
+		return fieldHideAcwp(context);
 	}
 
 }

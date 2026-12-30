@@ -109,7 +109,10 @@ final class MpoEmbeddedProjects {
 				failures.put(reference.sourcePath(), SubProj.LoadStatus.INVALID);
 			else {
 				try {
-					validateEmbeddedProjectPayload(contents);
+					MpoFormatVersion version = validateEmbeddedProjectPayload(contents);
+					if (version.major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
+							&& MpoFormatVersion.parse(manifest.formatVersion()).major() != MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
+						throw new IOException("Embedded manual actual costs require a protected parent format");
 				} catch (IOException invalidPayload) {
 					failures.put(reference.sourcePath(), SubProj.LoadStatus.INVALID);
 				}
@@ -117,7 +120,56 @@ final class MpoEmbeddedProjects {
 		}
 		return failures;
 	}
-	static void validateEmbeddedProjectPayload(byte[] contents) throws IOException {
+	/**
+	 * Only probe the declared generation on save. Invalid legacy children remain
+	 * recoverable references as before; a declared new capability must validate.
+	 */
+	static boolean requiresManualCostProfile(byte[] contents) throws IOException {
+		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(contents,
+			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
+		if (!budget.valid()) return false;
+		byte[] manifest = null, projectXml = null;
+		int[] total = new int[1];
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(contents), StandardCharsets.UTF_8)) {
+			ZipEntry entry;
+			while ((entry = zip.getNextEntry()) != null) {
+				if (entry.isDirectory()) continue;
+				if (MpoFileImporter.MANIFEST_ENTRY.equals(entry.getName())) {
+					if (manifest != null) throw new IOException("Duplicate embedded manifest");
+					manifest = MpoFileImporter.readEntry(zip, total);
+				} else if (MpoFileImporter.PROJECT_ENTRY.equals(entry.getName())) {
+					if (projectXml != null) throw new IOException("Duplicate embedded project payload");
+					projectXml = MpoFileImporter.readEntry(zip, total);
+				}
+			}
+		} catch (IOException invalidLegacy) { return false; }
+		if (manifest == null) return false;
+		String version;
+		try {
+			String document = new String(manifest, StandardCharsets.UTF_8).trim();
+			if (document.startsWith("{"))
+				version = MpoFileImporter.text(MpoFileImporter.object(document, MpoFileImporter.MANIFEST_ENTRY), "formatVersion");
+			else
+				version = MpoXmlRewriter.parse(manifest).getDocumentElement().getAttribute("formatVersion");
+		} catch (IOException invalidLegacy) { return false; }
+		MpoFormatVersion declared;
+		try { declared = MpoFormatVersion.parse(version); }
+		catch (IOException invalidLegacy) { return false; }
+		if (!declared.isReadableBy(MpoFormatVersion.MANUAL_ACTUAL_COSTS))
+			throw new IOException("Unsupported embedded MPOF format: " + version);
+		if (declared.major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()) {
+			validateEmbeddedProjectPayload(contents);
+			return true;
+		}
+		// Legacy containers may have retained or externally supplied the standard
+		// manual-cost header before the application protected its meaning.
+		// Promote the parent on its next save, without rewriting the child.
+		if (projectXml == null) return false;
+		try { return MpoFormatVersion.manualMode(projectXml); }
+		catch (IOException invalidLegacy) { return false; }
+	}
+
+	static MpoFormatVersion validateEmbeddedProjectPayload(byte[] contents) throws IOException {
 		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(contents,
 			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
 		if (!budget.valid())
@@ -169,6 +221,7 @@ final class MpoEmbeddedProjects {
 		} catch (Exception invalidXml) {
 			throw new IOException("Embedded MPOF project payload is not valid XML", invalidXml);
 		}
+		return MpoFormatVersion.parse(embeddedManifest.formatVersion());
 	}
 	static void restoreEmbeddedProjectReferences(Project master, ManifestData manifest,
 			java.util.Map<String, byte[]> entries, java.util.Map<String, SubProj.LoadStatus> failures) throws IOException {

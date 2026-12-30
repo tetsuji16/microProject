@@ -265,6 +265,9 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource,
 	public boolean fieldHideCost(FieldContext fieldContext) {
 		return globalResource.fieldHideCost(fieldContext);
 	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return globalResource.fieldHideRemainingCost(fieldContext);
+	}
 	public boolean fieldHideCpi(FieldContext fieldContext) {
 		return globalResource.fieldHideCpi(fieldContext);
 	}

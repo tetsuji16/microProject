@@ -421,6 +421,8 @@ public class MicrosoftImporter extends FileImporter {
 	private void saveProjectOrThrow(Project project, OutputStream out, String targetFileName) throws Exception {
 		checkXlsxCcpmState(project, targetFileName);
 		String extension = getFileExtension(targetFileName);
+		if (project.hasManualActualCostModeInTaskOwnership() && !extension.isEmpty() && !"xml".equals(extension))
+			throw new IOException("Manual actual costs cannot be kept in this external format; save as MPO or XML.");
 		if ("xlsx".equals(extension)) {
 			new MicroProjectXlsxWriter().writeMicroProjectProject(project, out);
 			return;

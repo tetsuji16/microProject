@@ -56,6 +56,8 @@ public final class Mpp14Export {
 
 	/** Rebuild parent references from the outline levels supplied by the XML serializer. */
 	public static org.mpxj.ProjectFile snapshot(Project project) throws Exception {
+		if (project.hasManualActualCostModeInTaskOwnership())
+			throw new IOException("Manual actual costs are not supported by experimental MPP export; save as MPO or XML.");
 		var serializer = MSPDISerializer.forMppExport();
 		var data = serializer.serializeProject(project);
 		var document = project.findTransientDocumentState(MppDocumentFields.class);

@@ -162,6 +162,27 @@ import com.microproject.util.UiDispatch;
 public class Project implements Document, BelongsToDocument, HasKey, HasPriority, MutableHasStartAndEnd, ProjectSpecificFields, HasNotes, HasBaseCalendar, HasCalendar, NodeModelDataFactory, HierarchyListener, HasTimeDistributedData, TimeDistributedFields, UsageDetailFields, EarnedValueValues, EarnedValueFields, DataObject, HasSentinels, BaselineScheduleFields, Schedule,UpdatesFromTimesheet, HasExtraFields, HasExpenseType, SavableToWorkspace {
 	private record LeafScheduleTransition(NormalTask task, RollupSpan span, double percentComplete) { }
 	static final long serialVersionUID = 17283790404932L;
+	private transient boolean manualActualCostMode; // Native MPO stores this in MSPDI, not legacy POD.
+
+	/** True when actual costs are supplied independently of work and rates. */
+	public boolean isManualActualCostMode() { return manualActualCostMode; }
+
+	/** Whether this model or any attached task owner has imported manual cost semantics. */
+	public boolean hasManualActualCostModeInTaskOwnership() {
+		if (isManualActualCostMode()) return true;
+		for (Task task : getTaskList()) {
+			Project owner = task.getOwningProject();
+			if (owner != null && owner.isManualActualCostMode()) return true;
+		}
+		return false;
+	}
+
+	public void setManualActualCostMode(boolean manual) {
+		if (manualActualCostMode != manual) {
+			manualActualCostMode = manual;
+			setDirty(true);
+		}
+	}
 	private static final Logger logger = Logger.getLogger(Project.class.getName());
 	private long statusDate = 0;
 	private transient ProgressLineSettings progressLineSettings;
@@ -2564,13 +2585,20 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public boolean fieldHideCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(activeTasksForRollup(), fieldContext, false, false);
+	}
+	public boolean fieldHideRemainingCost(FieldContext fieldContext) {
+		return fieldHideCost(fieldContext);
+	}
+	@Override
+	public boolean fieldHideAcwp(FieldContext context) {
+		return isFieldHidden(context) || TimeDistributedFieldVisibility.hasUnknownManualCost(childrenToRollup(), context, true, true);
 	}
 	public boolean fieldHideWork(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext) || hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(activeTasksForRollup(), fieldContext, false);
 	}
 	public boolean fieldHideActualCost(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+		return isFieldHidden(fieldContext) || TimeDistributedFieldVisibility.hasUnknownManualCost(childrenToRollup(), fieldContext, true, false);
 	}
 	public boolean fieldHideActualWork(FieldContext fieldContext) {
 		return isFieldHidden(fieldContext) || hasImportedAggregateWork() && TimeDistributedFieldVisibility.hasUnknownAggregate(childrenToRollup(), fieldContext, true);

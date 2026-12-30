@@ -230,6 +230,32 @@ runpy.run_path(server, run_name='__main__')
         instant[0] += 10.0
         self.assertIn("result", session.dispatch(call(260, "project_summary")))
 
+    def test_protected_manual_cost_profile_only_exposes_saved_snapshot(self):
+        marker_path = "microproject/manual-actual-costs-v1"
+        marker = b"manual-actual-costs:1\n"
+        for variant in ("valid", "missing", "bad-digest", "legacy-marker"):
+            with self.subTest(variant=variant):
+                fixture = self.directory / (variant + ".mpo")
+                with zipfile.ZipFile(self.path) as original, zipfile.ZipFile(fixture, "w") as modified:
+                    manifest = ET.fromstring(original.read("META-INF/manifest.xml"))
+                    manifest.set("formatVersion", "2.0" if variant == "legacy-marker" else "4.0")
+                    if variant != "missing":
+                        ET.SubElement(manifest, "entry", path=marker_path,
+                                      sha256="0" * 64 if variant == "bad-digest" else hashlib.sha256(marker).hexdigest())
+                        modified.writestr(marker_path, marker)
+                    for entry in original.infolist():
+                        data = ET.tostring(manifest) if entry.filename == "META-INF/manifest.xml" else original.read(entry)
+                        modified.writestr(entry, data)
+                before = fixture.read_bytes()
+                result = self.run_server([*handshake(), call(2, "project_summary")], fixture)
+                if variant == "valid":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(payload(json.loads(result.stdout.splitlines()[-1]))["taskCount"], 11)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"")
+                self.assertEqual(fixture.read_bytes(), before)
+
     def test_invalid_snapshot_rejected_before_serving(self):
         corrupted = self.directory / "changed.mpo"
         with zipfile.ZipFile(self.path) as original, zipfile.ZipFile(corrupted, "w") as changed:
