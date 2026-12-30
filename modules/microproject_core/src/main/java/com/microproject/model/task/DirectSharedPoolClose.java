@@ -6,14 +6,8 @@ package com.microproject.model.task;
 
 import java.util.List;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.configuration.Settings;
-import com.microproject.node.Node;
-import com.microproject.node.model.NodeModel;
-import com.microproject.node.model.AssignmentNodeModel;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Set;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.transaction.ProjectMutationState;
@@ -48,7 +42,7 @@ final class DirectSharedPoolClose {
                     // Direct sharing has no saved reservation contract. Retire only its live projection.
                     if (assignments.removeIf(candidate -> candidate == assignment)) {
                         pool.advanceCoordinationRevision();
-                        retireOutlineProjection(pool, assignment);
+                        pool.retireAssignmentProjection(assignment, true);
                         ProjectMutationState.publishAfterAllScopes(() ->
                             pool.getObjectEventManager().fireUpdateEvent(pool, resource));
                     }
@@ -90,18 +84,4 @@ final class DirectSharedPoolClose {
         reservation.setGroupDirty(false);
         return reservation;
     }
-
-    private static void retireOutlineProjection(ResourcePool pool, Assignment assignment) {
-        Set<NodeModel> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (int i = 0; i < Settings.numHierarchies(); i++) {
-            NodeModel outline = pool.getResourceOutline(i);
-            if (!(outline instanceof AssignmentNodeModel projection) || !seen.add(outline)) continue;
-            Node node = outline.search(assignment);
-            if (node == null || node.getImpl() != assignment || node.getParent() == null) continue;
-            // Projection-only removal: EVENT would invoke AssignmentService and mutate the retired task.
-            projection.remove(node, NodeModel.SILENT, false, false);
-            ProjectMutationState.publishAfterAllScopes(() -> outline.getHierarchy().fireRemoval(new Node[]{node}));
-        }
-    }
-
 }

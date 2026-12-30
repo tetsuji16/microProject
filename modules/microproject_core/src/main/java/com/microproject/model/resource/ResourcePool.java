@@ -347,6 +347,20 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 		return result;
 	}
 
+	/** Removes the resource-outline row of a booking that no longer counts, leaving its task untouched. */
+	public void retireAssignmentProjection(Assignment assignment, boolean notifyRemoval) {
+		Set<NodeModel> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (int i = 0; i < Settings.numHierarchies(); i++) {
+			NodeModel outline = getResourceOutline(i);
+			if (!(outline instanceof AssignmentNodeModel projection) || !seen.add(outline)) continue;
+			Node node = outline.search(assignment);
+			if (node == null || node.getImpl() != assignment || node.getParent() == null) continue;
+			// Projection-only removal: EVENT would invoke AssignmentService and mutate the retired task.
+			projection.remove(node, NodeModel.SILENT, false, false);
+			if (notifyRemoval) ProjectMutationState.publishAfterAllScopes(() -> outline.getHierarchy().fireRemoval(new Node[]{node}));
+		}
+	}
+
 	/** Publish only after both owners and their projections have committed. */
 	void publishResourceOutlineChange() {
 		for (NodeModel model : ((OutlineCollectionImpl) resourceOutlines).getOutlines())

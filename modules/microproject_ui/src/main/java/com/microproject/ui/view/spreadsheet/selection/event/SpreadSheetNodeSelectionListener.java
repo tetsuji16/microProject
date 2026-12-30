@@ -45,7 +45,10 @@ public class SpreadSheetNodeSelectionListener implements ListSelectionListener {
 		SpreadSheetListSelectionModel listSelectionModel = (SpreadSheetListSelectionModel)lse.getSource();
 		SpreadSheetSelectionModel selectionModel=listSelectionModel.getSelectionModel();
 		CommonSpreadSheet spreadSheet=(CommonSpreadSheet)selectionModel.getTable();
-		
+		publishCurrentSelection(spreadSheet);
+	}
+
+	public static void publishCurrentSelection(CommonSpreadSheet spreadSheet) {
 		int[] rows=spreadSheet.getSelectedRows();
 		List<Node> nodes=new ArrayList<>(rows.length);
 		Node currentNode = null;
