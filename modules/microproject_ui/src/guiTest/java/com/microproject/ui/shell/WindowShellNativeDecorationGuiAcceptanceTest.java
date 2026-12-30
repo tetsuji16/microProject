@@ -114,10 +114,12 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		// In FlatLaf full-window-content mode the draggable caption is the
 		// document-title component marked as titleBarCaption, not an arbitrary
 		// point over the interactive search box.
-		Point before = frame.getLocation();
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(25);
-		robot.waitForIdle();
+		// AWT can report active while Explorer still owns the native foreground.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, content[0], robot, true, "native caption drag");
+		GuiAcceptanceSupport.awaitMultiClickIntervalSince(robot, System.nanoTime());
+		Point before = frame.getLocation();
 		// Load the native handles before the pointer moves, so that the trace does not delay the first press.
 		var nativeTrace = WindowAcceptanceAssertions.nativeTitleTrace(frame);
 		nativeTrace.sample("before-hover");

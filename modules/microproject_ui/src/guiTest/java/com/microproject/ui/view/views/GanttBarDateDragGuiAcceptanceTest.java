@@ -1685,7 +1685,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@Test
 	void robotShortResizeInANarrowChartKeepsTheViewInPlace() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Gantt gestures need a desktop.");
-		Fixture fixture = createFixture(DependencyType.FS);
+		// Monday through Wednesday leaves two working days for the short resize.
+		// A Friday finish plus two calendar days snaps back to the same finish.
+		Fixture fixture = createFixture(DependencyType.FS, true, false, utc("2026-06-08T08:00:00Z"));
 		DocumentFrame document = showRibbonFixture(fixture, "Narrow chart resize");
 		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1024, 650));
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
