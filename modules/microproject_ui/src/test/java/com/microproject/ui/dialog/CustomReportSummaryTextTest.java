@@ -30,6 +30,10 @@ import java.util.Currency;
 import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.DurationDefaults;
@@ -43,25 +47,32 @@ import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** The custom report summary line formats work and cost like the sheet cells (issue #1851). */
+@ResourceLock(Resources.LOCALE)
 class CustomReportSummaryTextTest {
 	private static final long HOUR = 60L * 60L * 1000L;
 
-	@Test
-	void eightHourTaskWorkIsShownInHoursNotMilliseconds() throws Exception {
-		NormalTask task = assignedTask(DurationDefaults.PRODUCT_DEFAULTS, 8.0D);
-		assertEquals(8L * HOUR, Duration.millis(task.getWork(null)));
-		String text = CustomReportDialogBox.summaryText(1, 0.0D, task.getWork(null),
-			task.getProject().getDurationDefaults());
-		assertTrue(text.endsWith("Work: " + shown("8 hours")), text);
+	@ParameterizedTest
+	@ValueSource(strings = {"en-US", "ja-JP", "de-DE"})
+	void eightHourTaskWorkIsShownInHoursNotMilliseconds(String language) throws Exception {
+		try (var locale = LocaleOracleFixture.use(language)) {
+			NormalTask task = assignedTask(DurationDefaults.PRODUCT_DEFAULTS, 8.0D);
+			assertEquals(8L * HOUR, Duration.millis(task.getWork(null)));
+			String text = CustomReportDialogBox.summaryText(1, 0.0D, task.getWork(null),
+				task.getProject().getDurationDefaults());
+			assertTrue(text.endsWith(locale.workLabel() + ": " + locale.eightHours()), text);
+		}
 	}
 
-	@Test
-	void workFollowsTheProjectDayLengthAndWorkUnit() throws Exception {
-		DurationDefaults sixHourDayInDays = new DurationDefaults(360.0D, 1800.0D, 20.0D, TimeUnit.HOURS, TimeUnit.DAYS);
-		NormalTask task = assignedTask(sixHourDayInDays, 12.0D);
-		String text = CustomReportDialogBox.summaryText(1, 0.0D, task.getWork(null),
-			task.getProject().getDurationDefaults());
-		assertTrue(text.endsWith("Work: " + shown("2 days")), text);
+	@ParameterizedTest
+	@ValueSource(strings = {"en-US", "ja-JP", "de-DE"})
+	void workFollowsTheProjectDayLengthAndWorkUnit(String language) throws Exception {
+		try (var locale = LocaleOracleFixture.use(language)) {
+			DurationDefaults sixHourDayInDays = new DurationDefaults(360.0D, 1800.0D, 20.0D, TimeUnit.HOURS, TimeUnit.DAYS);
+			NormalTask task = assignedTask(sixHourDayInDays, 12.0D);
+			String text = CustomReportDialogBox.summaryText(1, 0.0D, task.getWork(null),
+				task.getProject().getDurationDefaults());
+			assertTrue(text.endsWith(locale.workLabel() + ": " + locale.twoDays()), text);
+		}
 	}
 
 	@Test
@@ -99,12 +110,6 @@ class CustomReportSummaryTextTest {
 
 	private static String summaryLine(int count) {
 		return CustomReportDialogBox.summaryText(count, 0.0D, 0L, DurationDefaults.PRODUCT_DEFAULTS);
-	}
-
-	private static String shown(String english) {
-		if (!"ja".equals(Locale.getDefault().getLanguage()))
-			return english;
-		return english.replaceFirst(" days?$", " 日").replaceFirst(" hours?$", " 時間");
 	}
 
 	private static NormalTask assignedTask(DurationDefaults defaults, double hours) throws Exception {

@@ -38,6 +38,9 @@ import java.awt.image.BufferedImage;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -55,6 +58,7 @@ import com.microproject.undo.DataFactoryUndoController;
  * Geometry and drag coverage for the Team Planner canvas. The resource names are painted by the scroll pane's row
  * header, so the canvas must place its bars from its own left edge and keep the drag day arithmetic unchanged.
  */
+@ResourceLock(Resources.LOCALE)
 class TeamPlannerCanvasTest {
 	private static final long HOUR = 3_600_000L;
 
@@ -112,37 +116,40 @@ class TeamPlannerCanvasTest {
 		assertEquals("IDLE", new com.microproject.model.resource.ResourcePeriodUtilization(r).period(day, day + 24*HOUR).state().name());
 	}
 
-	@Test
-	void visibleHeatCellAndKeyboardShareTheReadoutWithoutSelectingOrMovingTheBar() throws Exception {
-		Fixture f = fixture();
-		f.project.recalculate();
-		TeamPlannerDialogBox.TeamPlannerCanvas view = canvas(f);
-		long start = f.task.getStart(), finish = f.task.getEnd();
-		SwingUtilities.invokeAndWait(() -> {
-			view.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
-			view.setSize(view.getPreferredSize());
-			paint(view);
-			int x = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
-			String cell = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(x, view.getHeight()-8)));
-			assertNotNull(cell);
-			assertTrue(cell.contains("100%") && cell.contains(UsabilityStrings.text("team.util.at")), cell);
-			view.getActionMap().get("DOWN").actionPerformed(null);
-			// A week starts on the locale's first weekday, not necessarily the task's start day.
-			for (int i = 0; i < 7 && !cell.equals(view.getAccessibleContext().getAccessibleDescription()); i++)
-				view.getActionMap().get("RIGHT").actionPerformed(null);
-			assertEquals(cell, view.getAccessibleContext().getAccessibleDescription());
-			assertTrue(view.selectedTasks().isEmpty());
-			view.select(java.util.List.of(f.task));
-			view.setTimescale(TeamPlannerViewSettings.Timescale.WEEKS);
-			int weekX = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
-			String week = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(weekX, view.getHeight()-8)));
-			assertNotNull(week);
-			assertFalse(cell.equals(week), "week now denotes a different interval from the focused day");
-			assertEquals(week, view.getAccessibleContext().getAccessibleDescription(), "no extra key press required");
-			assertEquals(java.util.List.of(f.task), view.selectedTasks());
-		});
-		assertNotNull(findBar(view, "Planned work"));
-		assertEquals(start, f.task.getStart()); assertEquals(finish, f.task.getEnd());
+	@ParameterizedTest
+	@ValueSource(strings = {"en-US", "ja-JP", "de-DE"})
+	void visibleHeatCellAndKeyboardShareTheReadoutWithoutSelectingOrMovingTheBar(String language) throws Exception {
+		try (var locale = LocaleOracleFixture.use(language)) {
+			Fixture f = fixture();
+			f.project.recalculate();
+			TeamPlannerDialogBox.TeamPlannerCanvas view = canvas(f);
+			long start = f.task.getStart(), finish = f.task.getEnd();
+			SwingUtilities.invokeAndWait(() -> {
+				view.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
+				view.setSize(view.getPreferredSize());
+				paint(view);
+				int x = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
+				String cell = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(x, view.getHeight()-8)));
+				assertNotNull(cell);
+				assertTrue(cell.contains(locale.fullUtilization()) && cell.contains(locale.atCapacity()), cell);
+				view.getActionMap().get("DOWN").actionPerformed(null);
+				// A week starts on the locale's first weekday, not necessarily the task's start day.
+				for (int i = 0; i < 7 && !cell.equals(view.getAccessibleContext().getAccessibleDescription()); i++)
+					view.getActionMap().get("RIGHT").actionPerformed(null);
+				assertEquals(cell, view.getAccessibleContext().getAccessibleDescription());
+				assertTrue(view.selectedTasks().isEmpty());
+				view.select(java.util.List.of(f.task));
+				view.setTimescale(TeamPlannerViewSettings.Timescale.WEEKS);
+				int weekX = (int)Math.round((start - view.getTimelineStart()) / (double)(24 * HOUR) * view.getPixelsPerDay());
+				String week = view.getToolTipText(mouse(view, MouseEvent.MOUSE_MOVED, new Point(weekX, view.getHeight()-8)));
+				assertNotNull(week);
+				assertFalse(cell.equals(week), "week now denotes a different interval from the focused day");
+				assertEquals(week, view.getAccessibleContext().getAccessibleDescription(), "no extra key press required");
+				assertEquals(java.util.List.of(f.task), view.selectedTasks());
+			});
+			assertNotNull(findBar(view, "Planned work"));
+			assertEquals(start, f.task.getStart()); assertEquals(finish, f.task.getEnd());
+		}
 	}
 
 
@@ -184,51 +191,56 @@ class TeamPlannerCanvasTest {
 	}
 
 	/** #3594: refresh the same live canvas, its cached bar names and its stationary keyboard readout. */
-	@Test
-	void privacyDisplayMasksBarsResourceColumnAndTooltipsAndRestoresThem() throws Exception {
-		Fixture fixture = fixture();
-		fixture.project.recalculate();
-		var assignment = (com.microproject.model.assignment.Assignment) fixture.task.getAssignments().iterator().next();
-		var resource = (ResourceImpl) assignment.getResource();
-		fixture.project.getUndoController().clear();
-		fixture.project.setDirty(false);
-		fixture.project.setGroupDirty(false);
-		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
-		TeamPlannerDialogBox.TeamPlannerRowHeader header = new TeamPlannerDialogBox.TeamPlannerRowHeader(canvas);
-		SwingUtilities.invokeAndWait(() -> {
-			canvas.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
-			canvas.select(java.util.List.of(fixture.task));
-			canvas.getActionMap().get("DOWN").actionPerformed(null);
-		});
-		assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas");
-		try {
-			assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project));
-			SwingUtilities.invokeAndWait(canvas::reload);
-			assertPlannerNames(fixture, canvas, header, "Task 01", "Resource 01", "Project 01",
-				"Planned work", "Engineer", "team-planner-canvas");
-			assertEquals("Planned work", fixture.task.getName());
-			assertEquals("Engineer", resource.getName());
-			assertEquals("team-planner-canvas", fixture.project.getName());
+	@ParameterizedTest
+	@CsvSource({ "en-US,01", "ar-SA,٠١" })
+	@ResourceLock(Resources.LOCALE)
+	void privacyDisplayMasksBarsResourceColumnAndTooltipsAndRestoresThem(String tag, String index) throws Exception {
+		// Generated task/resource labels use FORMAT digits; the single project label is not numbered dynamically.
+		try (var ignored = LocaleOracleFixture.use(tag)) {
+			Fixture fixture = fixture();
+			fixture.project.recalculate();
+			var assignment = (com.microproject.model.assignment.Assignment) fixture.task.getAssignments().iterator().next();
+			var resource = (ResourceImpl) assignment.getResource();
+			fixture.project.getUndoController().clear();
+			fixture.project.setDirty(false);
+			fixture.project.setGroupDirty(false);
+			TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+			TeamPlannerDialogBox.TeamPlannerRowHeader header = new TeamPlannerDialogBox.TeamPlannerRowHeader(canvas);
+			SwingUtilities.invokeAndWait(() -> {
+				canvas.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
+				canvas.select(java.util.List.of(fixture.task));
+				canvas.getActionMap().get("DOWN").actionPerformed(null);
+			});
+			assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas");
+			try {
+				assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project));
+				SwingUtilities.invokeAndWait(canvas::reload);
+				assertPlannerNames(fixture, canvas, header, "Task " + index, "Resource " + index, "Project 01",
+					"Planned work", "Engineer", "team-planner-canvas");
+				assertEquals("Planned work", fixture.task.getName());
+				assertEquals("Engineer", resource.getName());
+				assertEquals("team-planner-canvas", fixture.project.getName());
 
-			// A related project's task must obey this displayed project's mask,
-			// even while its own project is unmasked.
-			Fixture outside = fixture();
-			outside.project.setName("another-project");
-			outside.project.setFileName("C:/test-fixtures/another-project.mpo");
-			outside.task.setName("Another confidential task");
-			assertFalse(com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(outside.project));
-			assertFalse("Another confidential task".equals(
-				com.microproject.ui.privacy.PrivacyDisplayMode.taskName(fixture.project, outside.task)));
-			assertEquals("Another confidential task",
-				com.microproject.ui.privacy.PrivacyDisplayMode.taskName(outside.project, outside.task));
-		} finally {
-			com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project);
-			SwingUtilities.invokeAndWait(canvas::reload);
+				// A related project's task must obey this displayed project's mask,
+				// even while its own project is unmasked.
+				Fixture outside = fixture();
+				outside.project.setName("another-project");
+				outside.project.setFileName("C:/test-fixtures/another-project.mpo");
+				outside.task.setName("Another confidential task");
+				assertFalse(com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(outside.project));
+				assertFalse("Another confidential task".equals(
+					com.microproject.ui.privacy.PrivacyDisplayMode.taskName(fixture.project, outside.task)));
+				assertEquals("Another confidential task",
+					com.microproject.ui.privacy.PrivacyDisplayMode.taskName(outside.project, outside.task));
+			} finally {
+				com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project);
+				SwingUtilities.invokeAndWait(canvas::reload);
+			}
+			assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas",
+				"Task " + index, "Resource " + index, "Project 01");
+			assertFalse(fixture.project.needsSaving());
+			assertFalse(fixture.project.getUndoController().canUndo());
 		}
-		assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas",
-			"Task 01", "Resource 01", "Project 01");
-		assertFalse(fixture.project.needsSaving());
-		assertFalse(fixture.project.getUndoController().canUndo());
 	}
 
 	private static void assertPlannerNames(Fixture fixture, TeamPlannerDialogBox.TeamPlannerCanvas canvas,

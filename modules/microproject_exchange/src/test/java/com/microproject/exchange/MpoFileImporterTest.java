@@ -3426,7 +3426,7 @@ class MpoFileImporterTest {
 
 	@Test
 	void mpoRoundTripPreservesSnetAndPositiveSfLagAcrossProjectCalendarException() throws Exception {
-		Project project = projectForRoundTrip();
+		Project project = projectWithIsolatedCalendar();
 		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
 		long mondayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 12);
@@ -3609,7 +3609,7 @@ class MpoFileImporterTest {
 
 	@Test
 	void mpoRoundTripPreservesFinishToFinishLeadAcrossProjectCalendarException() throws Exception {
-		Project project = projectForRoundTrip();
+		Project project = projectWithIsolatedCalendar();
 		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayMidnight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 0);
@@ -3835,7 +3835,7 @@ class MpoFileImporterTest {
 
 	@Test
 	void mpoRoundTripPreservesStartToStartLeadAndSnetAcrossProjectCalendarException() throws Exception {
-		Project project = projectForRoundTrip();
+		Project project = projectWithIsolatedCalendar();
 		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayMidnight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 0);
@@ -8707,6 +8707,13 @@ class MpoFileImporterTest {
 	private static void setProjectStart(Project project, long start) {
 		project.setStart(start);
 		project.setStartConstraint(start);
+	}
+
+	private static Project projectWithIsolatedCalendar() {
+		Project project = projectForRoundTrip();
+		var shared = (com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar();
+		project.setWorkCalendar(shared.makeScratchCopy());
+		return project;
 	}
 
 	private static Project projectForRoundTrip() {

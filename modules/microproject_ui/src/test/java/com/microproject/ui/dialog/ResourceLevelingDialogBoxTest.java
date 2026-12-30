@@ -12,12 +12,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.TimeZone;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.assignment.AssignmentService;
@@ -72,90 +76,106 @@ class ResourceLevelingDialogBoxTest {
 		return com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(Instant.parse(instant).toEpochMilli());
 	}
 
-	@Test
-	void previewShowsADelayShorterThanAnHourAsWorkingTime() throws Exception {
-		var model = new ResourceLevelingDialogBox.ChangeTableModel();
-		var settings = new CriticalChainService.Settings();
-		settings.setEnabled(true);
-		// Day-by-day detection would push the second task to the next day instead.
-		settings.setSensitivity(ResourceLevelingService.Sensitivity.MINUTE);
-		model.setPlan(new CriticalChainService().preview(sharedResourceProject(30L * 60_000L), null, settings).levelingPlan());
+	@ParameterizedTest
+	@CsvSource({ "en-US,30min", "ja-JP,30分", "ar-SA,٣٠د" })
+	@ResourceLock(Resources.LOCALE)
+	void previewShowsADelayShorterThanAnHourAsWorkingTime(String tag, String expected) throws Exception {
+		try (var ignored = LocaleOracleFixture.use(tag)) {
+			var model = new ResourceLevelingDialogBox.ChangeTableModel();
+			var settings = new CriticalChainService.Settings();
+			settings.setEnabled(true);
+			// Day-by-day detection would push the second task to the next day instead.
+			settings.setSensitivity(ResourceLevelingService.Sensitivity.MINUTE);
+			model.setPlan(new CriticalChainService().preview(sharedResourceProject(30L * 60_000L), null, settings).levelingPlan());
 
-		assertEquals(1, model.getRowCount());
-		assertEquals("Second", model.getValueAt(0, 0));
-		assertEquals("30" + UsabilityStrings.text("ccpm.summary.minute"), model.getValueAt(0, 3));
+			assertEquals(1, model.getRowCount());
+			assertEquals("Second", model.getValueAt(0, 0));
+			assertEquals(expected, model.getValueAt(0, 3));
+		}
 	}
 
-	@Test
-	void previewListsATaskSplitAsOneRow() {
-		var undo = new DataFactoryUndoController();
-		var pool = ResourcePool.createRourcePool("split", undo);
-		var project = Project.createProject(pool, undo);
-		project.initialize(false, false);
-		var resource = pool.newResourceInstance();
-		resource.setName("Engineer");
-		var longTask = scheduledTask(project, "Long task", 3L);
-		var blocker = scheduledTask(project, "Priority work", 1L);
-		blocker.setPriority(900);
-		blocker.setStart(project.getEffectiveWorkCalendar().add(
-			project.getStart(), CalendarOption.getInstance().getMillisPerDay(), false));
-		AssignmentService.getInstance().newAssignment(longTask, resource, 1D, 0L, this);
-		AssignmentService.getInstance().newAssignment(blocker, resource, 1D, 0L, this);
-		var plan = new ResourceLevelingService().preview(project, java.util.List.of(resource),
-			new ResourceLevelingService.Options(ResourceLevelingService.Order.PRIORITY_STANDARD, false, true,
-				Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
-		assertEquals(1, plan.splits().size());
+	@ParameterizedTest
+	@CsvSource({ "en-US,8h", "ja-JP,8時間", "ar-SA,٨س" })
+	@ResourceLock(Resources.LOCALE)
+	void previewListsATaskSplitAsOneRow(String tag, String expected) throws Exception {
+		try (var ignored = LocaleOracleFixture.use(tag)) {
+			var undo = new DataFactoryUndoController();
+			var pool = ResourcePool.createRourcePool("split", undo);
+			var project = Project.createProject(pool, undo);
+			project.initialize(false, false);
+			var resource = pool.newResourceInstance();
+			resource.setName("Engineer");
+			var longTask = scheduledTask(project, "Long task", 3L);
+			var blocker = scheduledTask(project, "Priority work", 1L);
+			blocker.setPriority(900);
+			blocker.setStart(project.getEffectiveWorkCalendar().add(
+				project.getStart(), CalendarOption.getInstance().getMillisPerDay(), false));
+			AssignmentService.getInstance().newAssignment(longTask, resource, 1D, 0L, this);
+			AssignmentService.getInstance().newAssignment(blocker, resource, 1D, 0L, this);
+			var plan = new ResourceLevelingService().preview(project, java.util.List.of(resource),
+				new ResourceLevelingService.Options(ResourceLevelingService.Order.PRIORITY_STANDARD, false, true,
+					Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
+			assertEquals(1, plan.splits().size());
 
-		var model = new ResourceLevelingDialogBox.ChangeTableModel();
-		model.setPlan(plan);
+			var model = new ResourceLevelingDialogBox.ChangeTableModel();
+			model.setPlan(plan);
 
-		var rows = java.util.stream.IntStream.range(0, model.getRowCount())
-			.filter(row -> "Long task".equals(model.getValueAt(row, 0))).boxed().toList();
-		assertEquals(1, rows.size());
-		int row = rows.getFirst();
-		assertEquals(ResourceLevelingDialogBox.ChangeTableModel.startText(longTask.getStart()), model.getValueAt(row, 1));
-		assertEquals(model.getValueAt(row, 1), model.getValueAt(row, 2));
-		assertEquals("8" + UsabilityStrings.text("ccpm.summary.hour"), model.getValueAt(row, 3));
-		assertEquals("Engineer", model.getValueAt(row, 4));
+			var rows = java.util.stream.IntStream.range(0, model.getRowCount())
+				.filter(row -> "Long task".equals(model.getValueAt(row, 0))).boxed().toList();
+			assertEquals(1, rows.size());
+			int row = rows.getFirst();
+			assertEquals(ResourceLevelingDialogBox.ChangeTableModel.startText(longTask.getStart()), model.getValueAt(row, 1));
+			assertEquals(model.getValueAt(row, 1), model.getValueAt(row, 2));
+			assertEquals(expected, model.getValueAt(row, 3));
+			assertEquals("Engineer", model.getValueAt(row, 4));
+		}
 	}
 
-	@Test
-	void unresolvedPanelListsResourceTaskAndReasonAndHidesWhenEmpty() {
-		var project = sharedResourceProject(4L * 8L * 3_600_000L);
-		for (var task : project.getTaskList()) task.setPriority(1000);
-		var plan = new ResourceLevelingService().preview(project, null,
-			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false, true,
-				Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
-		assertFalse(plan.unresolved().isEmpty());
-		var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
-		assertFalse(panel.isVisible());
+	@ParameterizedTest
+	@CsvSource({ "en-US,2", "ja-JP,2", "ar-SA,٢", "ar-EG,٢" })
+	@ResourceLock(Resources.LOCALE)
+	void unresolvedPanelListsResourceTaskAndReasonAndHidesWhenEmpty(String formatLocale, String expectedNumeral) {
+		// MessageFormat uses the FORMAT category. Keep the application's display/bundle locale unchanged.
+		try (var ignored = LocaleOracleFixture.formatOnly(formatLocale)) {
+			var project = sharedResourceProject(4L * 8L * 3_600_000L);
+			for (var task : project.getTaskList()) task.setPriority(1000);
+			var plan = new ResourceLevelingService().preview(project, null,
+				new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false, true,
+					Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
+			// The two-task fixture produces the priority refusal and residual overallocation.
+			assertEquals(2, plan.unresolved().size());
+			var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+			assertFalse(panel.isVisible());
 
-		panel.setPlan(plan);
+			panel.setPlan(plan);
 
-		assertTrue(panel.isVisible());
-		assertEquals(plan.unresolved().size(), panel.model.getRowCount());
-		var first = plan.unresolved().getFirst();
-		assertEquals("Shared", panel.model.getValueAt(0, 0));
-		assertEquals(first.task().getName(), panel.model.getValueAt(0, 1));
-		assertEquals(UsabilityStrings.conflictReason(first.reason()), panel.model.getValueAt(0, 2));
-		assertTrue(panel.heading.getText().contains(String.valueOf(plan.unresolved().size())));
-		assertEquals(panel.heading.getText(), panel.table.getAccessibleContext().getAccessibleName());
+			assertTrue(panel.isVisible());
+			assertEquals(plan.unresolved().size(), panel.model.getRowCount());
+			var first = plan.unresolved().getFirst();
+			assertEquals("Shared", panel.model.getValueAt(0, 0));
+			assertEquals(first.task().getName(), panel.model.getValueAt(0, 1));
+			assertEquals(UsabilityStrings.conflictReason(first.reason()), panel.model.getValueAt(0, 2));
+			// Check the single displayed numeric token, not ASCII containment (e.g. ٢ in Arabic).
+			assertEquals(List.of(expectedNumeral), Pattern.compile("\\p{Nd}+")
+				.matcher(panel.heading.getText()).results().map(MatchResult::group).toList());
+			assertEquals(panel.heading.getText(), panel.table.getAccessibleContext().getAccessibleName());
 
-		var complete = new ResourceLevelingService().preview(project, java.util.List.of(),
-			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false,
-				Long.MIN_VALUE, Long.MAX_VALUE));
-		assertTrue(complete.unresolved().isEmpty());
-		panel.setPlan(complete);
-		assertFalse(panel.isVisible());
-		panel.setPlan(plan);
-		panel.setPlan(null);
-		assertFalse(panel.isVisible());
+			var complete = new ResourceLevelingService().preview(project, java.util.List.of(),
+				new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false,
+					Long.MIN_VALUE, Long.MAX_VALUE));
+			assertTrue(complete.unresolved().isEmpty());
+			panel.setPlan(complete);
+			assertFalse(panel.isVisible());
+			panel.setPlan(plan);
+			panel.setPlan(null);
+			assertFalse(panel.isVisible());
 
-		var model = new ResourceLevelingDialogBox.UnresolvedTableModel();
-		model.setConflicts(java.util.List.of(new ResourceLevelingService.Conflict(null, null,
-			ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
-		assertEquals("\u2014", model.getValueAt(0, 0));
-		assertEquals("\u2014", model.getValueAt(0, 1));
+			var model = new ResourceLevelingDialogBox.UnresolvedTableModel();
+			model.setConflicts(java.util.List.of(new ResourceLevelingService.Conflict(null, null,
+				ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
+			assertEquals("\u2014", model.getValueAt(0, 0));
+			assertEquals("\u2014", model.getValueAt(0, 1));
+		}
 	}
 
 	@ParameterizedTest
