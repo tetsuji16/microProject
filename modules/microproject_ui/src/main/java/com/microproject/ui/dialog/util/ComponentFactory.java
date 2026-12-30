@@ -344,6 +344,8 @@ public class ComponentFactory {
 		if (!(component instanceof JCheckBox))
 			setValueOfComponent(component,value,readOnly);
 		if (text != null) installTextStateTracker(text);
+		// Addresses read left to right in every language.
+		if (field.isHyperlink()) com.microproject.ui.util.LocaleOrientation.keepLeftToRight(component);
 		return component;
 		
 	}

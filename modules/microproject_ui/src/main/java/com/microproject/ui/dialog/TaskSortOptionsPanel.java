@@ -71,7 +71,7 @@ public final class TaskSortOptionsPanel extends JPanel {
 		c.insets = new Insets(3, 5, 3, 5);
 		c.gridy = 0;
 		for (int index = 0; index < fields.length; index++) {
-			c.gridx = 0; c.anchor = GridBagConstraints.WEST;
+			c.gridx = 0; c.anchor = GridBagConstraints.LINE_START;
 			add(new JLabel(Messages.getString(index == 0 ? "Sort.Secondary" : "Sort.Tertiary")), c);
 			c.gridx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
 			add(fields[index], c);
@@ -81,7 +81,7 @@ public final class TaskSortOptionsPanel extends JPanel {
 		}
 		keepOutline = new JCheckBox(Messages.getString("Sort.KeepOutline"), current.keepOutline());
 		keepOutline.setName("microproject.taskSort.keepOutline");
-		c.gridx = 0; c.gridwidth = 3; c.anchor = GridBagConstraints.WEST;
+		c.gridx = 0; c.gridwidth = 3; c.anchor = GridBagConstraints.LINE_START;
 		add(keepOutline, c);
 		c.gridy++;
 		add(new JLabel(Messages.getString("Sort.KeepOutlineNote")), c);

@@ -160,6 +160,7 @@ public final class FlatLafSupport {
 	}
 
 	public static synchronized void ensureInitialized() {
+		if (!LocaleOrientation.current().isLeftToRight()) LocaleOrientation.followOptionPanes();
 		if (!initialized || !isFlatLafLookAndFeel()) {
 			initialize();
 		}

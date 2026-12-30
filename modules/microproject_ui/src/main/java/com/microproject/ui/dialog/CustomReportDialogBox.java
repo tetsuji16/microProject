@@ -232,13 +232,13 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	}
 
 	private JPanel buildButtons() {
-		JPanel result = new JPanel(new BorderLayout()); result.add(summary, BorderLayout.WEST);
+		JPanel result = new JPanel(new BorderLayout()); result.add(summary, BorderLayout.LINE_START);
 		JPanel buttons = new JPanel(); JButton generate = new JButton(t("report.generate")); FlatUiSupport.styleDialogButton(generate, true); generate.addActionListener(event -> generate());
 		JButton export = new JButton(t("report.export")); export.addActionListener(event -> exportCsv());
 		JButton print = new JButton(t("report.print")); print.addActionListener(event -> print());
 		JButton close = new JButton(t("common.close")); close.addActionListener(event -> dispose());
 		getRootPane().setDefaultButton(generate); // Enter presses the primary command (Windows/Office dialog rule)
-		buttons.add(generate); buttons.add(export); buttons.add(print); buttons.add(close); result.add(buttons, BorderLayout.EAST); return result;
+		buttons.add(generate); buttons.add(export); buttons.add(print); buttons.add(close); result.add(buttons, BorderLayout.LINE_END); return result;
 	}
 
 	static List<Field> reportFields() { return CustomReportProjection.reportFields(); }

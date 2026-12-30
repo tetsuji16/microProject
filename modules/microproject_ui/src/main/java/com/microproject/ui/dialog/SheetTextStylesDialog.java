@@ -108,7 +108,7 @@ public final class SheetTextStylesDialog extends AbstractDialog {
 	@Override
 	public JComponent createContentPanel() {
 		JPanel content = new JPanel(new BorderLayout());
-		JPanel choice = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		JPanel choice = new JPanel(new FlowLayout(FlowLayout.LEADING));
 		choice.add(new JLabel(Messages.getString("SheetTextStyles.Item")));
 		choice.add(categoryBox);
 		content.add(choice, BorderLayout.NORTH);

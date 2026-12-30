@@ -63,8 +63,8 @@ final class TaskDependencyPanel extends JPanel {
 		JPanel actions = new JPanel(new BorderLayout(8, 0));
 		actions.setOpaque(false);
 		actions.add(new JLabel(FlatUiSupport.fieldLabel(Messages.getString(direction.labelKey()))),
-				BorderLayout.WEST);
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
+				BorderLayout.LINE_START);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 3, 0));
 		buttons.setOpaque(false);
 		addButton = new JButton(Messages.getString("Spreadsheet.Action.new")); //$NON-NLS-1$
 		addButton.setName(direction.isPredecessors() ? "newPredecessorLink" : "newSuccessorLink"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -75,7 +75,7 @@ final class TaskDependencyPanel extends JPanel {
 		removeButton.addActionListener(event -> removeAction.run());
 		buttons.add(addButton);
 		buttons.add(removeButton);
-		actions.add(buttons, BorderLayout.EAST);
+		actions.add(buttons, BorderLayout.LINE_END);
 		header.add(actions, BorderLayout.SOUTH);
 		add(header, BorderLayout.NORTH);
 		add(spreadsheetPane, BorderLayout.CENTER);

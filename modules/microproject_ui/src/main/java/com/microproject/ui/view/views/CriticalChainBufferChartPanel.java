@@ -75,6 +75,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		this.project = project;
 		this.recordProjectHistory = recordProjectHistory;
 		loadRecordedPoints();
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 		setBackground(ThemeColor.of(CriticalChainBufferChartPanel::backgroundColor));
 		setPreferredSize(new Dimension(620, 420));
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.bufferChartAccessible"));

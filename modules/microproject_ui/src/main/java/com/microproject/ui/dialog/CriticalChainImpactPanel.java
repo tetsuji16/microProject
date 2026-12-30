@@ -64,6 +64,6 @@ final class CriticalChainImpactPanel extends JPanel {
 				summary.setText(UsabilityStrings.text("ccpm.impact.hidden"));
 		});
 		add(tasks, BorderLayout.CENTER);
-		add(jump, BorderLayout.EAST);
+		add(jump, BorderLayout.LINE_END);
 	}
 }

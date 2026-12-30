@@ -100,6 +100,10 @@ public final class LocaleDialog extends AbstractDialog {
 	private String initialLocaleSelection;
 	JCheckBox externalCheckbox=new JCheckBox(Messages.getString("Text.ExternalLocaleUse"));
 	JTextField directoryField=new JTextField();
+	{
+		// File paths read left to right in every language.
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(directoryField);
+	}
 	JButton directorySetButton=new JButton(Messages.getString("Text.ExternalLocaleDirectorySet"));
 	JButton directoryUpdateButton=new JButton(Messages.getString("Text.ExternalLocaleDirectoryUpdate"));
 	JButton directoryExportButton=new JButton(Messages.getString("Text.ExternalLocaleDirectoryExport"));
@@ -319,7 +323,7 @@ public final class LocaleDialog extends AbstractDialog {
 	public JComponent createPreferencesContent() {
 		JPanel content = new JPanel(new BorderLayout());
 		content.add(createContentPanel(), BorderLayout.CENTER);
-		JPanel helpPanel = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT));
+		JPanel helpPanel = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING));
 		helpPanel.add(getHelpButton());
 		content.add(helpPanel, BorderLayout.SOUTH);
 		return content;

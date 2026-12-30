@@ -34,7 +34,7 @@ public class LookupField extends JPanel {
 	private String value;
 
 	public LookupField(Object value) {
-		setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
+		setLayout(new BoxLayout(this, BoxLayout.LINE_AXIS));
 		add(display = new JLabel());
 		setText((String) value);
 	}

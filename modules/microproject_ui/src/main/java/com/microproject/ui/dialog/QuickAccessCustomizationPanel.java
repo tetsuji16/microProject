@@ -78,7 +78,7 @@ final class QuickAccessCustomizationPanel extends CustomizeSupport.Page {
 		place(CustomizeSupport.buttonColumn(add, remove), 1, 1, 0, 1, 1);
 		place(CustomizeSupport.scroll(chosenList, "quickAccessChosenScroll"), 2, 1, 1, 1, 1);
 		place(CustomizeSupport.buttonColumn(up, down), 3, 1, 0, 1, 1);
-		JPanel resetRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+		JPanel resetRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING, 0, 0));
 		resetRow.add(reset);
 		transferRow = resetRow;
 		place(resetRow, 2, 2, 0, 0, 2);

@@ -59,7 +59,7 @@ final class TaskGeneralPanel {
 		// The other tabs show the same panel at the same place, so the name does not move when the tab changes.
 		GridBagConstraints name = constraints(0, row++);
 		name.gridwidth = 4;
-		name.anchor = GridBagConstraints.NORTHWEST;
+		name.anchor = GridBagConstraints.FIRST_LINE_START;
 		name.insets = new Insets(0, 0, 6, 0);
 		name.ipady = 0;
 		component.add(nameField, name);
@@ -74,7 +74,7 @@ final class TaskGeneralPanel {
 		inactiveTask = new JCheckBox(Messages.getString("Field.inactiveTask"), task.isInactiveTask());
 		GridBagConstraints inactiveConstraints = constraints(2, row++);
 		inactiveConstraints.gridwidth = 2;
-		inactiveConstraints.anchor = GridBagConstraints.WEST;
+		inactiveConstraints.anchor = GridBagConstraints.LINE_START;
 		component.add(inactiveTask, inactiveConstraints);
 		inactiveTask.addActionListener(event -> inactiveTaskChange.accept(inactiveTask.isSelected()));
 		addField(fields, "Field.hiddenTask", 0, row++, 0, 2);
@@ -97,7 +97,7 @@ final class TaskGeneralPanel {
 		// the shared dialog height. Give surplus height to the final row and keep
 		// its contents at the top; GridBagLayout otherwise centers the whole form.
 		constraints.weighty = 1.0;
-		constraints.anchor = GridBagConstraints.NORTHWEST;
+		constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 		constraints.fill = GridBagConstraints.HORIZONTAL;
 		component.add(barColorEditor, constraints);
 		barColorEditor.setEnabled(!task.isReadOnly());
@@ -140,12 +140,12 @@ final class TaskGeneralPanel {
 		if (field instanceof JCheckBox) {
 			GridBagConstraints constraints = constraints(column, row);
 			constraints.gridwidth = width;
-			constraints.anchor = GridBagConstraints.WEST;
+			constraints.anchor = GridBagConstraints.LINE_START;
 			component.add(field, constraints);
 			return;
 		}
 		GridBagConstraints label = constraints(column, row);
-		label.anchor = GridBagConstraints.WEST;
+		label.anchor = GridBagConstraints.LINE_START;
 		component.add(new JLabel(FlatUiSupport.fieldLabel(fields.getLabel(fieldId))), label);
 		GridBagConstraints value = constraints(column + 1, row);
 		value.gridwidth = Math.max(1, width - 1);
@@ -157,7 +157,7 @@ final class TaskGeneralPanel {
 	private void addSection(String text, int row) {
 		GridBagConstraints label = constraints(0, row);
 		label.gridwidth = 1;
-		label.anchor = GridBagConstraints.WEST;
+		label.anchor = GridBagConstraints.LINE_START;
 		component.add(new JLabel(text), label);
 		GridBagConstraints line = constraints(1, row);
 		line.gridwidth = 3;

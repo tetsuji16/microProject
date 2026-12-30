@@ -335,7 +335,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		JButton cancel = new JButton(UsabilityStrings.text("preferences.cancel"));
 		getRootPane().setDefaultButton(apply); // Enter presses the primary command (Windows/Office dialog rule)
 		cancel.addActionListener(event -> dispose());
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING));
 		buttons.add(cancel); buttons.add(apply);
 		setLayout(new BorderLayout());
 		add(tabs, BorderLayout.CENTER); add(buttons, BorderLayout.SOUTH);
@@ -392,13 +392,13 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 	private static void addRow(JPanel form, String label, java.awt.Component field) {
 		GridBagConstraints labelConstraints = new GridBagConstraints();
 		labelConstraints.gridx = 0; labelConstraints.gridy = GridBagConstraints.RELATIVE;
-		labelConstraints.anchor = GridBagConstraints.WEST;
+		labelConstraints.anchor = GridBagConstraints.LINE_START;
 		labelConstraints.insets = new Insets(4, 0, 4, 8);
 		form.add(label == null ? new JLabel() : new JLabel(label), labelConstraints);
 		GridBagConstraints fieldConstraints = new GridBagConstraints();
 		fieldConstraints.gridx = 1; fieldConstraints.gridy = GridBagConstraints.RELATIVE;
 		fieldConstraints.weightx = 1; fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
-		fieldConstraints.anchor = GridBagConstraints.WEST;
+		fieldConstraints.anchor = GridBagConstraints.LINE_START;
 		fieldConstraints.insets = new Insets(4, 0, 4, 0);
 		form.add(field, fieldConstraints);
 	}
@@ -406,7 +406,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 	/** A button showing the chosen colour (or an automatic label) together with a reset button. */
 	static final class ColorChoice {
 		private final ColorChoiceButton choose;
-		private final JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+		private final JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		private final String automaticText;
 		private Color selected;
 
@@ -573,6 +573,8 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			group.add(followOs);
 			group.add(custom);
 			field = new JTextField(isCustom ? stored : osDefault.get(), columns);
+			// Format patterns are formulas and read left to right in every language.
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(field);
 			field.setName(name);
 			field.setToolTipText(help);
 			field.getAccessibleContext().setAccessibleName(label);
@@ -580,13 +582,13 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			followOs.addActionListener(modeChanged);
 			custom.addActionListener(modeChanged);
 			GridBagConstraints radios = new GridBagConstraints();
-			radios.gridx = 0; radios.gridy = 0; radios.anchor = GridBagConstraints.WEST;
-			JPanel radioRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+			radios.gridx = 0; radios.gridy = 0; radios.anchor = GridBagConstraints.LINE_START;
+			JPanel radioRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 			radioRow.add(followOs);
 			radioRow.add(custom);
 			controls.add(radioRow, radios);
 			GridBagConstraints input = new GridBagConstraints();
-			input.gridx = 0; input.gridy = 1; input.anchor = GridBagConstraints.WEST;
+			input.gridx = 0; input.gridy = 1; input.anchor = GridBagConstraints.LINE_START;
 			input.insets = new Insets(2, 0, 0, 0);
 			controls.add(field, input);
 			showingCustom = isCustom;

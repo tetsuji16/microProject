@@ -102,7 +102,7 @@ class CriticalChainStatusContentTest {
 				assertTrue(combo.getSelectedItem().toString().startsWith(measured
 					? MessageFormat.format(UsabilityStrings.text("ccpm.impact.merge"), UsabilityStrings.ccpmDuration(30_000L))
 					: UsabilityStrings.text("ccpm.impact.unknown")));
-				((javax.swing.JButton)layout.getLayoutComponent(BorderLayout.EAST)).doClick(0);
+				((javax.swing.JButton)layout.getLayoutComponent(BorderLayout.LINE_END)).doClick(0);
 				assertEquals(UsabilityStrings.text("ccpm.impact.hidden"), label.getText());
 			}
 		});

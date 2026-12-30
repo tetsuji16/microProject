@@ -40,7 +40,7 @@ public final class GridBagSupport {
 
 	/**
 	 * Adds {@code component} at the grid cell ({@code x}, {@code y}) spanning {@code width} columns with
-	 * 2/4/2/4 insets, top-left anchoring, and a fill that grows in both directions when {@code weighty}
+	 * 2/4/2/4 insets, top-leading anchoring, and a fill that grows in both directions when {@code weighty}
 	 * is positive and horizontally otherwise.
 	 */
 	public static void place(Container parent, Component component, int x, int y, double weightx, double weighty, int width) {
@@ -51,7 +51,7 @@ public final class GridBagSupport {
 		constraints.weightx = weightx;
 		constraints.weighty = weighty;
 		constraints.insets = new Insets(2, 4, 2, 4);
-		constraints.anchor = GridBagConstraints.NORTHWEST;
+		constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 		constraints.fill = weighty > 0 ? GridBagConstraints.BOTH : GridBagConstraints.HORIZONTAL;
 		parent.add(component, constraints);
 	}
@@ -71,13 +71,13 @@ public final class GridBagSupport {
 		return panel;
 	}
 
-	/** Adds a full-width, top-left anchored row to a panel from {@link #minWidthPanel}. */
+	/** Adds a full-width, top-leading anchored row to a panel from {@link #minWidthPanel}. */
 	public static void addRow(JPanel panel, JComponent component, int row) {
 		GridBagConstraints constraints = new GridBagConstraints();
 		constraints.gridx = 0;
 		constraints.gridy = row;
 		constraints.weightx = 1;
-		constraints.anchor = GridBagConstraints.NORTHWEST;
+		constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 		constraints.fill = GridBagConstraints.HORIZONTAL;
 		constraints.insets = new Insets(0, 2, 5, 0);
 		panel.add(component, constraints);

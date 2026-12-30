@@ -45,6 +45,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	public CriticalChainGraphPanel(Project project) {
 		this.project = project;
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 		setBackground(ThemeColor.of(CriticalChainGraphPanel::backgroundColor));
 		setPreferredSize(scene.preferredSize());
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.graphAccessible"));

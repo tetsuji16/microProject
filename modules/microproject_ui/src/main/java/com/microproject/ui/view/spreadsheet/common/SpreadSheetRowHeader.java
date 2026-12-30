@@ -60,6 +60,7 @@ public class SpreadSheetRowHeader extends JTable {
 	private boolean mouseHandlersInstalled;
 	public SpreadSheetRowHeader(CommonSpreadSheet table) {
 		super();
+		com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.rowHeaderAccessibleName"));
 		getAccessibleContext().setAccessibleDescription(Messages.getString("SpreadSheet.rowHeaderAccessibleDescription"));
 		setGridColor(ThemeColor.of(FlatUiSupport::tableGridColor));

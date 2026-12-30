@@ -118,7 +118,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		taskListScroll.setVisible(false);
 		taskListScroll.setPreferredSize(new Dimension(220, 100));
 		taskList.getAccessibleContext().setAccessibleName(UsabilityStrings.text("calendar.accessible"));
-		add(taskListScroll, BorderLayout.WEST);
+		add(taskListScroll, BorderLayout.LINE_START);
 		JLabel hint = FlatUiSupport.hintLabel(UsabilityStrings.text("calendar.hint"));
 		add(hint, BorderLayout.SOUTH);
 		setMonth(month);
@@ -269,6 +269,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 		CalendarCanvas(Project project) {
 			this.project = project;
+			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			updateSize();
 			MouseAdapter mouse = new MouseAdapter() {
