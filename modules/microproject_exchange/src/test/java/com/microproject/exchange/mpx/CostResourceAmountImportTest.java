@@ -232,6 +232,69 @@ class CostResourceAmountImportTest {
 		return line.toString();
 	}
 
+	@Test
+	void manualWorkActualCostMustNotDisappearSilently(@TempDir Path directory) throws Exception {
+		Path xml = directory.resolve("manual.xml");
+		String body = """
+		    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+		    <Project xmlns="http://schemas.microsoft.com/project">
+		      <SaveVersion>14</SaveVersion><ScheduleFromStart>1</ScheduleFromStart>
+		      <StartDate>2026-03-02T08:00:00</StartDate><MinutesPerDay>480</MinutesPerDay>
+		      <EditableActualCosts>1</EditableActualCosts>
+		      <Tasks><Task><UID>1</UID><ID>1</ID><Name>ManualCostTask</Name><OutlineLevel>1</OutlineLevel>
+		        <Start>2026-03-02T08:00:00</Start><Finish>2026-03-02T17:00:00</Finish>
+		        <Duration>PT8H0M0S</Duration><PercentComplete>100</PercentComplete><PercentWorkComplete>100</PercentWorkComplete>
+		        <Cost>17321</Cost><ActualStart>2026-03-02T08:00:00</ActualStart><ActualFinish>2026-03-02T17:00:00</ActualFinish>
+		        <ActualDuration>PT8H0M0S</ActualDuration><ActualCost>17321</ActualCost><ActualWork>PT8H0M0S</ActualWork>
+		        <RemainingCost>0</RemainingCost><RemainingWork>PT0H0M0S</RemainingWork><Work>PT8H0M0S</Work>
+		      </Task></Tasks>
+		      <Resources><Resource><UID>1</UID><ID>1</ID><Name>ManualCostWorker</Name><Type>1</Type>
+		        <IsCostResource>0</IsCostResource><MaxUnits>1</MaxUnits><StandardRate>50</StandardRate><StandardRateFormat>2</StandardRateFormat>
+		      </Resource></Resources>
+		      <Assignments><Assignment><UID>1</UID><TaskUID>1</TaskUID><ResourceUID>1</ResourceUID>
+		        <PercentWorkComplete>100</PercentWorkComplete><ActualCost>17321</ActualCost>
+		        <ActualFinish>2026-03-02T17:00:00</ActualFinish><ActualStart>2026-03-02T08:00:00</ActualStart>
+		        <ActualWork>PT8H0M0S</ActualWork><Cost>17321</Cost>
+		        <Finish>2026-03-02T17:00:00</Finish><RemainingCost>0</RemainingCost><RemainingWork>PT0H0M0S</RemainingWork>
+		        <Start>2026-03-02T08:00:00</Start><Units>1</Units><Work>PT8H0M0S</Work>
+		      </Assignment></Assignments>
+		    </Project>
+		    """;
+		java.nio.file.Files.writeString(xml, body);
+		var independent = new org.mpxj.reader.UniversalProjectReader().read(xml.toFile());
+		var original = independent.getResourceAssignments().getFirst();
+		assertEquals("ManualCostWorker", original.getResource().getName());
+		assertEquals(173.21D, original.getActualCost().doubleValue(), 0.005D, "independent source actual cost");
+		assertEquals(173.21D, original.getCost().doubleValue(), 0.005D, "independent source total cost");
+		var importer = new MspImporter();
+		Project project = importer.importProject(xml.toString(), (value, label) -> {});
+		opened.open(project);
+		Assignment imported = manualCostWorker(project);
+		double actual = imported.getActualCost(null);
+		Path mpo = directory.resolve("saved.mpo");
+		var writer = new MpoFileImporter();
+		writer.setProject(project); writer.setFileName(mpo.toString()); writer.exportFile();
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance()); reader.setFileName(mpo.toString()); reader.importFile();
+		opened.open(reader.getProject());
+		Assignment reopened = manualCostWorker(reader.getProject());
+		double roundtrip = reopened.getActualCost(null);
+		var warnings = importer.getImportWarnings();
+		String diagnostic = "source=173.21 imported=" + actual + " reopened=" + roundtrip + " warnings=" + warnings;
+		System.out.println(diagnostic);
+		assertTrue((Math.abs(actual - 173.21D) < 0.005D && Math.abs(roundtrip - 173.21D) < 0.005D)
+		    || warnings.stream().anyMatch(w -> w.contains("ManualCostWorker") && w.contains("173.21")), diagnostic);
+	}
+
+	private static Assignment manualCostWorker(Project project) {
+		for (NormalTask task : tasks(project))
+		    if ("ManualCostTask".equals(task.getName()))
+		        for (Object value : task.getAssignments())
+		            if (value instanceof Assignment a && "ManualCostWorker".equals(a.getResource().getName()))
+		                return a;
+		throw new AssertionError("Missing ManualCostTask/ManualCostWorker assignment");
+	}
+
 	private static Project load(MspImporter importer) throws Exception {
 		java.lang.reflect.Method load = MspImporter.class.getDeclaredMethod("importProject_", MspImporter.ProgressClosure.class);
 		load.setAccessible(true);
