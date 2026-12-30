@@ -66,17 +66,17 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	private transient TaskCommandGateway.DependencyCellEdit dependencyCellCommit;
 	private transient Runnable committedValueListener;
 	private transient Project resourceHistoryOwner;
-	private transient boolean resourceNameEditorCommit;
+	private transient boolean resourceIdentityEditorCommit;
 
 	/** The Resource Sheet binds its exact document; a shared pool is not a document owner. */
 	public void bindResourceHistoryOwner(Project owner) { resourceHistoryOwner = owner; }
 
 	/** The one live cell commit, not a grouped paste, fill or clear. */
-	void withResourceNameEditorCommit(Runnable commit) {
-		boolean previous = resourceNameEditorCommit;
-		resourceNameEditorCommit = resourceHistoryOwner != null;
+	void withResourceIdentityEditorCommit(Runnable commit) {
+		boolean previous = resourceIdentityEditorCommit;
+		resourceIdentityEditorCommit = resourceHistoryOwner != null;
 		try { commit.run(); }
-		finally { resourceNameEditorCommit = previous; }
+		finally { resourceIdentityEditorCommit = previous; }
 	}
 
 
@@ -175,8 +175,8 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 
 	boolean writeValueAt(Object value, int row, int col, Consumer<NodeModel.RowMaterialization> onMaterialized) {
 		var dependencyEdit = dependencyCellCommit;
-		boolean resourceNameCommit = resourceNameEditorCommit;
-		resourceNameEditorCommit = false;
+		boolean resourceIdentityCommit = resourceIdentityEditorCommit;
+		resourceIdentityEditorCommit = false;
 		dependencyCellCommit = null; // only the model write from this one editor event
 		if (isReadOnly() || row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount())
 			return false;
@@ -201,7 +201,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			taskWrite = () -> dependencyEdit == null ? TaskCommandGateway.execute(this, intent, this)
 				: TaskCommandGateway.executeDependencyCellEdit(this, intent, this, dependencyEdit);
 		}
-		return writeResolved(rowNode, row, field, value, taskWrite, onMaterialized, resourceNameCommit);
+		return writeResolved(rowNode, row, field, value, taskWrite, onMaterialized, resourceIdentityCommit);
 	}
 
 	/**
@@ -293,7 +293,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	 * when the node was resolved ahead of time (a void row is then only materialized by a row-addressed write).
 	 */
 	private boolean writeResolved(Node rowNode, int row, Field field, Object value, TaskWrite taskWrite,
-			Consumer<NodeModel.RowMaterialization> onMaterialized, boolean resourceNameCommit) {
+			Consumer<NodeModel.RowMaterialization> onMaterialized, boolean resourceIdentityCommit) {
 		if (rowNode instanceof ProjectSummaryRow && rowNode.getImpl() instanceof Project project) {
 			var editSupport = getCache().getModel().getUndoableEditSupport();
 			if (project.isReadOnly() || editSupport == null || !"Field.name".equals(field.getId())
@@ -362,9 +362,9 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 				} catch (InvalidAssociationException e1) {
 					throw new RuntimeException(e1);
 				}
-			} else if (resourceNameCommit && resourceHistoryOwner != null
+			} else if (resourceIdentityCommit && resourceHistoryOwner != null
 					&& com.microproject.model.resource.ResourceNameCommand.requiresDocumentHistory(rowNode, field)) {
-				com.microproject.model.resource.ResourceNameCommand.rename(resourceHistoryOwner, getCache().getModel(),
+				com.microproject.model.resource.ResourceNameCommand.edit(resourceHistoryOwner, getCache().getModel(),
 					rowNode, field, this, value, fieldContext);
 			} else {
 				getCache().getModel().setFieldValue(field, rowNode, this, value, fieldContext, NodeModel.NORMAL);
