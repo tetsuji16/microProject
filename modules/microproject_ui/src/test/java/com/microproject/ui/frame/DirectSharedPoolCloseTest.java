@@ -340,6 +340,8 @@ class DirectSharedPoolCloseTest {
             extraResource.setName("Second closed booking resource");
             AssignmentService.getInstance().newAssignment(fixture.firstTask, extraResource, 1D, 0L, this);
             fixture.first.recalculate();
+            var units = new com.microproject.datatype.DurationDefaults(360D, 1800D, 18D);
+            fixture.first.restoreImportedDurationDefaults(units);
             fixture.save(fixture.first, fixture.firstFile);
             fixture.first.setGroupDirty(false);
             fixture.second.setGroupDirty(false);
@@ -387,6 +389,10 @@ class DirectSharedPoolCloseTest {
             assertEquals(projectUid, reservation.getProject().getUniqueId());
             assertTrue(reservation.getProject().isReadOnly());
             assertNull(reservation.getProject().getSchedulingAlgorithm());
+            assertEquals(units.minutesPerDay(), reservation.getProject().getDurationDefaults().minutesPerDay());
+            assertEquals(units.minutesPerWeek(), reservation.getProject().getDurationDefaults().minutesPerWeek());
+            assertEquals(units.daysPerMonth(), reservation.getProject().getDurationDefaults().daysPerMonth());
+            assertEquals(6D, reservation.getProject().getCalendarOption().getHoursPerDay());
         }
     }
 

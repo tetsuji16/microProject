@@ -82,6 +82,9 @@ final class DirectSharedPoolClose {
         reservation.initialize(false, false);
         reservation.setForward(closed.isForward());
         reservation.setStart(closed.getStart());
+        // Work and duration conversions of the booking keep the units of its own document.
+        if (closed.getCalendarOption() != null) reservation.setCalendarOption(closed.getCalendarOption().copy());
+        reservation.setDurationDefaults(closed.getDurationDefaults());
         reservation.disconnect();
         reservation.setReadOnly(true);
         reservation.setGroupDirty(false);
