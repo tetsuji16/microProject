@@ -6,6 +6,8 @@
 package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Dialog;
@@ -74,6 +76,7 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 	final Robot robot;
 	private final GuiProjectWindow host;
 	private Path savedFixtureDirectory;
+	private Project savedPool;
 	private final UiServices.FileChooserProvider previousFileChooser;
 	private final AtomicInteger chooserFileNameCalls;
 	private final AtomicInteger chooserFileNamesCalls;
@@ -273,7 +276,7 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 
 	/** Gives commands that require a persisted peer project the real saved-project precondition. */
 	void prepareSavedResourcePoolProject() throws Exception {
-		Project sharer = manager.getCurrentFrame().getProject();
+		Project sharer = host.project();
 		ensureSavedDirectory();
 		Path sharerPath = savedFixtureDirectory.resolve("sharer.mpo");
 		Path poolPath = savedFixtureDirectory.resolve("pool.mpo");
@@ -285,15 +288,17 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		pool.setName("Ribbon acceptance resource pool");
 		pool.getResourcePool().createScriptedResource().setName("Pool resource");
 		saveProject(pool, poolPath);
-		pool.setFileName(poolPath.toString());
+		savedPool = pool;
 
-		SwingUtilities.invokeAndWait(() -> {
-			manager.addProjectFrame(pool);
-			manager.addProjectFrame(sharer);
-		});
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(pool));
 		// The pool can open in its own window. The fixture window is no longer pinned on top,
 		// so raise it again before the next ribbon click.
 		activateWindow();
+		assertSame(sharer, onEdt(() -> manager.getCurrentFrame().getProject()));
+	}
+
+	boolean hasSavedPoolReference() {
+		return com.microproject.model.resource.SharedResourcePoolService.getInstance().isPoolReference(host.project(), savedPool);
 	}
 
 	void saveCurrentProject() throws Exception {
@@ -335,10 +340,13 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 
 	private static void saveProject(Project project, Path path) throws Exception {
 		try (OutputStream out = Files.newOutputStream(path)) {
-			new MpoFileImporter().saveProject(project, out);
+			assertTrue(new MpoFileImporter().saveProject(project, out), "fixture MPO save failed");
 		}
-		project.setFileName(path.toString());
-		project.setDirty(false);
+		// Publishing the clean state updates the open document's title and ribbon.
+		SwingUtilities.invokeAndWait(() -> {
+			project.setFileName(path.toString());
+			project.markSaved();
+		});
 	}
 
 	void click(Component component) throws Exception {

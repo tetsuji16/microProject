@@ -116,7 +116,7 @@ class RibbonDialogCommandGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> !showing(fixture, chooser), "the resource-pool chooser did not accept its saved project");
 			Window precedence = waitForWindow(fixture, before, "the resource precedence dialog did not open");
 			fixture.pressKey(java.awt.event.KeyEvent.VK_ENTER);
-			GuiAcceptanceSupport.await(() -> fixture.manager.getCurrentFrame().getProject().getSharedResourcePoolFile() != null,
+			GuiAcceptanceSupport.await(fixture::hasSavedPoolReference,
 				"Use Resource Pool did not link the sharer to the saved pool");
 			GuiAcceptanceSupport.await(() -> !showing(fixture, precedence), "the resource precedence dialog did not close");
 			fixture.closeNewWindows(before);

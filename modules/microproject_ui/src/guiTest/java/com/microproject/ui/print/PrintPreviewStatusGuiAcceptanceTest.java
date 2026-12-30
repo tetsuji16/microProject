@@ -79,8 +79,8 @@ class PrintPreviewStatusGuiAcceptanceTest {
 	@Test
 	void pageOpensAsWideAsTheWindowUntilAZoomIsChosen() throws Exception {
 		size(1440, 900);
-		PageMarginsGuiAcceptanceTest.capture(frame, "print-preview-1440");
 		PageMarginsGuiAcceptanceTest.onEventThread(() -> {
+			PageMarginsGuiAcceptanceTest.capture(frame, "print-preview-1440");
 			double zoom = frame.getZoom();
 			assertTrue(zoom > 1 && zoom <= 2, "zoom " + zoom);
 			JScrollPane page = (JScrollPane) frame.getPagePanel().getParent().getParent();
@@ -101,8 +101,8 @@ class PrintPreviewStatusGuiAcceptanceTest {
 	@ValueSource(ints = { 1440, 1024 })
 	void settingsNeedNoHorizontalScrollBar(int width) throws Exception {
 		size(width, width == 1440 ? 900 : 640);
-		PageMarginsGuiAcceptanceTest.capture(frame, "print-preview-settings-" + width);
 		PageMarginsGuiAcceptanceTest.onEventThread(() -> {
+			PageMarginsGuiAcceptanceTest.capture(frame, "print-preview-settings-" + width);
 			JScrollPane settings = (JScrollPane) frame.pageSetupComponent;
 			assertFalse(settings.getHorizontalScrollBar().isVisible(), "horizontal scroll bar at width " + width);
 			return null;

@@ -1367,19 +1367,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return fields;
 	}
 
-	private Object getCurrentRowImpl(SpreadSheetModel model) {
-		int row = getSelectedRow();
-		return row < 0 ? null : model.getObjectInRow(row);
-	}
-
-	private Node getCurrentRowNode(SpreadSheetModel model) {
-		var row = getCurrentRow();
-		if (row < 0 || row >= getRowCount()) {
-        	return null;
-        }
-        return model.getNodeInRow(row);
-	}
-
 	private void applyTypedChar(JTextComponent text, char typedChar, boolean clearTextOnStart) {
 		if (text == null)
 			return;
@@ -1854,20 +1841,15 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
     	return collectSelectableFields();
     }
 
-    public Object getCurrentRowImpl() {
-        var model = getSpreadSheetModel();
-        if (model == null) {
-        	return null;
-        }
-        return getCurrentRowImpl(model);
-    }
-    public Node getCurrentRowNode() {
-        var model = getSpreadSheetModel();
-        if (model == null) {
-        	return null;
-        }
-		return getCurrentRowNode(model);
-    }
+	public Object getCurrentRowImpl() {
+		Node selected = getNodeAtViewRow(getSelectedRow());
+		return selected == null ? null : selected.getImpl();
+	}
+
+	public Node getCurrentRowNode() {
+		return getNodeAtViewRow(getCurrentRow());
+	}
+
     public Node getNodeAtRow(int row) {
         var model = getSpreadSheetModel();
         if (model == null || row < 0 || row >= getRowCount()) return null;
@@ -1888,7 +1870,9 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         	row = getEditingRow();
         if (row == -1)
         	row = lastEditingRow;
-        return row;
+		// JTable shifts the selection for each interval while the cache already has
+		// the final row count. Do not publish an intermediate row to command listeners.
+		return row >= 0 && row < getRowCount() ? row : -1;
 
     }
 
