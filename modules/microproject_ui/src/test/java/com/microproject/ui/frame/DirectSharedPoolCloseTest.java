@@ -926,7 +926,6 @@ class DirectSharedPoolCloseTest {
             fixture.second.recalculate();
             fixture.save(fixture.first, fixture.firstFile);
             fixture.save(fixture.second, fixture.secondFile);
-            byte[] closedDocument = Files.readAllBytes(fixture.firstFile);
             fixture.first.setGroupDirty(false);
             fixture.second.setGroupDirty(false);
 
@@ -946,6 +945,8 @@ class DirectSharedPoolCloseTest {
 
             fixture.save(fixture.first, fixture.firstFile);
             fixture.save(fixture.second, fixture.secondFile);
+            // Two explicit saves may differ in ZIP bytes; closing and Undo must not touch the last one.
+            byte[] closedDocument = Files.readAllBytes(fixture.firstFile);
             fixture.first.setGroupDirty(false);
             fixture.second.setGroupDirty(false);
             var closed = closeAndReleaseOriginal(fixture);
@@ -968,6 +969,7 @@ class DirectSharedPoolCloseTest {
             fixture.settle();
             assertEquals(leveledStart, fixture.secondTask.getStart());
             assertEquals(leveledFinish, fixture.secondTask.getEnd());
+            assertArrayEquals(closedDocument, Files.readAllBytes(fixture.firstFile));
 
             byte[] liveDocument = fixture.save(fixture.second, fixture.secondFile);
             Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(liveDocument));
