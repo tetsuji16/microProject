@@ -893,9 +893,8 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		NormalTask targetTask = (NormalTask) targetNode.getNode().getImpl();
 		SwingUtilities.invokeAndWait(() -> assertEquals(0, fixture.sheet.getSelectedRowCount(),
 			"the row-header popup journey must start without a selected task"));
-		SpreadSheetPopupMenu popup = fixture.sheet.getPopup();
 		int[] popupOpenCount = { 0 };
-		popup.addPopupMenuListener(new PopupMenuListener() {
+		SpreadSheetPopupMenu popup = TaskGridFixtureSwing.popupWithListener(fixture.sheet, new PopupMenuListener() {
 			@Override public void popupMenuWillBecomeVisible(PopupMenuEvent event) { popupOpenCount[0]++; }
 			@Override public void popupMenuWillBecomeInvisible(PopupMenuEvent event) { }
 			@Override public void popupMenuCanceled(PopupMenuEvent event) { }
@@ -2509,17 +2508,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 	}
 
 	private static void assertDefaultTaskHeadersFitOnOneLine(SpreadSheet sheet) {
-		SpreadSheetColumnModel columns = (SpreadSheetColumnModel) sheet.getColumnModel();
-		for (int index = 0; index < columns.getColumnCount(); index++) {
-			var column = columns.getColumn(index);
-			String fieldId = ((Field) column.getIdentifier()).getId();
-			assertFalse(columns.isHeaderWrap(index), fieldId + " must be unwrapped in the default task layout");
-			var renderer = (com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer) column.getHeaderRenderer();
-			assertTrue(column.getWidth() >= renderer.singleLineWidth(sheet, column.getHeaderValue(), index),
-				fieldId + " default width must fit its localized single-line header including renderer insets; width="
-					+ column.getWidth() + " headerWidth="
-					+ renderer.singleLineWidth(sheet, column.getHeaderValue(), index));
-		}
+		TaskGridFixtureSwing.assertDefaultTaskHeadersFitOnOneLine(sheet);
 	}
 
 	private static int headerHeight(Fixture fixture) {

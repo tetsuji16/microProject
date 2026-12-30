@@ -78,7 +78,7 @@ class ResourceIntervalTableKeyboardGuiAcceptanceTest {
 			try {
 				String marker = "interval-keyboard-clipboard-marker";
 				clipboard.setContents(new StringSelection(marker), null);
-				project.markSaved();
+				GuiAcceptanceSupport.markFixtureSaved(project);
 
 				fixture.selectRowHeader(0);
 				pressCut(fixture);

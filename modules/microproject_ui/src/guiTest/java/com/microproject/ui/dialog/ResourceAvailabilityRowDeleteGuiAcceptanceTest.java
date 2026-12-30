@@ -93,7 +93,7 @@ class ResourceAvailabilityRowDeleteGuiAcceptanceTest {
 			try {
 				String marker = "interval-cut-clipboard-marker";
 				clipboard.setContents(new StringSelection(marker), null);
-				project.markSaved();
+				GuiAcceptanceSupport.markFixtureSaved(project);
 				fixture.selectRowHeader(0);
 				fixture.rightClickCell(0, 1);
 				JMenuItem cut = find(sheet.getPopup(), JMenuItem.class,

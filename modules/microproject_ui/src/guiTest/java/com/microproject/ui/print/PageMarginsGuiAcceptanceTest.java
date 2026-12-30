@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
+import java.util.function.Supplier;
 
 import javax.imageio.ImageIO;
 import javax.print.PrintService;
@@ -29,6 +30,7 @@ import javax.print.attribute.standard.MediaPrintableArea;
 import javax.print.attribute.standard.MediaSize;
 import javax.print.attribute.standard.MediaSizeName;
 import javax.swing.JFormattedTextField;
+import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,6 +44,7 @@ import com.microproject.print.FitToSettings;
 import com.microproject.print.PrintSettings;
 import com.microproject.print.ScaleToSettings;
 import com.microproject.ui.export.svg.GanttSVGRenderer;
+import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -138,14 +141,24 @@ class PageMarginsGuiAcceptanceTest {
 	}
 
 	static void capture(PrintPreviewFrame frame, String name) throws Exception {
+		captureRoot(() -> frame.getRootPane(), name);
+	}
+
+	static void captureRoot(Supplier<JRootPane> rootSupplier, String name) throws Exception {
 		String directory = System.getProperty("microproject.gui.artifacts.dir");
 		if (directory == null) return;
-		assertTrue(SwingUtilities.isEventDispatchThread(), "Print preview must be painted on the EDT");
-		var root = frame.getRootPane();
-		BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
-		Graphics2D graphics = image.createGraphics();
-		root.printAll(graphics);
-		graphics.dispose();
+		BufferedImage image = SwingUiDispatcher.callAndWait(() -> {
+			assertTrue(SwingUtilities.isEventDispatchThread(), "Print preview must be painted on the EDT");
+			JRootPane root = rootSupplier.get();
+			BufferedImage rendered = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
+			Graphics2D graphics = rendered.createGraphics();
+			try {
+				root.printAll(graphics);
+			} finally {
+				graphics.dispose();
+			}
+			return rendered;
+		});
 		Path target = Path.of(directory, name + "-" + Locale.getDefault().getLanguage() + ".png");
 		Files.createDirectories(target.getParent());
 		ImageIO.write(image, "png", target.toFile());
