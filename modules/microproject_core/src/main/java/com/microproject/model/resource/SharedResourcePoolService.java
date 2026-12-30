@@ -130,9 +130,15 @@ public final class SharedResourcePoolService {
 		addEventParticipant(participants, sharerPool);
 		addEventParticipant(participants, pool);
 		ProjectMutationState.Checkpoint coordinatorCheckpoint = ProjectMutationState.checkpoint();
-		SharedPoolSnapshot snapshot = SharedPoolSnapshot.capture(sharer, poolProject, sharerPool, pool);
+		var graph = com.microproject.transaction.ModelMemento.capture(java.util.List.of(sharer, poolProject, sharerPool, pool), 1024);
+		SharedPoolSnapshot snapshot = SharedPoolSnapshot.capture(sharer, poolProject, sharerPool, pool,
+			graph.captured(Project.class));
 		ResolutionTransaction transaction = RESOLUTION_TRANSACTION.get();
-		poolProject.runAtomicModelCommand(poolMarkApplied -> {
+		var persistence = transaction == null ? new ProjectMutationState.PersistenceReservation() : transaction.persistence;
+		try {
+			// The same reachable graph whose schedule can change must be unavailable to native writers.
+			persistence.reserve(graph.captured(Project.class).stream().map(Project::getMutationState).toList());
+			persistence.apply(() -> poolProject.runAtomicModelCommand(poolMarkApplied -> {
 			poolMarkApplied.run();
 			return sharer.runAtomicModelCommand(markApplied -> {
 				markApplied.run();
@@ -158,11 +164,17 @@ public final class SharedResourcePoolService {
 					throw failure;
 				}
 			}, Boolean.TRUE::equals, result -> result, participants);
-		}, Boolean.TRUE::equals, result -> result, participants);
-		if (transaction != null) transaction.snapshots.add(snapshot);
-		else {
-			sharer.publishResourcePoolBindingChange(sharerPool, pool);
-			if (sharerPool != pool) publishOutlineChanges(java.util.List.of(snapshot));
+			}, Boolean.TRUE::equals, result -> result, participants));
+			if (transaction != null) {
+				transaction.record(snapshot);
+				transaction.snapshots.add(snapshot);
+			}
+			else {
+				sharer.publishResourcePoolBindingChange(sharerPool, pool);
+				if (sharerPool != pool) publishOutlineChanges(java.util.List.of(snapshot));
+			}
+		} finally {
+			if (transaction == null) persistence.close();
 		}
 	}
 
@@ -173,7 +185,34 @@ public final class SharedResourcePoolService {
 		RESOLUTION_TRANSACTION.set(transaction);
 		return new ResolutionScope(transaction);
 	}
-	private static final class ResolutionTransaction { final java.util.ArrayList<SharedPoolSnapshot> snapshots = new java.util.ArrayList<>(); }
+	private static final class ResolutionTransaction {
+		final java.util.ArrayList<SharedPoolSnapshot> snapshots = new java.util.ArrayList<>();
+		final ProjectMutationState.PersistenceReservation persistence = new ProjectMutationState.PersistenceReservation();
+		final java.util.IdentityHashMap<Project, Project.DirtyState> initialDirtyStates = new java.util.IdentityHashMap<>();
+		final java.util.IdentityHashMap<Project, Long> expectedRevisions = new java.util.IdentityHashMap<>();
+		final java.util.Set<Project> preserveDirtyStates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		void record(SharedPoolSnapshot snapshot) {
+			snapshot.projectDirtyStates().forEach((project, dirtyState) -> {
+				initialDirtyStates.putIfAbsent(project, dirtyState);
+				Long previousRevision = expectedRevisions.get(project);
+				if (previousRevision != null && !previousRevision.equals(snapshot.projectRevisions().get(project)))
+					preserveDirtyStates.add(project);
+				expectedRevisions.put(project, project.getMutationState().revision());
+			});
+		}
+		java.util.IdentityHashMap<Project, Long> revisionsAtRollback() {
+			java.util.IdentityHashMap<Project, Long> revisions = new java.util.IdentityHashMap<>();
+			initialDirtyStates.keySet().forEach(project -> revisions.put(project, project.getMutationState().revision()));
+			return revisions;
+		}
+		void restoreDirtyStates(java.util.Map<Project, Long> revisionsAtRollback) {
+			ProjectMutationState.coordinated(() -> initialDirtyStates.forEach((project, dirtyState) -> {
+				if (!preserveDirtyStates.contains(project)
+						&& java.util.Objects.equals(expectedRevisions.get(project), revisionsAtRollback.get(project)))
+					project.restoreDirtyState(dirtyState);
+			}));
+		}
+	}
 	public static final class ResolutionScope implements AutoCloseable {
 		private final ResolutionTransaction transaction;
 		private boolean complete;
@@ -183,14 +222,19 @@ public final class SharedResourcePoolService {
 		public void commit() { complete = true; committed = true; }
 		public void rollback() {
 			committed = false;
-			for (int i = transaction.snapshots.size() - 1; i >= 0; i--) transaction.snapshots.get(i).restore();
+			transaction.persistence.apply(() -> {
+				var revisionsAtRollback = transaction.revisionsAtRollback();
+				for (int i = transaction.snapshots.size() - 1; i >= 0; i--) transaction.snapshots.get(i).restore(false);
+				transaction.restoreDirtyStates(revisionsAtRollback);
+			});
 			complete = true;
 		}
 		@Override public void close() {
 			if (closed) return;
 			closed = true;
 			if (RESOLUTION_TRANSACTION.get() == transaction) RESOLUTION_TRANSACTION.remove();
-			if (!complete) rollback();
+			try { if (!complete) rollback(); }
+			finally { transaction.persistence.close(); }
 			if (committed) {
 				// Multiple successful resolutions can change one owner. Publish only its final
 				// binding, with the original pool, when enclosing replacement has succeeded.
@@ -336,8 +380,11 @@ public final class SharedResourcePoolService {
 	private record SharedPoolSnapshot(Project sharer, Project poolProject, Project.SharedPoolState sharerState,
 		Project.SharedPoolState poolProjectState, ResourcePool sharerPool, ResourcePool.PoolState sharerPoolState,
 		ResourcePool pool, ResourcePool.PoolState poolState,
-		java.util.List<AssignmentService.SharedPoolAssignmentState> assignments) {
-		static SharedPoolSnapshot capture(Project sharer, Project poolProject, ResourcePool sharerPool, ResourcePool pool) {
+		java.util.List<AssignmentService.SharedPoolAssignmentState> assignments,
+		java.util.Map<Project, Project.DirtyState> projectDirtyStates,
+		java.util.Map<Project, Long> projectRevisions) {
+		static SharedPoolSnapshot capture(Project sharer, Project poolProject, ResourcePool sharerPool, ResourcePool pool,
+			java.util.List<Project> affectedProjects) {
 			java.util.IdentityHashMap<com.microproject.model.task.NormalTask, Object> tasks = new java.util.IdentityHashMap<>();
 			java.util.ArrayList<AssignmentService.SharedPoolAssignmentState> assignments = new java.util.ArrayList<>();
 			java.util.IdentityHashMap<Assignment, Boolean> seen = new java.util.IdentityHashMap<>();
@@ -351,15 +398,24 @@ public final class SharedResourcePoolService {
 					assignments.add(new AssignmentService.SharedPoolAssignmentState(assignment, resource,
 						assignment.backupDetail(), task, tasks.get(task)));
 				}
+			java.util.IdentityHashMap<Project, Project.DirtyState> dirtyStates = new java.util.IdentityHashMap<>();
+			java.util.IdentityHashMap<Project, Long> revisions = new java.util.IdentityHashMap<>();
+			for (Project project : affectedProjects) {
+				dirtyStates.put(project, project.captureDirtyState());
+				revisions.put(project, project.getMutationState().revision());
+			}
 			return new SharedPoolSnapshot(sharer, poolProject, sharer.captureSharedPoolState(), poolProject.captureSharedPoolState(),
-				sharerPool, sharerPool.captureSharedPoolState(), pool, pool.captureSharedPoolState(), assignments);
+				sharerPool, sharerPool.captureSharedPoolState(), pool, pool.captureSharedPoolState(), assignments, dirtyStates, revisions);
 		}
-		void restore() {
+		void restore() { restore(true); }
+		void restore(boolean restoreDirtyStates) {
 			sharerPool.restoreSharedPoolState(sharerPoolState);
 			if (pool != sharerPool) pool.restoreSharedPoolState(poolState);
 			sharer.restoreSharedPoolState(sharerState);
 			poolProject.restoreSharedPoolState(poolProjectState);
 			AssignmentService.getInstance().restoreSharedPoolAssignments(assignments);
+			if (restoreDirtyStates)
+				ProjectMutationState.coordinated(() -> projectDirtyStates.forEach(Project::restoreDirtyState));
 		}
 	}
 

@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
 
 /** Transient per-project barrier and revision for mutations that publish snapshots. */
@@ -18,6 +20,8 @@ public final class ProjectMutationState {
 	private final Deque<Scope> scopes = new ArrayDeque<>();
 	private volatile long revision;
 	private volatile long authoredProgressRevision;
+	private final AtomicLong retainedEpoch = new AtomicLong();
+	private final AtomicInteger persistenceReservations = new AtomicInteger();
 
 	/** Acquires the project mutation barrier. Scopes must be closed in LIFO order. */
 	public Scope begin() {
@@ -26,6 +30,55 @@ public final class ProjectMutationState {
 		Scope scope = new Scope(this, Thread.currentThread());
 		scopes.push(scope);
 		return scope;
+	}
+
+	/** A native capture may only observe committed state, not a reversible shared-pool resolution. */
+	public long committedSnapshotGeneration() {
+		long generation = retainedEpoch.get();
+		if (persistenceReservations.get() != 0 || generation != retainedEpoch.get())
+			throw new IllegalStateException("Project is participating in shared-pool resolution");
+		return generation;
+	}
+
+	/**
+	 * Native-persistence reservation only. It leaves ordinary mutation and publication
+	 * semantics unchanged while the existing shared-pool receipt remains reversible.
+	 */
+	public static final class PersistenceReservation implements AutoCloseable {
+		private final Thread owner = Thread.currentThread();
+		private final java.util.Set<ProjectMutationState> projects = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		private boolean closed;
+		private void validate() {
+			if (closed || owner != Thread.currentThread())
+				throw new IllegalStateException("Persistence reservation is not active");
+		}
+		public void reserve(Iterable<ProjectMutationState> states) {
+			validate();
+			coordinated(() -> {
+				for (ProjectMutationState state : states)
+					if (projects.add(state)) {
+						// Deny readers before publishing the new generation; release in reverse order.
+                        state.persistenceReservations.incrementAndGet();
+                        state.retainedEpoch.incrementAndGet();
+					}
+			});
+		}
+		/** Only the reserved graph is blocked, even during synchronous callbacks. */
+		public void apply(Runnable action) {
+			validate();
+			action.run();
+		}
+		@Override public void close() {
+			if (closed) return;
+			validate();
+			coordinated(() -> {
+				for (ProjectMutationState state : projects) {
+					state.retainedEpoch.incrementAndGet();
+                    state.persistenceReservations.decrementAndGet();
+				}
+			});
+			closed = true;
+		}
 	}
 
 	/** Returns the latest committed revision for this project. */
