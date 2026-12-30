@@ -5,6 +5,7 @@
 package com.microproject.ui.print;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.awt.GraphicsEnvironment;
@@ -139,6 +140,7 @@ class PageMarginsGuiAcceptanceTest {
 	static void capture(PrintPreviewFrame frame, String name) throws Exception {
 		String directory = System.getProperty("microproject.gui.artifacts.dir");
 		if (directory == null) return;
+		assertTrue(SwingUtilities.isEventDispatchThread(), "Print preview must be painted on the EDT");
 		var root = frame.getRootPane();
 		BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();

@@ -1369,12 +1369,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	private Object getCurrentRowImpl(SpreadSheetModel model) {
 		int row = getSelectedRow();
-		return row < 0 ? null : model.getObjectInRow(row);
+		return row < 0 || row >= model.getRowCount() ? null : model.getObjectInRow(row);
 	}
 
 	private Node getCurrentRowNode(SpreadSheetModel model) {
 		var row = getCurrentRow();
-		if (row < 0 || row >= getRowCount()) {
+		if (row < 0 || row >= getRowCount() || row >= model.getRowCount()) {
         	return null;
         }
         return model.getNodeInRow(row);

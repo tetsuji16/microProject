@@ -138,11 +138,12 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 			try {
 				if (w[0] != null) GuiAcceptanceSupport.runOnEdtWithTimeout(w[0]::dispose, "soak window disposal");
 				if (m[0] != null) GuiAcceptanceSupport.runOnEdtWithTimeout(m[0]::cleanUp, "soak manager cleanup");
-			} catch (Exception | Error cleanupFailure) {
-				System.out.println("SOAK cleanup failed (EDT possibly blocked): " + cleanupFailure);
+				if (m[0] != null) assertTrue(m[0].autoRecoveryManager.awaitTermination(30, TimeUnit.SECONDS),
+					"soak recovery worker did not finish queued snapshot cleanup after manager cleanup");
+			} finally {
+				Environment.setClientSide(clientSide);
+				Environment.setNewLook(newLook);
 			}
-			Environment.setClientSide(clientSide);
-			Environment.setNewLook(newLook);
 		}
 	}
 

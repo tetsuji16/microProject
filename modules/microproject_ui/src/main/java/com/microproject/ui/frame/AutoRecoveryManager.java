@@ -205,6 +205,10 @@ final class AutoRecoveryManager implements AutoSaveControl {
 		}
 	}
 
+	boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+		return recoveryExecutor.awaitTermination(timeout, unit);
+	}
+
 	/** Must hold ownerLock; running writers already have their own completion path. */
 	private void cancelWaitingAdmissions() {
 		for (Job job : admissions) {
