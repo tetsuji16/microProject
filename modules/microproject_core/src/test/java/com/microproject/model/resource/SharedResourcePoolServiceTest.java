@@ -122,6 +122,10 @@ class SharedResourcePoolServiceTest {
 		boolean sharerWasRegistered = originalPool.getProjects().contains(sharer);
 		long sharerRevision = sharer.getMutationState().revision();
 		long poolProjectRevision = poolProject.getMutationState().revision();
+		sharer.markSaved();
+		poolProject.setDirty(true);
+		Project.DirtyState sharerDirtyState = sharer.captureDirtyState();
+		Project.DirtyState poolDirtyState = poolProject.captureDirtyState();
 		long sharerPoolRevision = originalPool.getCoordinationRevision();
 		long destinationRevision = poolProject.getResourcePool().getCoordinationRevision();
 		long firstWork = first.getWork(null);
@@ -155,6 +159,8 @@ class SharedResourcePoolServiceTest {
 		assertEquals(sharerWasRegistered, originalPool.getProjects().contains(sharer));
 		assertEquals(sharerRevision, sharer.getMutationState().revision());
 		assertEquals(poolProjectRevision, poolProject.getMutationState().revision());
+		assertEquals(sharerDirtyState, sharer.captureDirtyState(), "clean sharer state must survive rollback");
+		assertEquals(poolDirtyState, poolProject.captureDirtyState(), "pre-existing unsaved pool edits must survive rollback");
 		assertEquals(sharerPoolRevision, originalPool.getCoordinationRevision());
 		assertEquals(destinationRevision, poolProject.getResourcePool().getCoordinationRevision());
 		assertEquals(0, events[0]);
@@ -415,6 +421,55 @@ class SharedResourcePoolServiceTest {
 		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
 		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
 		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
+	}
+
+	@Test
+	void resolutionRollbackRestoresEachProjectsOriginalDirtyState() {
+		Project sharer = newProject("sharer", "C:/plans/dirty-rollback-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/dirty-rollback-pool.pod");
+		addResource(sharer, "Alex");
+		addResource(owner, "Alex");
+		sharer.markSaved();
+		owner.setDirty(true);
+		Project.DirtyState sharerDirtyState = sharer.captureDirtyState();
+		Project.DirtyState ownerDirtyState = owner.captureDirtyState();
+		var service = SharedResourcePoolService.getInstance();
+
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			resolution.rollback();
+		}
+
+		assertEquals(sharerDirtyState, sharer.captureDirtyState());
+		assertEquals(ownerDirtyState, owner.captureDirtyState());
+	}
+
+	@Test
+	void resolutionRollbackPreservesIndependentEditMadeWhileReceiptIsOpen() {
+		Project sharer = newProject("sharer", "C:/plans/concurrent-edit-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/concurrent-edit-pool.pod");
+		addResource(sharer, "Alex");
+		addResource(owner, "Alex");
+		sharer.markSaved();
+		owner.markSaved();
+		var service = SharedResourcePoolService.getInstance();
+
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			try (var edit = sharer.getMutationState().begin()) {
+				sharer.setName("Edited during resolution");
+				sharer.setDirty(true);
+				edit.commit(true);
+			}
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			resolution.rollback();
+		}
+
+		assertEquals("Edited during resolution", sharer.getName());
+		assertTrue(sharer.isDirty());
+		assertTrue(sharer.isGroupDirty());
+		assertFalse(owner.isDirty());
+		assertFalse(owner.isGroupDirty());
 	}
 
 	@Test
