@@ -6,15 +6,18 @@ package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.MessageFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.PropertyResourceBundle;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -25,6 +28,14 @@ class LoadWarningTranslationsTest {
 			assertNotNull(stream, name);
 			return new PropertyResourceBundle(stream);
 		}
+	}
+
+	@Test
+	void germanValuesAreTranslated() throws IOException {
+		var base = read("");
+		var german = read("_de");
+		for (String key : List.of("midnightCalendar.warning", "legacyCcpm.title", "legacyArchive.title"))
+			assertNotEquals(base.getString(key), german.getString(key), key);
 	}
 
 	@ParameterizedTest
