@@ -83,13 +83,24 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 	@Test
 	void titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
 		originalQuickAccessVisible = com.microproject.ui.ribbon.RibbonDisplayPreferences.loadQuickAccessVisible();
 		com.microproject.ui.ribbon.RibbonDisplayPreferences.saveQuickAccessVisible(true);
-		JPanel ribbonHost = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
-		RibbonController ribbon = (RibbonController) ribbonHost.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
-		JPanel documentSurface = new JPanel();
-		ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		int fixtureViolationsBefore = recorder.count("edt-violation");
+		RibbonDisplayFixture fixture = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
+			JPanel ribbonHost = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+			RibbonController ribbon = (RibbonController) ribbonHost.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
+			JPanel documentSurface = new JPanel();
+			ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+			return new RibbonDisplayFixture(manager, ribbonHost, ribbon, documentSurface);
+		});
+		assertEquals(fixtureViolationsBefore, recorder.count("edt-violation"),
+			"test fixture ribbon construction and display setup must stay on the EDT");
+		MenuManager manager = fixture.manager();
+		JPanel ribbonHost = fixture.ribbonHost();
+		RibbonController ribbon = fixture.ribbon();
+		JPanel documentSurface = fixture.documentSurface();
 		SwingUtilities.invokeAndWait(() -> {
 			frame = new MainRibbonFrame("Office chrome ribbon display acceptance", "");
 			frame.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
@@ -265,26 +276,33 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 	void quickAccessCustomizeItemOpensTheQuickAccessCategoryThroughTheOptionsCommand() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		java.util.List<String> optionsCommands = new java.util.concurrent.CopyOnWriteArrayList<>();
-		MenuManager manager = MenuManager.getInstance(new com.microproject.ui.menu.ProjectMenuActionMap() {
-			@Override
-			public javax.swing.Action getAction(String key) {
-				return new javax.swing.AbstractAction(key) {
-					private static final long serialVersionUID = 1L;
-					@Override
-					public void actionPerformed(java.awt.event.ActionEvent event) {
-						optionsCommands.add(key + ":" + event.getActionCommand());
-					}
-				};
-			}
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		int fixtureViolationsBefore = recorder.count("edt-violation");
+		QuickAccessDisplayFixture fixture = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+			MenuManager manager = MenuManager.getInstance(new com.microproject.ui.menu.ProjectMenuActionMap() {
+				@Override
+				public javax.swing.Action getAction(String key) {
+					return new javax.swing.AbstractAction(key) {
+						private static final long serialVersionUID = 1L;
+						@Override
+						public void actionPerformed(java.awt.event.ActionEvent event) {
+							optionsCommands.add(key + ":" + event.getActionCommand());
+						}
+					};
+				}
 
-			@Override
-			public String getStringFromAction(javax.swing.Action action) {
-				Object value = action.getValue(javax.swing.Action.NAME);
-				return value == null ? "" : value.toString();
-			}
+				@Override
+				public String getStringFromAction(javax.swing.Action action) {
+					Object value = action.getValue(javax.swing.Action.NAME);
+					return value == null ? "" : value.toString();
+				}
+			});
+			JPanel ribbonHost = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+			return new QuickAccessDisplayFixture(new OfficeChromePanel(manager, ribbonHost, () -> { }));
 		});
-		JPanel ribbonHost = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
-		OfficeChromePanel chrome = new OfficeChromePanel(manager, ribbonHost, () -> { });
+		assertEquals(fixtureViolationsBefore, recorder.count("edt-violation"),
+			"test fixture ribbon shell construction must stay on the EDT");
+		OfficeChromePanel chrome = fixture.chrome();
 		SwingUtilities.invokeAndWait(() -> {
 			frame = new JFrame("Quick Access customization acceptance");
 			frame.add(chrome, BorderLayout.NORTH);
@@ -626,4 +644,9 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 			+ System.getProperty("sun.java2d.uiScale", "default")).replaceAll("[^A-Za-z0-9_.-]", "_");
 		ImageIO.write(image, "png", directory.resolve(name + "-" + environment + ".png").toFile());
 	}
+
+	private record RibbonDisplayFixture(MenuManager manager, JPanel ribbonHost, RibbonController ribbon,
+		JPanel documentSurface) { }
+
+	private record QuickAccessDisplayFixture(OfficeChromePanel chrome) { }
 }
