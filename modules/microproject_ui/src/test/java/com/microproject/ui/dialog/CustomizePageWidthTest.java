@@ -51,14 +51,16 @@ class CustomizePageWidthTest {
 	@Test
 	void ribbonCustomizationPageKeepsEveryColumnInsideANarrowWindow() throws Exception {
 		assertPageNarrows(RibbonCustomizationPanel::new, "ribbonCustomizeCommandsScroll",
-			"ribbonCustomizeTreeScroll", "ribbonCustomizeAdd", "ribbonCustomizeUp", "ribbonCustomizeNewTab",
-			"ribbonCustomizeReset");
+			"ribbonCustomizeTreeScroll", "ribbonCustomizeAdd", "ribbonCustomizeRemove", "ribbonCustomizeUp",
+			"ribbonCustomizeDown", "ribbonCustomizeNewTab", "ribbonCustomizeNewGroup",
+			"ribbonCustomizeRename", "ribbonCustomizeReset");
 	}
 
 	@Test
 	void quickAccessPageKeepsEveryColumnInsideANarrowWindow() throws Exception {
 		assertPageNarrows(QuickAccessCustomizationPanel::new, "quickAccessAvailableScroll",
-			"quickAccessChosenScroll", "quickAccessAdd", "quickAccessUp", "quickAccessReset");
+			"quickAccessChosenScroll", "quickAccessAdd", "quickAccessRemove", "quickAccessUp",
+			"quickAccessDown", "quickAccessReset");
 	}
 
 	private static void assertPageNarrows(Supplier<CustomizeSupport.Page> create, String... requiredControls) throws Exception {
@@ -81,15 +83,35 @@ class CustomizePageWidthTest {
 
 	private static void assertControlsInside(CustomizeSupport.Page page, int width, String... requiredControls) {
 		page.setSize(width, VIEWPORT_HEIGHT);
-		page.doLayout();
+		layoutTree(page);
 		for (String name : requiredControls) {
 			JComponent control = (JComponent) find(page, name);
 			assertNotNull(control, name + " must exist on the page");
 			Rectangle bounds = control.getBounds();
+			assertTrue(control.isVisible() && bounds.width > 0 && bounds.height > 0,
+				name + " must have nonzero visible bounds " + bounds);
+			if (control instanceof javax.swing.JButton button) {
+				assertTrue(button.getWidth() >= button.getPreferredSize().width,
+					name + " must not clip its localized label");
+			}
+			for (Component current = control; current != page; current = current.getParent()) {
+				Container parent = current.getParent();
+				Rectangle area = current.getBounds();
+				assertTrue(current.isVisible() && area.x >= 0 && area.y >= 0
+					&& area.x + area.width <= parent.getWidth() && area.y + area.height <= parent.getHeight(),
+					name + " must fit in its visible parent: " + area + " in " + parent.getSize());
+			}
 			Point origin = SwingUtilities.convertPoint(control.getParent(), bounds.getLocation(), page);
 			assertTrue(origin.x >= 0 && origin.x + bounds.width <= width,
 				name + " must stay inside the page width " + width + " but is at " + origin + " size " + bounds.width);
 		}
+	}
+
+	/** A direct Container.doLayout() does not lay out its nested button rows. */
+	private static void layoutTree(Container container) {
+		container.doLayout();
+		for (Component child : container.getComponents())
+			if (child instanceof Container nested) layoutTree(nested);
 	}
 
 	private static Component find(Container root, String name) {
