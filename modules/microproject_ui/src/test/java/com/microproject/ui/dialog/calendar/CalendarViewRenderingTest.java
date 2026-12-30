@@ -61,12 +61,20 @@ class CalendarViewRenderingTest {
 	}
 
 	@Test
-	void languageSwitchUpdatesTheExplanationsButNotTheDates() {
+	void languageSwitchUpdatesTheExplanationsButNotTheDates() throws Exception {
+		GregorianCalendar month = new GregorianCalendar(2026, Calendar.DECEMBER, 1);
+		CalendarView[] created = new CalendarView[1];
+		SwingUtilities.invokeAndWait(() -> {
+			created[0] = new CalendarView(month.getTimeInMillis());
+			created[0].setSize(665, 420);
+		});
+		// The resize event, queued by now, changes the font and moves the days; this runs after it.
+		SwingUtilities.invokeAndWait(() -> verifyLanguageSwitch(created[0], month));
+	}
+
+	private static void verifyLanguageSwitch(CalendarView calendar, GregorianCalendar month) {
 		var previous = CalendarDisplayPreference.current();
 		try {
-			GregorianCalendar month = new GregorianCalendar(2026, Calendar.DECEMBER, 1);
-			CalendarView calendar = new CalendarView(month.getTimeInMillis());
-			calendar.setSize(665, 420);
 			long value = month.getTimeInMillis();
 			Point day = dayPoint(calendar);
 			MouseEvent hover = new MouseEvent(calendar, MouseEvent.MOUSE_MOVED, 0L, 0, day.x, day.y, 0, false);

@@ -331,6 +331,44 @@ class DirectSharedPoolCloseTest {
     }
 
     @Test
+    void resourceUsageReplacesTheClosedBookingWhenItsMpoIsReopened() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            SharedResourcePoolService.getInstance().share(fixture.first, fixture.second,
+                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            byte[] saved = fixture.save(fixture.first, fixture.firstFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+            fixture.close(fixture.first);
+            assertEquals(2, fixture.rows().size());
+            assertTrue(fixture.rows().contains(fixture.firstAssignment));
+            var reader = new MpoFileImporter();
+            reader.setProjectFactory(fixture.factory);
+            reader.setFileName(fixture.firstFile.toString());
+            Project reopened = reader.loadProject(new ByteArrayInputStream(saved));
+            reopened.setFileName(fixture.firstFile.toString());
+            try {
+                HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(reopened, false, false)));
+                fixture.settle();
+                var rows = fixture.rows();
+                assertEquals(2, rows.size(), () -> "model count " + fixture.resource.getAssignments().size()
+                    + " retired=" + fixture.firstAssignment.getRetainedPoolReservationIdentity()
+                    + " reopened=" + reopened.getUniqueId() + " " + reopened.getFileName()
+                    + " rows=" + rows.stream().map(row -> row.getTask().getUniqueId() + "/" + row.getResource().getUniqueId()
+                        + "/" + row.getOwningProject().getUniqueId()).toList());
+                assertTrue(rows.stream().anyMatch(row -> row == fixture.secondAssignment));
+                assertTrue(rows.stream().noneMatch(row -> row == fixture.firstAssignment));
+                assertEquals(1, rows.stream().filter(row -> row.getOwningProject() == reopened).count());
+                assertEquals(2 * DAY, fixture.resource.getWork(null));
+                assertArrayEquals(saved, Files.readAllBytes(fixture.firstFile));
+            } finally {
+                reopened.setGroupDirty(false);
+                fixture.close(reopened);
+            }
+        }
+    }
+
+    @Test
     void persistedReservationDoesNotRetainClosedProjectBody() throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();
