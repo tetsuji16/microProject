@@ -557,17 +557,63 @@ class NormalTaskPercentCompleteTest {
 	}
 
 	@Test
-	void percentWorkCompleteDoesNotCompleteTaskDurationProgress() {
-		Project project = createProject();
-		NormalTask task = createTask(project);
-		assignWork(project, task, 8L * 60L * 60L * 1000L);
+	void workProgressFromUnstartedTaskKeepsPlannedDates() {
+		for (boolean assigned : new boolean[] { false, true }) {
+			for (double progress : new double[] { 0d, 0.5d, 1d }) {
+				Project project = createProject();
+				NormalTask task = createTask(project);
+				if (assigned)
+					assignWork(project, task, 8L * 60L * 60L * 1000L);
+				long start = task.getStart();
+				long end = task.getEnd();
+				long work = Duration.millis(task.getWork(null));
+				long duration = task.getDurationMillis();
+				task.setPercentWorkComplete(progress);
+				assertEquals(progress, task.getPercentWorkComplete());
+				assertEquals(Math.round(work * progress), Duration.millis(task.getActualWork(null)));
+				assertEquals(Math.round(work * (1d - progress)), Duration.millis(task.getRemainingWork(null)));
+				assertEquals(progress == 0d ? 0L : start, task.getActualStart());
+				assertEquals(progress == 1d ? end : 0L, task.getActualFinish());
+				assertEquals(progress == 1d ? 1d : 0d, task.getPercentComplete());
+				assertEquals(progress == 1d ? duration : 0L, Duration.millis(task.getActualDuration()));
+				assertEquals(progress == 1d ? 0L : duration, Duration.millis(task.getRemainingDuration()));
+				assertEquals(start, task.getStart());
+				assertEquals(end, task.getEnd());
+			}
+		}
+	}
 
-		task.setPercentWorkComplete(0.25d);
-		assertEquals(task.getStart(), task.getActualStart());
+	@Test
+	void completingWorkRecordsScheduledFinishAndReopeningClearsIt() {
+		// https://support.microsoft.com/en-us/project/percent-work-complete-fields
+		// Actual Finish is the scheduled finish at 100%. Partial work remains independent (#371).
+		for (boolean assigned : new boolean[] { false, true }) {
+			Project project = createProject();
+			NormalTask task = createTask(project);
+			if (assigned)
+				assignWork(project, task, 8L * 60L * 60L * 1000L);
+			long work = Duration.millis(task.getWork(null));
+			long duration = task.getDurationMillis();
+			long finish = task.getEnd();
+			assertTrue(work > 0L && duration > 0L && finish > 0L);
 
-		task.setPercentWorkComplete(1.0d);
-		assertEquals(1.0d, task.getPercentWorkComplete(), 0.00001d);
-		assertEquals(0.0d, task.getPercentComplete(), 0.00001d);
+			task.setPercentWorkComplete(0.25d);
+			assertEquals(task.getStart(), task.getActualStart());
+			assertEquals(0d, task.getPercentComplete());
+			task.setPercentWorkComplete(1d);
+			assertEquals(1d, task.getPercentWorkComplete());
+			assertEquals(finish, task.getActualFinish());
+			assertEquals(1d, task.getPercentComplete());
+			assertEquals(duration, Duration.millis(task.getActualDuration()));
+			assertEquals(0L, Duration.millis(task.getRemainingDuration()));
+			assertEquals(work, Duration.millis(task.getActualWork(null)));
+			assertEquals(0L, Duration.millis(task.getRemainingWork(null)));
+
+			task.setPercentWorkComplete(0.5d);
+			assertEquals(0L, task.getActualFinish());
+			assertEquals(0.5d, task.getPercentComplete());
+			assertEquals(finish, task.getEnd());
+		}
 	}
 
 	@Test

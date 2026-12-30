@@ -1778,12 +1778,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		}
 		percentWorkCompleteOverride = Double.NaN;
 		double durationPercentComplete = getPercentComplete();
-		// % Work Complete tracks actual work, while % Complete tracks elapsed
-		// duration. Keep the latter unchanged so the standard Gantt progress bar
-		// continues to represent % Complete, matching Microsoft Project.
+		// Actual Finish is derived from duration completion. Complete the task at
+		// 100% work and reopen it when work is withdrawn from a finished task.
+		// Otherwise preserve independently recorded duration progress (#371).
+		boolean reopening = durationPercentComplete == 1d && getPercentWorkComplete() == 1d;
 		updateAssignmentPercentComplete(percentWorkComplete);
-		setImportedPercentComplete(durationPercentComplete);
-
+		setImportedPercentComplete(percentWorkComplete == 1d || reopening
+			? percentWorkComplete : durationPercentComplete);
 	}
 
 	Double getImportedPercentWorkCompleteOverride() {

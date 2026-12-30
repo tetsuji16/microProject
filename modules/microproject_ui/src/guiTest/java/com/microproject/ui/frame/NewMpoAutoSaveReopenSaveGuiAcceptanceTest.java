@@ -91,15 +91,7 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		robot.setAutoDelay(45);
 
 		// 1. A new project, not a copy of an earlier MPO: two tasks, then the first Ctrl+S.
-		Project created = onEdt(() -> {
-			var options = new HashMap<String, Object>();
-			options.put("updateViewClosure", (java.util.function.Consumer<Object>) form -> {
-				((ProjectDialog.Form) form).setName("repro");
-				((ProjectDialog.Form) form).setLocal(true);
-			});
-			assertTrue(manager.doNewProjectNoDialog(options), "the New Project route did not create a project");
-			return manager.getCurrentFrame().getProject();
-		});
+		Project created = createLocalProject();
 		DocumentFrame frame = awaitFrame(created);
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
 		editCell(robot, sheet, 0, "Field.name", "Planning");
@@ -172,6 +164,70 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		assertEquals(0.5d, percent, 1e-9, outcome);
 		assertEquals(DAY, reloadedLag, outcome);
 		assertEquals(laggedStart, successorStart, outcome);
+	}
+
+	@Test
+	void completedWorkSurvivesUndoReentryAndMpoReopen() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Path mpo = files.resolve("repro.mpo");
+		createWindow("microProject #2828");
+		installChooser(mpo);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		Project project = createLocalProject();
+		DocumentFrame frame = awaitFrame(project);
+		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
+		editCell(robot, sheet, 0, "Field.name", "Implementation");
+		editCell(robot, sheet, 0, "Field.duration", "3");
+		NormalTask taskUnderTest = onEdt(() -> task(project, "Implementation"));
+		long finish = onEdt(taskUnderTest::getEnd);
+		onEdt(() -> {
+			taskUnderTest.saveCurrentToSnapshot(Integer.valueOf(0));
+			return null;
+		});
+		for (int attempt = 0; attempt < 2; attempt++) {
+			editCell(robot, sheet, 0, "Field.percentWorkComplete", "100");
+			GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> taskUnderTest.getActualFinish() == finish
+				&& taskUnderTest.getPercentWorkComplete() == 1d
+				&& com.microproject.ui.util.GanttProgress.ratioForObject(taskUnderTest) == 1d),
+				"work completion did not reach the scheduled finish");
+			for (boolean visible : new boolean[] { false, true }) {
+				onEdt(() -> {
+					var view = frame.getGanttView();
+					view.setBaselineVisible(visible);
+					assertEquals(visible, view.isBaselineVisible());
+					assertEquals(finish, taskUnderTest.getBaselineFinishOrZero());
+					assertEquals(1d, com.microproject.ui.util.GanttProgress.ratioForObject(taskUnderTest));
+					return null;
+				});
+			}
+			if (attempt == 0) {
+				pressCtrl(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> taskUnderTest.getActualFinish() == 0L
+					&& taskUnderTest.getPercentWorkComplete() == 0d && taskUnderTest.getPercentComplete() == 0d),
+					"Undo did not restore the unstarted task");
+			}
+		}
+		pressCtrl(robot, KeyEvent.VK_S);
+		awaitSaved(project, mpo);
+		closeProject(robot, project);
+		Project reopened = openThroughBackstage(robot, mpo);
+		NormalTask saved = onEdt(() -> task(reopened, "Implementation"));
+		assertEquals(finish, (long) onEdt(saved::getActualFinish));
+		assertEquals(1d, (double) onEdt(saved::getPercentWorkComplete));
+		assertEquals(1d, (double) onEdt(() -> com.microproject.ui.util.GanttProgress.ratioForObject(saved)));
+	}
+
+	private Project createLocalProject() throws Exception {
+		return onEdt(() -> {
+			var options = new HashMap<String, Object>();
+			options.put("updateViewClosure", (java.util.function.Consumer<Object>) form -> {
+				((ProjectDialog.Form) form).setName("repro");
+				((ProjectDialog.Form) form).setLocal(true);
+			});
+			assertTrue(manager.doNewProjectNoDialog(options), "the New Project route did not create a project");
+			return manager.getCurrentFrame().getProject();
+		});
 	}
 
 	@AfterEach
