@@ -122,6 +122,7 @@ class MpoNativeAuthoredOriginTest {
         anchor(source);
         anchor(reopened);
         State recalculated = State.of(source);
+        assertEquals(before, recalculated, "recalculation must preserve the authored schedule");
         assertEquals(recalculated, State.of(reopened));
         assertEquals(FRIDAY, recalculated.constraintDate());
         if (actual) {

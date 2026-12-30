@@ -75,6 +75,174 @@ import com.microproject.schedule.ScheduleService;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TaskCommandGatewayTest {
+
+	@Test
+	void actualAmbiguousInitialsCellCannotSwitchRetainedResource() throws Exception {
+		var f = createDependencyFixture();
+		var edt = new java.util.concurrent.FutureTask<Void>(() -> {
+			var project = f.project();
+			var task = f.task();
+			long hour = 3_600_000L;
+			long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			task.getCurrentSchedule().setStart(start);
+			task.setSchedulingType(SchedulingType.Kind.FIXED_DURATION);
+			task.setEffortDriven(false);
+			task.setDuration(Duration.setAsDays(80 * hour));
+			project.recalculate();
+			task.setActualWork(8 * hour, null);
+			project.recalculate();
+			var alpha = project.getResourcePool().createScriptedResource();
+			alpha.setName("Alpha");
+			alpha.setInitials("XX");
+			var bravo = project.getResourcePool().createScriptedResource();
+			bravo.setName("Bravo");
+			bravo.setInitials("XX");
+			var charlie = project.getResourcePool().createScriptedResource();
+			charlie.setName("Charlie");
+			charlie.setInitials("CC");
+			task.setResourceNames("Bravo[50%]");
+			project.recalculate();
+			var kept = task.findAssignment(bravo);
+			assertNotNull(kept);
+			var field = FieldDictionary.getInstance().getFieldFromId("Field.resourceInitials");
+			var sheet = f.sheet();
+			var fields = ((com.microproject.view.configuration.SpreadSheetFieldArray) sheet.getFieldArray()).clone();
+			fields = fields.insertField(1, field);
+			var context = ((SpreadSheetModel) sheet.getModel()).getFieldContext();
+			sheet.setCache(f.cache(), fields, fields.getCellStyle(), fields.getActionList());
+			var model = (SpreadSheetModel) sheet.getModel();
+			model.setFieldContext(context);
+			f.cache().update();
+			var node = project.getTaskModel().search(task);
+			int row = sheet.convertRowIndexToView(model.findGraphicNodeRow(f.cache().getGraphicNode(node)));
+			int col = sheet.convertColumnIndexToView(model.getModelColumnForField(field));
+			assertTrue(row >= 0 && col >= 0);
+			assertTrue(sheet.editCellAt(row, col));
+			((javax.swing.text.JTextComponent) sheet.getEditorComponent()).setText("XX;CC");
+			assertTrue(sheet.getCellEditor().stopCellEditing());
+			assertFalse(sheet.isEditing());
+			assertSame(kept, task.findAssignment(bravo));
+			assertSame(kept, bravo.findAssignment(task));
+			assertEquals(0.5D, kept.getUnits());
+			assertEquals(8L * hour, kept.getActualWork(null));
+			assertNotNull(task.findAssignment(charlie));
+			assertNull(task.findAssignment(alpha));
+			return null;
+		});
+		SwingUtilities.invokeAndWait(edt);
+		edt.get();
+	}
+
+	@Test
+	void actualInitialsCellEditorCommitsAndReplaysTheSameAssignments() throws Exception {
+		var f = createDependencyFixture();
+		var edt = new java.util.concurrent.FutureTask<Void>(() -> {
+			var project = f.project();
+			var task = f.task();
+			long hour = 3_600_000L;
+			long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			task.getCurrentSchedule().setStart(start);
+			task.setSchedulingType(SchedulingType.Kind.FIXED_DURATION);
+			task.setEffortDriven(false);
+			task.setDuration(Duration.setAsDays(80 * hour));
+			project.recalculate();
+			task.setActualWork(8 * hour, null);
+			project.recalculate();
+			var alpha = project.getResourcePool().createScriptedResource();
+			alpha.setName("Alpha");
+			alpha.setInitials("AA");
+			var bravo = project.getResourcePool().createScriptedResource();
+			bravo.setName("Bravo");
+			bravo.setInitials("BB");
+			task.setResourceNames("Alpha[50%]");
+			project.recalculate();
+			var kept = task.findAssignment(alpha);
+			assertNotNull(kept);
+			long plannedWork = kept.getWork(null);
+			long stop = kept.getStop();
+			Runnable checkRetained = () -> {
+				assertEquals(0.5D, kept.getUnits());
+				assertEquals(8L * hour, kept.getActualWork(null));
+				assertEquals(plannedWork, kept.getWork(null));
+				assertEquals(stop, kept.getStop());
+				assertSame(kept, task.findAssignment(alpha));
+				assertSame(kept, alpha.findAssignment(task));
+				assertEquals(1, alpha.getAssignments().size());
+			};
+			checkRetained.run();
+			var field = FieldDictionary.getInstance().getFieldFromId("Field.resourceInitials");
+			var sheet = f.sheet();
+			var fields = ((com.microproject.view.configuration.SpreadSheetFieldArray) sheet.getFieldArray()).clone();
+			fields = fields.insertField(1, field);
+			var context = ((SpreadSheetModel) sheet.getModel()).getFieldContext();
+			sheet.setCache(f.cache(), fields, fields.getCellStyle(), fields.getActionList());
+			var model = (SpreadSheetModel) sheet.getModel();
+			model.setFieldContext(context);
+			f.cache().update();
+			var node = project.getTaskModel().search(task);
+			int row = sheet.convertRowIndexToView(model.findGraphicNodeRow(f.cache().getGraphicNode(node)));
+			int col = sheet.convertColumnIndexToView(model.getModelColumnForField(field));
+			assertTrue(row >= 0 && col >= 0, "test needs visible row and field");
+
+			// Assert the actual JTable editor's committed result without forcing a
+			// recalculation: the user should not need another gesture to see the edit.
+			java.util.function.Consumer<String> type = value -> {
+				assertTrue(sheet.editCellAt(row, col), "Task Sheet editor should open");
+				assertTrue(sheet.getEditorComponent() instanceof javax.swing.text.JTextComponent,
+						"Unexpected editor: " + sheet.getEditorComponent());
+				((javax.swing.text.JTextComponent) sheet.getEditorComponent()).setText(value);
+				assertTrue(sheet.getCellEditor().stopCellEditing(), "Task Sheet commit should succeed");
+				assertFalse(sheet.isEditing());
+				checkRetained.run();
+			};
+			var undo = project.getUndoController();
+			undo.clear();
+			type.accept("AA;BB");
+			var peer = task.findAssignment(bravo);
+			assertNotNull(peer);
+			assertSame(peer, bravo.findAssignment(task));
+			assertEquals(2, task.getAssignments().size());
+			assertEquals(1, bravo.getAssignments().size());
+			undo.undo();
+			checkRetained.run();
+			assertEquals(1, task.getAssignments().size());
+			assertNull(task.findAssignment(bravo));
+			assertTrue(bravo.getAssignments().isEmpty());
+			assertFalse(undo.canUndo(), "Adding a resource must be one Undo step");
+			undo.redo();
+			checkRetained.run();
+			assertEquals(2, task.getAssignments().size());
+			assertSame(peer, task.findAssignment(bravo));
+			assertSame(peer, bravo.findAssignment(task));
+			assertFalse(undo.canRedo());
+
+			undo.clear();
+			type.accept("AA");
+			assertEquals(1, task.getAssignments().size());
+			assertNull(task.findAssignment(bravo));
+			assertTrue(bravo.getAssignments().isEmpty());
+			undo.undo();
+			checkRetained.run();
+			assertEquals(2, task.getAssignments().size());
+			assertSame(peer, task.findAssignment(bravo));
+			assertSame(peer, bravo.findAssignment(task));
+			assertFalse(undo.canUndo(), "Removing a resource must be one Undo step");
+			undo.redo();
+			checkRetained.run();
+			assertEquals(1, task.getAssignments().size());
+			assertNull(task.findAssignment(bravo));
+			assertTrue(bravo.getAssignments().isEmpty());
+			assertFalse(undo.canRedo());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(edt);
+		edt.get();
+	}
+
 	@Test
 	void hierarchyObserverFailureTakesThePasteBack() throws Exception {
 		assertPasteObserverFailure(false);

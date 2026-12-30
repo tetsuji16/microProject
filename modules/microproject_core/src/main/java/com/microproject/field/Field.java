@@ -930,6 +930,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public boolean setInternalValue(Object object, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
+		// Refuse before the caller records a scalar history entry, even if the
+		// surviving resource pool's own history is still writable.
+		if (!FieldContext.isParseOnly(context) && !FieldContext.isForceValue(context)
+				&& object instanceof com.microproject.model.assignment.Assignment assignment
+				&& assignment.hasRetiredOwningProject())
+			throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
 		if (!FieldContext.isForceValue(context) && isReadOnly(object, context)) { // don't allow setting of read only
 											// fields
 			return false;

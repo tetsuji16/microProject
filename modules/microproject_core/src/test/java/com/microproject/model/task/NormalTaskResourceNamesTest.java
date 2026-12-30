@@ -174,6 +174,64 @@ class NormalTaskResourceNamesTest {
 		assertWork(task, 8, 152, stop, 0.37D);
 	}
 
+	@ParameterizedTest
+	@CsvSource({"DIRECT_RETAIN", "TABLE_ADD", "TABLE_REMOVE"})
+	void initialsEditKeepsRetainedAssignmentDetailsAndHistory(String route) throws Exception {
+		var task = startedTask(8, false, SchedulingType.Kind.FIXED_DURATION);
+		var project = task.getProject();
+		var pool = project.getResourcePool();
+		var alpha = pool.getResourceList().getFirst();
+		alpha.setInitials("AA");
+		var bravo = pool.createScriptedResource();
+		bravo.setName("Bravo");
+		bravo.setInitials("BB");
+		edit(task, "Field.resourceNames", "Alpha[50%]");
+		boolean remove = route.equals("TABLE_REMOVE");
+		if (remove) edit(task, "Field.resourceInitials", "AA;BB");
+		var kept = task.findAssignment(alpha);
+		long work = kept.getWork(null);
+		long stop = kept.getStop();
+		Runnable assertRetained = () -> {
+			assertSame(kept, task.findAssignment(alpha));
+			assertSame(kept, alpha.findAssignment(task));
+			assertEquals(1, alpha.getAssignments().size());
+			assertEquals(0.5D, kept.getUnits());
+			assertEquals(8L * HOUR, kept.getActualWork(null));
+			assertEquals(work, kept.getWork(null));
+			assertEquals(stop, kept.getStop());
+		};
+		assertRetained.run();
+		var undo = project.getUndoController();
+		undo.clear();
+		if (route.equals("DIRECT_RETAIN")) {
+			task.setResourceInitials("AA");
+			project.recalculate();
+			assertRetained.run();
+			assertEquals(1, task.getAssignments().size());
+			return;
+		}
+		var beforePeer = task.findAssignment(bravo);
+		edit(task, "Field.resourceInitials", remove ? "AA" : "AA;BB");
+		var afterPeer = task.findAssignment(bravo);
+		assertRetained.run();
+		assertEquals(remove ? 1 : 2, task.getAssignments().size());
+		assertEquals(remove ? 0 : 1, bravo.getAssignments().size());
+		assertSame(afterPeer, bravo.findAssignment(task));
+		undo.undo();
+		project.recalculate();
+		assertRetained.run();
+		assertSame(beforePeer, task.findAssignment(bravo));
+		assertSame(beforePeer, bravo.findAssignment(task));
+		assertEquals(remove ? 2 : 1, task.getAssignments().size());
+		assertFalse(undo.canUndo());
+		undo.redo();
+		project.recalculate();
+		assertRetained.run();
+		assertSame(afterPeer, task.findAssignment(bravo));
+		assertSame(afterPeer, bravo.findAssignment(task));
+		assertEquals(remove ? 1 : 2, task.getAssignments().size());
+	}
+
 	@Test
 	void initialsCannotMoveRecordedHoursToAnotherDay() throws Exception {
 		var task = startedTask(8, true);

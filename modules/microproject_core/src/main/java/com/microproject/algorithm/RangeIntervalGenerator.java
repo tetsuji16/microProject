@@ -27,134 +27,104 @@ import java.util.GregorianCalendar;
 
 import com.microproject.util.DateTime;
 
-/**
- * A generator corresponding to a start/end with an optional stepping value.  The stepping value is specified as 
- * a unit type of the Calendar class (DAY_OF_YEAR for example) as a gregorian calendar is used.
- */
-public class RangeIntervalGenerator implements IntervalGenerator {
-	long start;
-	long end;
-	long step;
-	int calendarStepUnit;
-	int calendarStepAmount = 1;
-	long currentEnd;
-	long nextEnd;
-	GregorianCalendar stepCal = null;
+/** A bounded interval cursor, optionally advancing by a Gregorian calendar field. */
+public final class RangeIntervalGenerator implements IntervalGenerator {
+	private long start;
+	private long currentEnd;
+	private final long end;
+	private final GregorianCalendar calendar;
+	private final int calendarField;
 
-	private RangeIntervalGenerator() {
-		this(0,Long.MAX_VALUE);
-	}
-
-
-	private RangeIntervalGenerator(long start, long end) {
+	private RangeIntervalGenerator(long start, long end, long firstEnd,
+			GregorianCalendar calendar, int calendarField) {
 		this.start = start;
 		this.end = end;
-		currentEnd = end;
-		step = end; // make sure that will go past end
-		nextEnd = end + step;
+		this.calendar = calendar;
+		this.calendarField = calendarField;
+		currentEnd = firstEnd;
 	}
 
-	private RangeIntervalGenerator(long start, long end, int calendarStepUnit) {
-		this.start = start;
-		this.end = end;
-		this.calendarStepUnit = calendarStepUnit;
-		stepCal = new GregorianCalendar();
-		stepCal.setTimeInMillis(start);
-		stepCal.add(calendarStepUnit,calendarStepAmount);
-		currentEnd = stepCal.getTimeInMillis();
-		if (currentEnd > end) // in case just one time period
-			currentEnd = end;
-		stepCal.add(calendarStepUnit,calendarStepAmount);
-		nextEnd = stepCal.getTimeInMillis();
-	}
-	
-
-
-	/**
-	 * Used if filtering values between dates, not in a groupBy
-	 * @param start
-	 * @param end
-	 * @return
-	 */
+	/** A filter starts at the opening boundary, then visits the selected span. */
 	public static RangeIntervalGenerator betweenInstance(long start, long end) {
-		RangeIntervalGenerator result = getInstance(start, end);
-		result.currentEnd = start;
+		return new RangeIntervalGenerator(start, end, start, null, 0);
+	}
+
+	public static RangeIntervalGenerator getInstance(long start, long end) {
+		return new RangeIntervalGenerator(start, end, end, null, 0);
+	}
+
+	public static RangeIntervalGenerator getInstance(long start, long end, int calendarStepUnit) {
+		var calendar = new GregorianCalendar();
+		calendar.setTimeInMillis(start);
+		var result = new RangeIntervalGenerator(start, end, start, calendar, calendarStepUnit);
+		result.currentEnd = result.nextBoundary();
 		return result;
 	}
-	
+
+	/** Advance once in the original calendar, clipping a partial final period.
+	 * A timestamp is a boundary, never a stride to add to another timestamp. */
+	private long nextBoundary() {
+		if (calendar == null)
+			return end;
+		calendar.add(calendarField, 1);
+		long next = calendar.getTimeInMillis();
+		return next <= currentEnd ? end : Math.min(next, end);
+	}
+
+	@Override
+	public boolean test(Object ignored) {
+		boolean another = hasNext();
+		start = currentEnd;
+		currentEnd = another ? nextBoundary() : end;
+		return another;
+	}
+
+	@Override
+	public boolean hasNext() {
+		return currentEnd < end;
+	}
+
+	@Override
 	public RangeIntervalGenerator current() {
 		return this;
 	}
 
+	@Override
 	public long currentEnd() {
 		return currentEnd;
 	}
 
+	@Override
 	public long currentStart() {
 		return start;
-	}	
-	public boolean test(Object obj) {
-		start = currentEnd; // move on to next interval.  If only one, then will stop here
-		currentEnd = nextEnd;
-		if (currentEnd > end)
-			currentEnd = end;
-		
-		if (stepCal != null) {
-			stepCal.add(calendarStepUnit,calendarStepAmount);
-			nextEnd = stepCal.getTimeInMillis();
-		} else {
-			nextEnd += step;
-		}
-		
-		if (start >= end)
-			return false;
-		return true;
 	}
 
-	/**
-	 * @return Returns the end.
-	 */
 	public long getEnd() {
 		return end;
 	}
 
-	/**
-	 * @return Returns the start.
-	 */
 	public long getStart() {
 		return start;
 	}
 
-	/**
-	 * Continuous time is considered from 1/1/1970 to 1/1/3000.  Note I do not use Long.MAX_VALUE because adding to it would cause wrapping to negative values 
-	 */
 	public static RangeIntervalGenerator continuous() {
 		return getInstance(0, DateTime.getMaxCalendar().getTimeInMillis());
 	}
+
 	public static RangeIntervalGenerator empty() {
-		return getInstance(0, 0);	
+		return getInstance(0, 0);
 	}
 
 	public static RangeIntervalGenerator getInstance() {
-		return new RangeIntervalGenerator();
+		return getInstance(0, Long.MAX_VALUE);
 	}
 
-	public static RangeIntervalGenerator getInstance(long start, long end) {
-		return new RangeIntervalGenerator(start, end);
-	}
-
-	public static RangeIntervalGenerator getInstance(long start, long end, int calendarStepUnit) {
-		return new RangeIntervalGenerator(start, end, calendarStepUnit);
-	}
-
+	@Override
 	public boolean isCurrentActive() {
 		return true;
 	}
 
-	public boolean hasNext() {
-		return (nextEnd < end);
-	}
-
+	@Override
 	public boolean canBeShared() {
 		return true;
 	}

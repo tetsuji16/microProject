@@ -105,6 +105,23 @@ class TaskInformationEditSemanticsTest {
 	}
 
 	@Test
+	void openingAnOversizeStoredNameInTheDialogPreservesTheModelAndDisplay() throws Exception {
+		onEdt(() -> {
+			Fixture f = new Fixture();
+			String saved = "長".repeat(253) + "𠮷";
+			f.task.setName(saved);
+			assertEquals(saved, f.task.getName(), "existing 255 UTF-16 units");
+			JTextField name = (JTextField) f.component("Field.name");
+			assertEquals(saved, name.getText());
+			name.setCaretPosition(saved.length());
+			name.replaceSelection("X");
+			assertEquals(saved, name.getText());
+			assertTrue(verify(name));
+			assertEquals(saved, f.task.getName());
+		});
+	}
+
+	@Test
 	void durationEditedInDialogRecalculatesWorkLikeTheTaskSheet() throws Exception {
 		onEdt(() -> {
 			Fixture f = new Fixture();

@@ -113,8 +113,9 @@ public final class GuiProjectWindow implements AutoCloseable {
 			frame[0].toFront();
 			frame[0].requestFocus();
 		});
-		// FlatLaf installs its provider while the first frame initializes.
-		// Attach the counters afterwards so first-use and warm runs see the same calls.
+
+		// Install the counting file chooser provider after all initialization to avoid
+		// being replaced by any setup that runs during window creation.
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
 		AtomicInteger chooserFileNameCalls = new AtomicInteger();
 		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
@@ -128,6 +129,7 @@ public final class GuiProjectWindow implements AutoCloseable {
 				return swingChooser.chooseFileNames(save, selectedFileName, parent);
 			}
 		});
+
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
 		GuiProjectWindow opened = new GuiProjectWindow(frame[0], manager[0], project, robot, newLook,
