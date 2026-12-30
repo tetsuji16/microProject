@@ -52,14 +52,15 @@ import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 
 /**
- * Issue #3978: in a localized task sheet the Yes/No list, typed or pasted text
+ * Issues #3978 and #3974: in a localized task sheet the Yes/No list, typed or pasted text
  * and Undo/Redo agree on the value behind each label.
  */
 class YesNoLocaleSheetTest {
 	private static final String FIELD = "Field.effortDriven";
 
 	@ParameterizedTest
-	@CsvSource({ "en,Yes,No,No", "ja,はい,いいえ,いいえ", "ta,ஆம்,இல்லை,முடியாது " })
+	@CsvSource({ "en,Yes,No,No", "ja,はい,いいえ,いいえ", "km,បាទ/ចាស,ទេ,ទេ", "km,បាទ/ចាស,ទេ,បាទ/ចាស ឬទេ",
+		"ta,ஆம்,இல்லை,முடியாது " })
 	void listPasteAndUndoUseTheLocalizedAnswers(String language, String yes, String no, String typedNo)
 			throws Exception {
 		Locale original = Locale.getDefault();

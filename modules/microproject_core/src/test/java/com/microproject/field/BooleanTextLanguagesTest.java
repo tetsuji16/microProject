@@ -47,13 +47,14 @@ class BooleanTextLanguagesTest {
 	@ParameterizedTest
 	@CsvSource({ "en,Yes,No", "ar,نعم,لا", "cs,Ano,Ne", "da,Ja,Nej", "de,Ja,Nein", "el,Ναι,Όχι", "es,Sí,No",
 		"fa,بله,خیر", "fi,Kyllä,Ei", "fr,Oui,Non", "gl,Si,Non", "hi,हाँ,नहीं", "it,Sì,No", "ja,はい,いいえ",
-		"kh,បាទ/ចាស,បាទ/ចាស ឬទេ", "km,បាទ/ចាស,បាទ/ចាស ឬទេ", "ko,예,아니오", "nl,Ja,Nee", "pt,Sim,Não",
+		"kh,បាទ/ចាស,ទេ", "km,បាទ/ចាស,ទេ", "ko,예,아니오", "nl,Ja,Nee", "pt,Sim,Não",
 		"ru,Да,Нет", "sk,Áno,Nie", "sv,Ja,Nej", "ta,ஆம்,இல்லை", "th,ใช่,ไม่", "tr,Evet,Hayır", "uk,Так,Ні",
 		"ur,ہاں,نہیں", "vi,có,Không", "zh,是,否", "zh-CN,是,否", "zh-TW,是,否" })
 	void labelsAreDistinctAnswersThatParseToTheirOwnValue(String language, String yes, String no) {
 		UnaryOperator<String> messages = messages(language);
 		assertEquals(List.of(yes, no), BooleanText.choices(FLAG, messages));
 		assertNotEquals(yes.toLowerCase(Locale.ROOT), no.toLowerCase(Locale.ROOT));
+		assertEquals(false, yes.contains(no) || no.contains(yes), "neither answer contains the other");
 		for (String field : new String[] {FLAG, TASK_MODE})
 			for (boolean value : new boolean[] {true, false}) {
 				String label = BooleanText.label(field, value, messages);
@@ -65,6 +66,7 @@ class BooleanTextLanguagesTest {
 
 	@ParameterizedTest
 	@CsvSource({ "ta," + FLAG + ",முடியாது,false", "tr," + FLAG + ",Yok,false", "uk," + FLAG + ",Немає,false",
+		"kh," + FLAG + ",បាទ/ចាស ឬទេ,false", "km," + FLAG + ",បាទ/ចាស ឬទេ,false",
 		"hi," + FLAG + ",येस,true", "hi," + FLAG + ",नो,false", "es," + FLAG + ",Si,true",
 		"it," + FLAG + ",Si,true", "zh," + FLAG + ",Yes,true", "zh-TW," + FLAG + ",No,false",
 		"zh-CN," + FLAG + ",没有,false", "el," + TASK_MODE + ",Αυτόματης προγραμματισμός,false",
