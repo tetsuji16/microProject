@@ -60,6 +60,7 @@ public final class BooleanText {
 		new EarlierText("hi", Boolean.TRUE, "हाँ", "येस"),
 		new EarlierText("hi", Boolean.FALSE, "नहीं", "नो"),
 		new EarlierText("it", Boolean.TRUE, "Sì", "Si"),
+		new EarlierText("km", Boolean.FALSE, "ទេ", "បាទ/ចាស ឬទេ"),
 		new EarlierText("ta", Boolean.FALSE, "இல்லை", "முடியாது"),
 		new EarlierText("tr", Boolean.FALSE, "Hayır", "Yok"),
 		new EarlierText("uk", Boolean.FALSE, "Ні", "Немає"),
