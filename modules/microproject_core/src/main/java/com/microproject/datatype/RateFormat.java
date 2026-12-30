@@ -116,6 +116,29 @@ public class RateFormat extends Format implements TimeUnit {
 		return defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
 	}
 
+	/**
+	 * Parse an entire percentage token, including a bare number interpreted as a
+	 * percentage. The existing general-purpose parser accepts prefixes; a text
+	 * field authoring an assignment must instead reject unconsumed characters.
+	 */
+	public static Rate parseCompletePercent(String text) {
+		String token = com.microproject.util.FullWidthInput.normalize(text).strip();
+		if (token.startsWith("+")) token = token.substring(1);
+		ParsePosition pos = new ParsePosition(0);
+		Number value = percentFormat().parse(token, pos);
+		if (value != null && Double.isFinite(value.doubleValue()) && pos.getIndex() == token.length())
+			return new Rate(value.doubleValue(), TimeUnit.PERCENT);
+		pos = new ParsePosition(0);
+		value = numberFormat().parse(token, pos);
+		if (value == null || !Double.isFinite(value.doubleValue())) return null;
+		String suffix = token.substring(pos.getIndex()).strip();
+		// A deliberately optional percent marker also accepts ordinary user-
+		// entered spacing rather than requiring the locale's exact NBSP affix.
+		String marker = String.valueOf(java.text.DecimalFormatSymbols.getInstance().getPercent());
+		if (!suffix.isEmpty() && !"%".equals(suffix) && !marker.equals(suffix)) return null;
+		return new Rate(value.doubleValue() / 100D, TimeUnit.PERCENT);
+	}
+
 	public Object parseObject(String rateString, ParsePosition pos) {
 		return parseObject(rateString, pos, null);
 	}

@@ -64,18 +64,28 @@ public class AssociationListFormat extends Format {
 		if (string.length() != 0) { // if list not empty
 		String[] elements = string.split(Settings.LIST_SEPARATOR, -1);
 			
-			int searchFrom = 0;
-			for (String element : elements) {
-				ParsePosition elementPosition = new ParsePosition(0);
-				Association association = (Association) associationFormat.parseObject(element, elementPosition);
-				if (association == null) {
+			AssociationFormat batch = associationFormat instanceof AssociationFormat format ? format : null;
+			try {
+				if (batch != null) batch.prepareElements(elements);
+				int searchFrom = 0;
+				for (String element : elements) {
+					ParsePosition elementPosition = new ParsePosition(0);
+					Association association = (Association) associationFormat.parseObject(element, elementPosition);
+					if (association == null) {
+						int elementStart = originalList.indexOf(element, searchFrom);
+						position.setErrorIndex(start + Math.max(elementStart, 0));
+						return null;
+					}
+					newList.add(association);
 					int elementStart = originalList.indexOf(element, searchFrom);
-					position.setErrorIndex(start + Math.max(elementStart, 0));
-					return null;
+					searchFrom = Math.max(elementStart, 0) + element.length();
 				}
-				newList.add(association);
-				int elementStart = originalList.indexOf(element, searchFrom);
-				searchFrom = Math.max(elementStart, 0) + element.length();
+			} catch (java.text.ParseException e) {
+				batch.getParameters().setError(e.getMessage());
+				position.setErrorIndex(start + e.getErrorOffset());
+				return null;
+			} finally {
+				if (batch != null) batch.finishElements();
 			}
 		}
 		position.setIndex(inputLength);
