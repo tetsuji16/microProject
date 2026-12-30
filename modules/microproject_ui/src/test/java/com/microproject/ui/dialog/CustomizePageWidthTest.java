@@ -30,6 +30,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.util.function.Supplier;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -49,36 +50,46 @@ class CustomizePageWidthTest {
 
 	@Test
 	void ribbonCustomizationPageKeepsEveryColumnInsideANarrowWindow() throws Exception {
-		assertPageNarrows(new RibbonCustomizationPanel(), "ribbonCustomizeCommandsScroll",
+		assertPageNarrows(RibbonCustomizationPanel::new, "ribbonCustomizeCommandsScroll",
 			"ribbonCustomizeTreeScroll", "ribbonCustomizeAdd", "ribbonCustomizeUp", "ribbonCustomizeNewTab",
 			"ribbonCustomizeReset");
 	}
 
 	@Test
 	void quickAccessPageKeepsEveryColumnInsideANarrowWindow() throws Exception {
-		assertPageNarrows(new QuickAccessCustomizationPanel(), "quickAccessAvailableScroll",
+		assertPageNarrows(QuickAccessCustomizationPanel::new, "quickAccessAvailableScroll",
 			"quickAccessChosenScroll", "quickAccessAdd", "quickAccessUp", "quickAccessReset");
 	}
 
-	private static void assertPageNarrows(CustomizeSupport.Page page, String... requiredControls) throws Exception {
+	private static void assertPageNarrows(Supplier<CustomizeSupport.Page> create, String... requiredControls) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
+			CustomizeSupport.Page page = create.get();
 			assertTrue(page.getScrollableTracksViewportWidth(),
 				"the page must take the width of its scroll pane instead of its preferred width");
-			assertTrue(page.getPreferredSize().width > VIEWPORT_WIDTH,
-				"the fixture must be narrower than the page's preferred width, or it proves nothing");
-			// The scroll pane hands the page exactly this width when its viewport is narrower than the page.
-			page.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
-			page.doLayout();
-			for (String name : requiredControls) {
-				JComponent control = (JComponent) find(page, name);
-				assertNotNull(control, name + " must exist on the page");
-				Rectangle bounds = control.getBounds();
-				Point origin = SwingUtilities.convertPoint(control.getParent(), bounds.getLocation(), page);
-				assertTrue(origin.x >= 0 && origin.x + bounds.width <= VIEWPORT_WIDTH,
-					name + " must stay inside the page width " + VIEWPORT_WIDTH + " but is at " + origin
-						+ " size " + bounds.width);
+			// Always verify the actual 600px launch viewport. Where a language's natural
+			// labels make the page narrower, also force a narrower-than-preferred viewport
+			// so the scrolling contract is tested instead of failing the fixture precondition.
+			int preferred = page.getPreferredSize().width;
+			int narrow = Math.min(VIEWPORT_WIDTH, preferred - 16);
+			assertTrue(narrow > 0 && narrow < preferred, "the narrow viewport must exercise actual shrinking");
+			assertControlsInside(page, VIEWPORT_WIDTH, requiredControls);
+			if (narrow != VIEWPORT_WIDTH) {
+				assertControlsInside(page, narrow, requiredControls);
 			}
 		});
+	}
+
+	private static void assertControlsInside(CustomizeSupport.Page page, int width, String... requiredControls) {
+		page.setSize(width, VIEWPORT_HEIGHT);
+		page.doLayout();
+		for (String name : requiredControls) {
+			JComponent control = (JComponent) find(page, name);
+			assertNotNull(control, name + " must exist on the page");
+			Rectangle bounds = control.getBounds();
+			Point origin = SwingUtilities.convertPoint(control.getParent(), bounds.getLocation(), page);
+			assertTrue(origin.x >= 0 && origin.x + bounds.width <= width,
+				name + " must stay inside the page width " + width + " but is at " + origin + " size " + bounds.width);
+		}
 	}
 
 	private static Component find(Container root, String name) {
