@@ -45,7 +45,7 @@ public final class SharedResourcePoolService {
 	}
 
 	public void share(Project sharer, Project poolProject, ConflictPolicy policy) {
-		ProjectMutationState.coordinated(() -> shareCoordinated(sharer, poolProject, policy));
+		ProjectMutationState.coordinated(() -> shareCoordinated(sharer, poolProject, policy, false));
 	}
 
 	public enum ShareAdmission { READY, STALE_OWNER, SOURCE_POOL_IN_USE, AMBIGUOUS_IDENTITIES, READ_ONLY_OWNER, SAVE_REQUIRED }
@@ -62,7 +62,7 @@ public final class SharedResourcePoolService {
 			ShareAdmission admission = manualShareAdmission(sharer, poolProject, expectedSource, expectedTarget);
 			if (admission == ShareAdmission.READY && hasUnsavedPoolOwners(sharer, poolProject, expectedSource, expectedTarget))
 				return ShareAdmission.SAVE_REQUIRED;
-			if (admission == ShareAdmission.READY) shareCoordinated(sharer, poolProject, policy);
+			if (admission == ShareAdmission.READY) shareCoordinated(sharer, poolProject, policy, false);
 			return admission;
 		});
 	}
@@ -78,7 +78,7 @@ public final class SharedResourcePoolService {
 
 	private static ShareAdmission manualShareAdmission(Project sharer, Project poolProject, ResourcePool expectedSource,
 			ResourcePool expectedTarget) {
-		ShareAdmission admission = shareAdmission(sharer, poolProject, expectedSource, expectedTarget);
+		ShareAdmission admission = shareAdmission(sharer, poolProject, expectedSource, expectedTarget, false);
 		if (admission != ShareAdmission.READY) return admission;
 		// Only a manual operation needs writable owners. A persisted binding can still
 		// be resolved when the application loads a read-only project.
@@ -88,18 +88,26 @@ public final class SharedResourcePoolService {
 	}
 
 	private static ShareAdmission shareAdmission(Project sharer, Project poolProject, ResourcePool expectedSource,
-			ResourcePool expectedTarget) {
+			ResourcePool expectedTarget, boolean resolving) {
 		if (sharer == null || poolProject == null || sharer == poolProject || expectedSource == null || expectedTarget == null
 				|| sharer.getResourcePool() != expectedSource || poolProject.getResourcePool() != expectedTarget)
 			return ShareAdmission.STALE_OWNER;
 		// This operation transfers the entire source pool, not just a sharer's assignments.
 		// A different owner (including a retained persisted owner) must never lose its resources.
-		if (expectedSource != expectedTarget && expectedSource.getProjects().stream().anyMatch(owner -> owner != sharer))
+		if (expectedSource != expectedTarget && expectedSource.getProjects().stream().anyMatch(owner -> owner != sharer)
+			&& !(resolving && matchesStoredPool(sharer, poolProject)
+				&& expectedSource.getProjects().stream().allMatch(owner ->
+					owner.getResourcePool() == expectedSource && matchesStoredPool(owner, poolProject))))
 			return ShareAdmission.SOURCE_POOL_IN_USE;
 		if (expectedSource != expectedTarget && (hasDuplicatePositiveResourceIds(expectedSource)
 				|| hasDuplicatePositiveResourceIds(expectedTarget)))
 			return ShareAdmission.AMBIGUOUS_IDENTITIES;
 		return ShareAdmission.READY;
+	}
+
+	private static boolean matchesStoredPool(Project owner, Project poolProject) {
+		return poolProject.getUniqueId() > 0 && owner.getSharedResourcePoolProjectId() == poolProject.getUniqueId()
+			&& FilePathUtils.sameFileIdentity(owner.getSharedResourcePoolFile(), poolProject.getFileName());
 	}
 
 	private static boolean hasDuplicatePositiveResourceIds(ResourcePool pool) {
@@ -111,7 +119,7 @@ public final class SharedResourcePoolService {
 		return false;
 	}
 
-	private void shareCoordinated(Project sharer, Project poolProject, ConflictPolicy policy) {
+	private void shareCoordinated(Project sharer, Project poolProject, ConflictPolicy policy, boolean resolving) {
 		if (sharer == null || poolProject == null || sharer == poolProject)
 			throw new IllegalArgumentException("A distinct sharer and resource-pool project are required");
 		ResourcePool pool = poolProject.getResourcePool();
@@ -121,7 +129,7 @@ public final class SharedResourcePoolService {
 			throw new IllegalArgumentException("Both projects must have a resource pool");
 		if (canonicalFileName(poolProject.getFileName()) == null)
 			throw new IllegalStateException("Save the resource-pool project before sharing resources");
-		ShareAdmission admission = shareAdmission(sharer, poolProject, sharerPool, pool);
+		ShareAdmission admission = shareAdmission(sharer, poolProject, sharerPool, pool, resolving);
 		if (admission == ShareAdmission.SOURCE_POOL_IN_USE)
 			throw new IllegalStateException(com.microproject.i18n.Messages.getString("SharedResourcePool.sourcePoolInUse"));
 		if (admission == ShareAdmission.AMBIGUOUS_IDENTITIES)
@@ -151,6 +159,12 @@ public final class SharedResourcePoolService {
 						var replacements = mergeResources(sharerPool, pool, effectivePolicy);
 						pool.transferSharedResourceOutlines(sharerPool, replacements);
 					}
+					for (Project peer : snapshot.peers().keySet()) {
+						sharerPool.removeProject(peer);
+						peer.setResourcePool(pool);
+						pool.addProject(peer);
+						peer.setSharedResourcePoolUnresolved(false);
+					}
 					if (sharerPool != pool) sharerPool.removeProject(sharer);
 					sharer.setResourcePool(pool);
 					if (!containsIdentity(pool.getProjects(), poolProject)) pool.addProject(poolProject);
@@ -174,7 +188,7 @@ public final class SharedResourcePoolService {
 				transaction.snapshots.add(snapshot);
 			}
 			else {
-				sharer.publishResourcePoolBindingChange(sharerPool, pool);
+				snapshot.publishBindings(java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
 				if (sharerPool != pool) publishOutlineChanges(java.util.List.of(snapshot));
 			}
 		} finally {
@@ -265,8 +279,7 @@ public final class SharedResourcePoolService {
 				// binding, with the original pool, when enclosing replacement has succeeded.
 				var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Project, Boolean>());
 				for (SharedPoolSnapshot snapshot : transaction.snapshots)
-					if (seen.add(snapshot.sharer()))
-						snapshot.sharer().publishResourcePoolBindingChange(snapshot.sharerPool(), snapshot.sharer().getResourcePool());
+					snapshot.publishBindings(seen);
 				publishOutlineChanges(transaction.snapshots);
 			}
 		}
@@ -307,8 +320,9 @@ public final class SharedResourcePoolService {
 			if (project != null && project != candidate && (expected.equals(canonicalFileName(project.getFileName()))
 					|| candidate.getSharedResourcePoolProjectId() != 0L
 							&& candidate.getSharedResourcePoolProjectId() == project.getUniqueId())) {
-				share(candidate, project, candidate.isResourcePoolTakesPrecedence()
-						? ConflictPolicy.POOL_TAKES_PRECEDENCE : ConflictPolicy.SHARER_TAKES_PRECEDENCE);
+				ProjectMutationState.coordinated(() -> shareCoordinated(candidate, project,
+					candidate.isResourcePoolTakesPrecedence() ? ConflictPolicy.POOL_TAKES_PRECEDENCE
+						: ConflictPolicy.SHARER_TAKES_PRECEDENCE, true));
 				return true;
 			}
 		}
@@ -407,7 +421,7 @@ public final class SharedResourcePoolService {
 		ResourcePool pool, ResourcePool.PoolState poolState,
 		java.util.List<AssignmentService.SharedPoolAssignmentState> assignments,
 		java.util.Map<Project, Project.DirtyState> projectDirtyStates,
-		java.util.Map<Project, Long> projectRevisions) {
+		java.util.Map<Project, Long> projectRevisions, java.util.Map<Project, Project.SharedPoolState> peers) {
 		static SharedPoolSnapshot capture(Project sharer, Project poolProject, ResourcePool sharerPool, ResourcePool pool,
 			java.util.List<Project> affectedProjects) {
 			java.util.IdentityHashMap<com.microproject.model.task.NormalTask, Object> tasks = new java.util.IdentityHashMap<>();
@@ -429,13 +443,23 @@ public final class SharedResourcePoolService {
 				dirtyStates.put(project, project.captureDirtyState());
 				revisions.put(project, project.getMutationState().revision());
 			}
+			var peers = new java.util.IdentityHashMap<Project, Project.SharedPoolState>();
+			if (sharerPool != pool)
+				for (Project peer : sharerPool.getProjects())
+					if (peer != sharer) peers.put(peer, peer.captureSharedPoolState());
 			return new SharedPoolSnapshot(sharer, poolProject, sharer.captureSharedPoolState(), poolProject.captureSharedPoolState(),
-				sharerPool, sharerPool.captureSharedPoolState(), pool, pool.captureSharedPoolState(), assignments, dirtyStates, revisions);
+				sharerPool, sharerPool.captureSharedPoolState(), pool, pool.captureSharedPoolState(), assignments, dirtyStates, revisions, peers);
+		}
+		void publishBindings(java.util.Set<Project> seen) {
+			if (seen.add(sharer)) sharer.publishResourcePoolBindingChange(sharerPool, sharer.getResourcePool());
+			for (Project peer : peers.keySet())
+				if (seen.add(peer)) peer.publishResourcePoolBindingChange(sharerPool, peer.getResourcePool());
 		}
 		void restore() { restore(true); }
 		void restore(boolean restoreDirtyStates) {
 			sharerPool.restoreSharedPoolState(sharerPoolState);
 			if (pool != sharerPool) pool.restoreSharedPoolState(poolState);
+			peers.forEach(Project::restoreSharedPoolState);
 			sharer.restoreSharedPoolState(sharerState);
 			poolProject.restoreSharedPoolState(poolProjectState);
 			AssignmentService.getInstance().restoreSharedPoolAssignments(assignments);
