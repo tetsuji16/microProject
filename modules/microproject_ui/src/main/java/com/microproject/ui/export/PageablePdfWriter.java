@@ -7,6 +7,13 @@ package com.microproject.ui.export;
 import java.awt.Graphics2D;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import org.openpdf.text.ExceptionConverter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import com.microproject.util.SafeFileReplace;
 import java.util.function.DoubleConsumer;
 import org.openpdf.text.Document;
 import org.openpdf.text.Rectangle;
@@ -20,14 +27,32 @@ import com.microproject.ui.print.ViewPrintable;
 
 final class PageablePdfWriter {
 	static final String REGULAR_FACE = "Noto Sans JP", BOLD_FACE = "Noto Sans JP Bold";
+
+    @FunctionalInterface interface ReportStreamFactory { OutputStream open(File file) throws IOException; }
+    private final ReportStreamFactory reportStream;
+    PageablePdfWriter() { this(FileOutputStream::new); }
+    PageablePdfWriter(ReportStreamFactory reportStream) { this.reportStream=java.util.Objects.requireNonNull(reportStream); }
+
 	void write(GraphPageable pageable, File file, DoubleConsumer progress) throws Exception {
 		com.microproject.reports.render.ReportPrintable report = pageable.getReportPrintable();
 		if (report != null) {
 			int pageCount = report.getNumberOfPages();
 			if (pageCount == 0) return;
 			java.awt.print.PageFormat pageFormat = pageable.getPageFormat(0);
-			writePages(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-				(page, graphics) -> report.print(graphics, pageFormat, page), PdfContentByte::createGraphics, false);
+			try {
+				writeReportAtomically(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
+					(page, graphics) -> report.print(graphics, pageFormat, page));
+			} catch (ReportPdfPublicationFailure failure) {
+				throw failure;
+			} catch (IOException failure) {
+				throw new ReportPdfPublicationFailure(failure);
+			} catch (ExceptionConverter failure) {
+				// OpenPDF wraps checked stream errors during font embedding and document.close().
+				// Keep the original wrapper and cause; unrelated rendering exceptions remain unchanged.
+				if (failure.getException() instanceof IOException)
+					throw new ReportPdfPublicationFailure(failure);
+				throw failure;
+			}
 			return;
 		}
 		GraphPageable.GraphOutput output = pageable.prepareGraphOutput();
@@ -36,6 +61,26 @@ final class PageablePdfWriter {
 		ExtendedPageFormat pageFormat = output.pageFormat();
 		writePages(file, progress, output.pageCount(), pageFormat.getWidth(), pageFormat.getHeight(),
 			(page, graphics) -> printable.print(graphics, page), GraphPdfGraphics::new, true);
+	}
+
+	/** Report rendering may discover a missing glyph on the last page. Never truncate the user's selected target. */
+	private void writeReportAtomically(File file, DoubleConsumer progress, int pageCount, double pageWidth,
+			double pageHeight, PagePainter painter) throws Exception {
+		var destination = ReportPdfDestination.capture(file.toPath());
+		Path target = destination.target();
+		Path temporary = Files.createTempFile(target.getParent(), ".microproject-report-", ".pdf.tmp");
+		try {
+			writePages(temporary.toFile(), progress, pageCount, pageWidth, pageHeight,
+				painter, ReportPdfGraphics::new, false);
+			SafeFileReplace.forceToDisk(temporary);
+			destination.prepareReplacement(temporary);
+			// Refuse a non-atomic move: a failed publication must not replace the original.
+			Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		} catch (Exception | Error failure) {
+			try { Files.deleteIfExists(temporary); }
+			catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+			throw failure;
+		}
 	}
 
 	@FunctionalInterface private interface PagePainter {
@@ -53,7 +98,7 @@ final class PageablePdfWriter {
 			double pageHeight, PagePainter painter, PageGraphics pageGraphics, boolean swingBacked) throws Exception {
 		Document document = new Document();
 		DefaultFontMapper fontMapper = embeddedJapaneseFontMapper();
-		try (FileOutputStream fileOutput = new FileOutputStream(file)) {
+		try (OutputStream fileOutput = swingBacked ? new FileOutputStream(file) : reportStream.open(file)) {
 			var output = new PagePaintOutputStream(fileOutput);
 			PdfWriter writer = PdfWriter.getInstance(document, output);
 			try {
