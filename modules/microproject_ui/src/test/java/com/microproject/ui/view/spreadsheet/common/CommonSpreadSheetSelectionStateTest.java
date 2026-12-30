@@ -47,6 +47,24 @@ import com.microproject.ui.util.FlatUiSupport;
 
 class CommonSpreadSheetSelectionStateTest {
 	@Test
+	void intermediateSortSelectionIsUnavailableUntilItFitsTheVisibleRows() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			TestSpreadSheet sheet = new TestSpreadSheet(3);
+			var rows = sheet.getSelectionModel();
+			rows.setSelectionInterval(2, 2);
+			assertEquals(2, sheet.getCurrentRow());
+			// A sort publishes several intervals against the already rebuilt three-row cache.
+			rows.insertIndexInterval(0, 2, true);
+			assertEquals(4, sheet.getSelectedRow());
+			assertEquals(-1, sheet.getCurrentRow());
+			assertNull(sheet.getCurrentRowImpl());
+			assertNull(sheet.getCurrentRowNode());
+			rows.removeIndexInterval(0, 1);
+			assertEquals(2, sheet.getCurrentRow());
+		});
+	}
+
+	@Test
 	void emptySheetSelectionAccessorsReturnSafeDefaults() throws Exception {
 		final CommonSpreadSheet[] sheetRef = new CommonSpreadSheet[1];
 		SwingUtilities.invokeAndWait(() -> sheetRef[0] = new CommonSpreadSheet());

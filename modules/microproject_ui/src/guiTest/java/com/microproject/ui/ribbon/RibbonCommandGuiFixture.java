@@ -342,8 +342,11 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		try (OutputStream out = Files.newOutputStream(path)) {
 			assertTrue(new MpoFileImporter().saveProject(project, out), "fixture MPO save failed");
 		}
-		project.setFileName(path.toString());
-		project.markSaved();
+		// Publishing the clean state updates the open document's title and ribbon.
+		SwingUtilities.invokeAndWait(() -> {
+			project.setFileName(path.toString());
+			project.markSaved();
+		});
 	}
 
 	void click(Component component) throws Exception {
