@@ -24,10 +24,10 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 import java.text.Format;
-import java.text.NumberFormat;
 import java.text.ParseException;
 
 import com.microproject.datatype.Money;
+import com.microproject.field.FieldTextParser;
 
 /**
  *
@@ -55,16 +55,11 @@ public class MoneyEditor extends SimpleEditor {
 	 * @see javax.swing.CellEditor#getCellEditorValue()
 	 */
 	public Object getCellEditorValue() {
-		try { // try parsing as currency
-			return Money.getMoneyFormatInstance().parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
+		try {
+			return FieldTextParser.parseWholeText(Money.getMoneyFormatInstance(), component.getText());
 		} catch (ParseException e) {
+			return null; // refused by the model
 		}
-		try { // try parsing as number
-			return NumberFormat.getNumberInstance().parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
-		} catch (ParseException e1) {
-		}
-		//neither parse was good
-		return null;
 	}
 }
 

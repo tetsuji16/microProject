@@ -29,7 +29,6 @@ import java.text.FieldPosition;
 import java.text.Format;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
-import java.util.regex.Pattern;
 
 import com.microproject.util.ClassUtils;
 
@@ -82,7 +81,7 @@ public class PercentFormat extends Format {
 				position.setIndex(marker + 1);
 			value = Double.valueOf(value.doubleValue() / 100.0D);
 		}
-		if (!Double.isFinite(value.doubleValue()) || !hasWholeGroups(text.substring(start, position.getIndex()))) {
+		if (!Double.isFinite(value.doubleValue()) || !NumberText.hasWholeGroups((DecimalFormat) numberFormat(), text.substring(start, position.getIndex()))) {
 			position.setIndex(start);
 			position.setErrorIndex(start);
 			return null;
@@ -90,31 +89,6 @@ public class PercentFormat extends Format {
 		return Double.valueOf(value.doubleValue());
 	}
 
-	/** NumberFormat drops grouping separators wherever they are, so "12,5" would silently read as 125. */
-	private static boolean hasWholeGroups(String read) {
-		DecimalFormat format = (DecimalFormat) numberFormat();
-		char group = format.getDecimalFormatSymbols().getGroupingSeparator();
-		char decimal = format.getDecimalFormatSymbols().getDecimalSeparator();
-		int from = 0;
-		while (from < read.length() && !isNumberChar(read.charAt(from), group, decimal))
-			from++;
-		int to = from;
-		while (to < read.length() && isNumberChar(read.charAt(to), group, decimal))
-			to++;
-		// Some locales group with the same space that separates the marker.
-		while (to > from && Character.isSpaceChar(read.charAt(to - 1)))
-			to--;
-		String number = read.substring(from, to);
-		if (number.indexOf(group) < 0)
-			return true;
-		String separator = Pattern.quote(String.valueOf(group));
-		return number.matches("\\p{Nd}{1,3}(" + separator + "\\p{Nd}{" + format.getGroupingSize() + "})+("
-				+ Pattern.quote(String.valueOf(decimal)) + "\\p{Nd}*)?");
-	}
-
-	private static boolean isNumberChar(char c, char group, char decimal) {
-		return Character.isDigit(c) || c == group || c == decimal;
-	}
 	public StringBuffer format(Object arg0, StringBuffer arg1, FieldPosition arg2) {
 		if (ClassUtils.isMultipleValue(arg0)) {
 			arg1.append(com.microproject.i18n.Symbols.MULTIPLE_VALUES);

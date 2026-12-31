@@ -139,6 +139,7 @@ public class RateFormat extends Format implements TimeUnit {
 		if (rateString.isEmpty() || pos.getIndex() < 0 || pos.getIndex() >= rateString.length())
 			return null;
 		
+		int inputStart = pos.getIndex();
 		if (rateString.charAt(pos.getIndex()) == '+') // if string begins with + sign, ignore it
 			pos.setIndex(pos.getIndex()+1);
 				
@@ -158,20 +159,25 @@ public class RateFormat extends Format implements TimeUnit {
 			return new Rate(numberResult.doubleValue(),TimeUnit.PERCENT);
 		}
 
-		if (money) 
-			numberResult = moneyFormat().parse(rateString, pos);
+		numberResult = NumberText.parse(money ? moneyFormat() : numberFormat(), rateString, pos);
 		if (numberResult == null)
-			numberResult = numberFormat().parse(rateString, pos);
-		if (numberResult == null)
-			return null;
+			return refuse(pos, inputStart);
 		double rate = numberResult.doubleValue();
 		String durationPart = rateString.substring(pos.getIndex());
 		durationPart = durationPart.trim();
 		
 		// at this point, we have the number and are now focusing on the suffix
 		int type = TimeUnit.NON_TEMPORAL;
-		if (fixedCost && !durationPart.isEmpty()) return null;
+		if (fixedCost && !durationPart.isEmpty()) return refuse(pos, inputStart);
+		// A material amount is shown with its unit, which can itself contain a slash.
+		String label = timeUnitLabel == null ? "" : com.microproject.util.FullWidthInput.normalize(timeUnitLabel).trim();
+		if (durationPart.regionMatches(true, 0, label, 0, label.length()))
+			durationPart = durationPart.substring(label.length()).trim();
 		int slashIndex = durationPart.indexOf(Symbols.SLASH);
+		String word = slashIndex < 0 ? durationPart : durationPart.substring(0, slashIndex);
+		// The quantity of a material without a unit name may be typed with any unit, as in "Steel[2 kg]".
+		boolean anyUnit = !money && !temporal && label.isEmpty() && !word.isEmpty() && !Character.isDigit(word.charAt(0));
+		if (!word.isEmpty() && !anyUnit) return refuse(pos, inputStart); // "5 junk" is not 5
 		if (slashIndex == -1) { // if no slash
 			if (timeUnitLabel == null && temporal) // temporal types use default
 				type = getDefaultType();
@@ -181,13 +187,20 @@ public class RateFormat extends Format implements TimeUnit {
 				? (Duration) DurationFormat.getInstance().parseObject(durationPart, new ParsePosition(0))
 				: (Duration) DurationFormat.getProjectInstance().parseObject(durationPart, new ParsePosition(0), defaults);
 			if (duration == null)
-				return null;
+				return refuse(pos, inputStart);
 			type = Duration.getEffectiveType(duration.getEncodedMillis());
 		}
 		rate /= unitFactor(type, defaults);
 		pos.setIndex(rateString.length());
 		return new Rate(rate,type);
 	}
+
+	private static Object refuse(ParsePosition pos, int start) {
+		pos.setErrorIndex(Math.max(start, pos.getIndex()));
+		pos.setIndex(start);
+		return null;
+	}
+
 	public StringBuffer format(Object rateObject, StringBuffer toAppendTo, FieldPosition pos) {
 		return format(rateObject, toAppendTo, pos, null);
 	}

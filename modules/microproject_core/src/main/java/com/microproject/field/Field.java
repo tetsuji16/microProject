@@ -44,6 +44,7 @@ import org.apache.commons.lang3.builder.ToStringBuilder;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
+import com.microproject.datatype.CanSupplyRateUnit;
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
@@ -813,9 +814,14 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	 * value the field rejects; returns normally for an acceptable one.
 	 */
 	public void validateValue(Object value, FieldContext context) throws FieldParseException {
+		validateValue(null, value, context);
+	}
+
+	/** As {@link #validateValue(Object, FieldContext)}; a rate is read with the unit of {@code rateOwner}, which is not changed. */
+	public void validateValue(Object rateOwner, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
-		value = parseInput(null, value, context);
+		value = parseInput(isRate() ? rateOwner : null, value, context);
 		if (hasExternalType())
 			value = FieldConverter.convert(value, internalType, context);
 		if (range != null)
@@ -846,6 +852,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 				value = preprocessText(object, text, context);
 			return value;
 		}
+		if (value instanceof String text && isRate()) // pasted text; the cell editor reads it with the same format
+			try {
+				return FieldTextParser.parseFormattedText(getFormat(object), text, context);
+			} catch (ParseException e) {
+				throw new FieldParseException(errorMessage(null, object));
+			}
 		return FieldTextParser.parseInput(value, isPercent() && !isRate(), hasExternalType() ? externalType : null,
 			context, () -> errorMessage(null, object));
 	}
@@ -1943,7 +1955,9 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (isWork()) {
 			return DurationFormat.getWorkInstance();
 		} else if (isRate()) {
-			return RateFormat.getInstance(object, isMoney(), isPercent(),true);
+			// A material quantity is a number of units, not a percentage; the cell editor makes the same choice.
+			boolean labor = !(object instanceof CanSupplyRateUnit unit) || unit.getTimeUnitLabel() == null;
+			return RateFormat.getInstance(object, isMoney(), labor && isPercent(), true);
 		} else if (isMoney()) {
 			return Money.getMoneyFormatInstance();
 		} else if (isDuration()) {

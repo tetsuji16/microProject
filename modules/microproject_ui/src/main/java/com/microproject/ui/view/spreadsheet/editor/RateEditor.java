@@ -24,8 +24,7 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 import java.awt.Component;
-import java.text.NumberFormat;
-import java.text.ParseException;
+import java.text.ParsePosition;
 
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -41,6 +40,8 @@ import com.microproject.datatype.RateFormat;
 public class RateEditor extends SimpleEditor {
 	private static final long serialVersionUID = 462846199585731624L;
 	private transient RateFormat fixedCostFormat;
+	private transient String rowUnit; // of a material row
+	private transient boolean labor = true;
 
 	// NumberFormat/DecimalFormat is not thread-safe; use a fresh instance per call (issue #184).
 	public Component getTableCellEditorComponent(JTable table, Object value,
@@ -49,13 +50,9 @@ public class RateEditor extends SimpleEditor {
 		Object rowObject = model.getObjectInRow(row);
 		RateFormat rowFormat = (RateFormat) RateRenderer.getFormat(table, row, column);
 		fixedCostFormat = rowFormat.isFixedCost() ? rowFormat : null;
-		boolean labor = true;
-		if (rowObject instanceof CanSupplyRateUnit) 
-			labor = ((CanSupplyRateUnit)rowObject).getTimeUnitLabel() == null;
-		if (!labor) {
-			percent = false;
-			temporal =false;
-		}
+		// One editor serves every row of its column.
+		rowUnit = rowObject instanceof CanSupplyRateUnit unit ? unit.getTimeUnitLabel() : null;
+		labor = rowUnit == null;
 		
 		JTextField result = (JTextField) super.getTableCellEditorComponent(table, value, arg2, row, column);
 		result.setText(RateRenderer.formatValue(table, row, column, value));
@@ -83,23 +80,11 @@ public class RateEditor extends SimpleEditor {
 	 */
 	public Object getCellEditorValue() {
 		RateFormat format = fixedCostFormat == null
-			? RateFormat.getInstance(timeUnit, money, percent, temporal) : fixedCostFormat;
-		if (fixedCostFormat != null || durationDefaults() != null) {
-			java.text.ParsePosition position = new java.text.ParsePosition(0);
-			Object parsed = format.parseObject(component.getText(), position, durationDefaults());
-			return parsed != null && position.getIndex() == component.getText().length() ? parsed : null;
-		}
-		try { // try parsing as currency
-			return format.parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
-		} catch (ParseException e) {
-			if (percent) return null; // read as a plain number, "50 junk" would mean 5000%
-		}
-		try { // try parsing as number
-			return NumberFormat.getNumberInstance().parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
-		} catch (ParseException e1) {
-		}
-		//neither parse was good
-		return null;
+			? RateFormat.getInstance(timeUnit != null ? timeUnit : rowUnit, money, labor && percent, labor && temporal) : fixedCostFormat;
+		String text = component.getText().strip();
+		ParsePosition position = new ParsePosition(0);
+		Object parsed = format.parseObject(text, position, durationDefaults());
+		return parsed != null && position.getIndex() == text.length() ? parsed : null; // null is refused by the model
 	}
 }
 

@@ -24,11 +24,13 @@
 package com.microproject.field;
 
 import java.text.Format;
+import java.text.NumberFormat;
 import java.text.ParseException;
 import java.text.ParsePosition;
 import java.util.function.Supplier;
 
 import com.microproject.datatype.DurationFormat;
+import com.microproject.datatype.NumberText;
 import com.microproject.datatype.PercentFormat;
 import com.microproject.datatype.RateFormat;
 import com.microproject.field.Select.InvalidChoiceException;
@@ -105,7 +107,8 @@ public final class FieldTextParser {
 	public static Object parseWholeText(Format format, String text) throws ParseException {
 		String trimmed = text.trim();
 		ParsePosition position = new ParsePosition(0);
-		Object value = format.parseObject(trimmed, position);
+		Object value = format instanceof NumberFormat number ? NumberText.parse(number, trimmed, position)
+			: format.parseObject(trimmed, position);
 		if (value == null || position.getIndex() == 0 || position.getIndex() != trimmed.length())
 			throw new ParseException("Unparseable value", Math.max(0, position.getErrorIndex() >= 0
 				? position.getErrorIndex() : position.getIndex()));
