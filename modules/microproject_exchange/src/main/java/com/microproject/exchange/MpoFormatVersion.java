@@ -19,21 +19,25 @@ final class MpoFormatVersion {
 	static final MpoFormatVersion HISTORICAL_FLAT = new MpoFormatVersion(3, 0);
 
 	static final MpoFormatVersion MANUAL_ACTUAL_COSTS = new MpoFormatVersion(4, 0);
+	static final MpoFormatVersion CCPM_GENERATIONS = new MpoFormatVersion(5, 0);
 	static final String MANUAL_COST_ENTRY = "microproject/manual-actual-costs-v1";
 	private static final byte[] MANUAL_COST_MARKER = "manual-actual-costs:1\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
 	/** Recompute, rather than propagating a stale retained marker. */
-	static void protectManualCosts(java.util.Map<String, byte[]> entries, byte[] projectXml,
+	static MpoFormatVersion protectManualCosts(java.util.Map<String, byte[]> entries, byte[] projectXml,
 			java.util.List<EmbeddedProject> embeddedProjects) throws IOException {
 		boolean required = manualMode(projectXml);
+		boolean generations = entries.containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY);
 		for (EmbeddedProject child : embeddedProjects) {
 			// Existing bounded inspection reads only the actual embedded bytes, never
 			// opens a path found in the child's XML, and does not recurse.
-			if (MpoEmbeddedProjects.requiresManualCostProfile(child.contents()))
-				required = true;
+			var profile = MpoEmbeddedProjects.profile(child.contents());
+			required |= profile.manualCosts();
+			generations |= profile.generations();
 		}
 		entries.remove(MANUAL_COST_ENTRY);
 		if (required) entries.put(MANUAL_COST_ENTRY, MANUAL_COST_MARKER.clone());
+		return forArchive(entries, generations);
 	}
 
 	static boolean manualMode(byte[] projectXml) throws IOException {
@@ -73,12 +77,33 @@ final class MpoFormatVersion {
 	}
 	static void validateManualMarker(String version, java.util.Map<String, byte[]> entries) throws IOException {
 		byte[] marker = entries.get(MANUAL_COST_ENTRY);
-		boolean manualProfile = parse(version).major() == MANUAL_ACTUAL_COSTS.major();
-		if (manualProfile != (marker != null) || marker != null && !java.util.Arrays.equals(marker, MANUAL_COST_MARKER))
+		int major = parse(version).major();
+		boolean manualProfile = major == MANUAL_ACTUAL_COSTS.major();
+		boolean markerAllowed = major == MANUAL_ACTUAL_COSTS.major() || major == CCPM_GENERATIONS.major();
+		if (manualProfile && marker == null || marker != null && (!markerAllowed || !java.util.Arrays.equals(marker, MANUAL_COST_MARKER)))
 			throw new IOException("Invalid MPOF manual actual costs capability marker");
 	}
 
 	static MpoFormatVersion forArchive(java.util.Map<String, byte[]> entries) {
+		return forArchive(entries, entries != null && entries.containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY));
+	}
+
+	static MpoFormatVersion forArchive(java.util.Map<String, byte[]> entries,
+			java.util.List<EmbeddedProject> embeddedProjects) throws IOException {
+		boolean generations = entries != null && entries.containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY);
+		if (!generations && embeddedProjects != null) {
+			for (EmbeddedProject child : embeddedProjects) {
+				if (MpoEmbeddedProjects.profile(child.contents()).generations()) {
+					generations = true;
+					break;
+				}
+			}
+		}
+		return forArchive(entries, generations);
+	}
+
+	private static MpoFormatVersion forArchive(java.util.Map<String, byte[]> entries, boolean generations) {
+		if (generations) return CCPM_GENERATIONS;
 		if (entries != null && entries.containsKey(MANUAL_COST_ENTRY)) return MANUAL_ACTUAL_COSTS;
 		return entries != null && entries.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY)
 			? HISTORICAL_FLAT : CURRENT;
@@ -101,7 +126,8 @@ final class MpoFormatVersion {
 	boolean isReadableBy(MpoFormatVersion reader) {
 		return major == reader.major || reader.major == 2 && major == 1
 			|| reader.major == HISTORICAL_FLAT.major && (major == 1 || major == 2)
-			|| reader.major == MANUAL_ACTUAL_COSTS.major && (major >= 1 && major <= 3);
+			|| reader.major == MANUAL_ACTUAL_COSTS.major && (major >= 1 && major <= 3)
+			|| reader.major == CCPM_GENERATIONS.major && major >= 1 && major <= CCPM_GENERATIONS.major;
 	}
 
 	int major() { return major; }

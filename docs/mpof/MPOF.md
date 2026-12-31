@@ -2,7 +2,7 @@
 
 MPOF is the open, ODF-style project container for microProject.
 
-## Container layout (versions 2.0, 3.0 and 4.0)
+## Container layout (versions 2.0, 3.0, 4.0 and 5.0)
 
 - `mimetype` — first entry, stored uncompressed; content `application/vnd.microproject.openproject`
 - `content.xml` — MSPDI project snapshot, written without indentation. White space between elements has no meaning:
@@ -10,7 +10,7 @@ MPOF is the open, ODF-style project container for microProject.
   together 128 MiB uncompressed, which bounds what a damaged file can make a reader unpack; 10,000 tasks with
   eleven baselines and one assignment each take 54 MiB here and 103 MiB in all. A project beyond the limits is not
   saved, and the previous file stays.
-- `microproject/dependency-lags.json` — required in MPOF 2.x and 3.x; exact dependency lag values keyed by serialized predecessor UID, successor UID, and type. The standard MSPDI projection remains unchanged.
+- `microproject/dependency-lags.json` — required from MPOF 2.x; exact dependency lag values keyed by serialized predecessor UID, successor UID, and type. The standard MSPDI projection remains unchanged.
 - `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `microproject/project-fields-v1.json` — optional Project Information values that MSPDI has no project-level element for: `priority`, `status`, `type`, `expenseType`, `division`, `group`, `netPresentValue`, `benefit`, `risk` (with `version` 1). No entry means the defaults; once written, the entry is kept so that returning a value to its default is saved. An unreadable entry is ignored on open and kept unchanged while the values stay at their defaults.
 - `microproject/mpp-views-v1.bin`, `microproject/mpp-document-fields-v1.bin`, `microproject/mpp-resource-fields-v1.bin` — optional, written only for a project imported from MPP: its view tables, document properties and resource fields, each starting with format number 1, kept for a later experimental MPP export. They do not change scheduling. No entry means nothing was retained; earlier versions ignore them.
@@ -22,7 +22,7 @@ MPOF is the open, ODF-style project container for microProject.
 - A cost resource is written with the MSPDI `Resource` elements `Type` 0 and `IsCostResource` 1 (not a new entry). Its rates have no time unit and use rate format 8, as material rates do; its assignments' units are a number, not a share of a resource. Versions before this could not save a project that had a cost resource.
 - A material assignment uses standard MSPDI elements where available: `Units` is the fixed quantity, or with a consumption per time the quantity per `RateScale` unit (`HasFixedRateUnits` 0) with `Work` as the total; baselines, `WorkContour` and `LevelingDelay` are written as for other assignments. Its stored values are in `assignment-exact-values.json` like theirs, but the material record has a versioned `xml` projection: `material/1|`, then the ordinary projection, then `HasFixedRateUnits`, `RateScale` and `Stop`, each followed by `|`, then the effective rate conversion factor (1 for a fixed quantity) followed by `|`. A change to any of those values or to the resource kind makes the XML values win; edits to unrelated day/week/month defaults do not erase the exact values or contour. New version-1 duration-defaults records have `headerOwnsLengths` true because the native writer already stores those whole-number lengths exactly in MSPDI; an edited header supplies these lengths instead of the stale sidecar. Older records without this marker keep their previous behavior. Rates are interpreted using the file's duration defaults, not the desktop options. Older version-1 material records with only `requestDemandType` still open; the ordinary labor projection is unchanged. A per-time assignment whose declared total Work or RemainingWork contradicts the quantity derived from its rate and duration, beyond rounding, is rejected instead of silently discarding its declared quantity. The exact material projection also protects a personal contour (editing a consumption after progress leaves one), stored as `contour` with `type` and `buckets` of `duration` and `units`, while `WorkContour` in `content.xml` says flat. Versions before this could not save these states and do not open a file that has a consumption per time, a contour or a leveling delay on a material assignment.
 - `meta.xml` — XML author, generator, and application version metadata
-- `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="2.0"` (or `3.0` for protected historical rows, `4.0` for manual actual-cost protection),
+- `META-INF/manifest.xml` — XML manifest with `format="mpof"`, `formatVersion="2.0"` (or `3.0` for protected historical rows, `4.0` for manual actual-cost protection, `5.0` for CCPM generations),
   the `content.xml` entry, and its SHA-256 checksum
 - `operations/log.jsonl` + `changes/task-identities.json` — collaboration operation log, one validated JSON object per line
 - `settings.xml` — optional CCPM settings/baseline, progress lines, and an explicitly chosen
@@ -86,8 +86,29 @@ MPOF is the open, ODF-style project container for microProject.
 - A format change may update `formatVersion` and all checked-in samples/fixtures together.
 - Missing or malformed `formatVersion`, an unsupported major version, or malformed
   present CCPM history is rejected.
-- MPOF 2.x, 3.x and 4.x require a checksummed exact dependency-lag sidecar whose link identities
+- MPOF 2.x, 3.x, 4.x and 5.x require a checksummed exact dependency-lag sidecar whose link identities
   must match `content.xml`.
+
+## CCPM plan generations (MPOF 5.0)
+
+A project with an active or archived plan writes a checksummed `ccpm/generations.json`.
+A child that requires 5.0 also requires a 5.0 container. The manual actual-cost marker and historical
+assignment protections still apply. Other files keep their previous profile. When opening versions 1–4,
+retain settings and observations without inferring missing historical dates from the current schedule.
+
+The JSON root has integer `version` 1, a `calendars` table, optional `active` plan and `archived` list.
+Each plan has a unique UUID, a project calendar reference, the baseline including resource scope and buffers,
+and activities with stable IDs, names, planned dates, working durations, constraints, slack, calendars,
+dependency kinds and lags, and resource-order links. Schedule dates use the model's GMT milliseconds.
+Active IDs follow the exported project IDs. The active baseline must agree with `settings.xml`.
+The baseline's required UUID `observationId` retains the original observation key across task and
+resource ID remapping, including repeated saves. This key is distinct from the plan generation UUID.
+An archive retains its own IDs, actual starts and finishes, observations and retractions at closure.
+Current history remains in `ccpm/history.jsonl`. Earlier observation IDs distinguish generations even
+when the baseline values coincide. Reconstructed charts are derived data and never create observations.
+
+Reject unsupported schema versions, inconsistent baselines, duplicate identities and invalid references
+before admitting the document. The archive and entry size limits apply to this data.
 
 ## Evolving the format
 

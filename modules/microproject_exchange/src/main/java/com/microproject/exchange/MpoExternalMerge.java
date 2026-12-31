@@ -35,19 +35,19 @@ final class MpoExternalMerge {
 		for (EmbeddedProject embedded : embeddedProjects)
 			archiveEntries.put(embedded.entryName(), embedded.contents());
 		archiveEntries.putAll(capture.entries());
-		MpoFormatVersion.protectManualCosts(archiveEntries, projectXml, embeddedProjects);
-		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(archiveEntries).getBytes(StandardCharsets.UTF_8));
+		var version = MpoFormatVersion.protectManualCosts(archiveEntries, projectXml, embeddedProjects);
+		archiveEntries.put(MpoFileImporter.META_ENTRY, MpoManifest.metaXml(version).getBytes(StandardCharsets.UTF_8));
 		byte[] origin = archiveEntries.get(MpoNativeOrigin.ENTRY);
 		if (origin != null)
 			archiveEntries.put(MpoNativeOrigin.ENTRY, MpoNativeOrigin.seal(origin, projectXml));
 		archiveEntries.put(MpoFileImporter.OPERATIONS_ENTRY, operationState.json);
 		byte[] manifest = MpoManifest.manifestFor(projectXml, metadata.documentId(), metadata.uniqueId(),
 					metadata.sharedResourcePoolFile(), embeddedProjects, archiveEntries,
-					metadata.sharedResourcePoolProjectId(), metadata.statusDate()).getBytes(StandardCharsets.UTF_8);
+					metadata.sharedResourcePoolProjectId(), metadata.statusDate(), version).getBytes(StandardCharsets.UTF_8);
 		checkWriteBudget(archiveEntries.values(), manifest, MpoArchiveBudgetValidator.DEFAULT_BUDGET, MpoFileImporter.MAX_ENTRY_BYTES);
 		java.util.List<MpoMergePlan.Operation> writeOperations = archiveEntries.keySet().stream()
 				.map(name -> new MpoMergePlan.Operation(name, MpoMergePlan.Action.KEEP)).toList();
-		validateMergePlan(planForWrite(metadata, projectXml, archiveEntries, embeddedProjects, writeOperations));
+		validateMergePlan(planForWrite(metadata, projectXml, version, embeddedProjects, writeOperations));
 		try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
 			MpoFileImporter.writeMimetypeEntry(zip);
 			MpoFileImporter.writeEntry(zip, MpoFileImporter.MANIFEST_ENTRY, manifest);
@@ -73,12 +73,19 @@ final class MpoExternalMerge {
 	/** Validate an archive already owned by this writer; no detached entry-byte copy is needed. */
 	static MpoMergePlan planForWrite(MpoDocumentMetadata metadata, byte[] projectXml,
 			java.util.Map<String, byte[]> archiveEntries, java.util.List<EmbeddedProject> embeddedProjects,
+			java.util.List<MpoMergePlan.Operation> operations) throws IOException {
+		return planForWrite(metadata, projectXml, MpoFormatVersion.forArchive(archiveEntries, embeddedProjects),
+			embeddedProjects, operations);
+	}
+
+	private static MpoMergePlan planForWrite(MpoDocumentMetadata metadata, byte[] projectXml,
+			MpoFormatVersion version, java.util.List<EmbeddedProject> embeddedProjects,
 			java.util.List<MpoMergePlan.Operation> operations) {
 		String documentId = metadata.documentId() == null ? "" : metadata.documentId();
 		java.util.List<String> embedded = embeddedProjects.stream().map(EmbeddedProject::sourcePath).toList();
 		return new MpoMergePlan(
 				new MpoArchiveSnapshot.MspProjection(documentId, metadata.name(), new String(projectXml, StandardCharsets.UTF_8)),
-				new MpoArchiveSnapshot.MpofMetadata(MpoFormatVersion.forArchive(archiveEntries).toString(), documentId, embedded),
+				new MpoArchiveSnapshot.MpofMetadata(version.toString(), documentId, embedded),
 				operations, java.util.List.of());
 	}
 

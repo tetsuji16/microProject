@@ -99,25 +99,41 @@ final class MpoEmbeddedProjects {
 			throw new IOException("MPOF manifest has too many embedded projects");
 		java.util.Set<String> seen = new java.util.HashSet<String>();
 		java.util.Map<String, SubProj.LoadStatus> failures = new java.util.LinkedHashMap<String, SubProj.LoadStatus>();
+		boolean generationChild = false;
+		boolean unverifiedChild = false;
 		for (EmbeddedProjectReference reference : manifest.embeddedProjects()) {
 			if (!seen.add(reference.entryName()))
 				throw new IOException("MPOF manifest has a duplicate embedded project entry: " + reference.entryName());
 			byte[] contents = entries.get(reference.entryName());
-			if (contents == null)
+			if (contents == null) {
+				unverifiedChild = true;
 				failures.put(reference.sourcePath(), SubProj.LoadStatus.MISSING);
-			else if (!MpoFileImporter.sha256(contents).equals(reference.sha256()))
+			} else if (!MpoFileImporter.sha256(contents).equals(reference.sha256())) {
+				unverifiedChild = true;
 				failures.put(reference.sourcePath(), SubProj.LoadStatus.INVALID);
-			else {
+			} else {
 				try {
 					MpoFormatVersion version = validateEmbeddedProjectPayload(contents);
-					if (version.major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
-							&& MpoFormatVersion.parse(manifest.formatVersion()).major() != MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
+					int parentMajor = MpoFormatVersion.parse(manifest.formatVersion()).major();
+					int childMajor = version.major();
+					if (childMajor == MpoFormatVersion.CCPM_GENERATIONS.major()) generationChild = true;
+					if (childMajor == MpoFormatVersion.CCPM_GENERATIONS.major()
+							&& parentMajor != MpoFormatVersion.CCPM_GENERATIONS.major())
+						throw new IOException("Embedded CCPM generations require a protected parent format");
+					boolean childHasManualCosts = requiresManualCostProfile(contents);
+					boolean parentProtectsManualCosts = manifest.checksums().containsKey(MpoFormatVersion.MANUAL_COST_ENTRY);
+					if (childHasManualCosts && !parentProtectsManualCosts)
 						throw new IOException("Embedded manual actual costs require a protected parent format");
 				} catch (IOException invalidPayload) {
+					unverifiedChild = true;
 					failures.put(reference.sourcePath(), SubProj.LoadStatus.INVALID);
 				}
 			}
 		}
+		if (MpoFormatVersion.parse(manifest.formatVersion()).major() == MpoFormatVersion.CCPM_GENERATIONS.major()
+				&& !manifest.checksums().containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY)
+				&& !generationChild && !unverifiedChild)
+			throw new IOException("MPOF 5.x has no protected CCPM generations payload");
 		return failures;
 	}
 	/**
@@ -125,9 +141,17 @@ final class MpoEmbeddedProjects {
 	 * recoverable references as before; a declared new capability must validate.
 	 */
 	static boolean requiresManualCostProfile(byte[] contents) throws IOException {
+		return profile(contents).manualCosts();
+	}
+
+	record Profile(boolean manualCosts, boolean generations) {
+		static final Profile LEGACY = new Profile(false, false);
+	}
+
+	static Profile profile(byte[] contents) throws IOException {
 		MpoArchiveBudgetValidator.Result budget = MpoArchiveBudgetValidator.validate(contents,
 			MpoArchiveBudgetValidator.DEFAULT_BUDGET);
-		if (!budget.valid()) return false;
+		if (!budget.valid()) return Profile.LEGACY;
 		byte[] manifest = null, projectXml = null;
 		int[] total = new int[1];
 		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(contents), StandardCharsets.UTF_8)) {
@@ -142,8 +166,8 @@ final class MpoEmbeddedProjects {
 					projectXml = MpoFileImporter.readEntry(zip, total);
 				}
 			}
-		} catch (IOException invalidLegacy) { return false; }
-		if (manifest == null) return false;
+		} catch (IOException invalidLegacy) { return Profile.LEGACY; }
+		if (manifest == null) return Profile.LEGACY;
 		String version;
 		try {
 			String document = new String(manifest, StandardCharsets.UTF_8).trim();
@@ -151,22 +175,28 @@ final class MpoEmbeddedProjects {
 				version = MpoFileImporter.text(MpoFileImporter.object(document, MpoFileImporter.MANIFEST_ENTRY), "formatVersion");
 			else
 				version = MpoXmlRewriter.parse(manifest).getDocumentElement().getAttribute("formatVersion");
-		} catch (IOException invalidLegacy) { return false; }
+		} catch (IOException invalidLegacy) { return Profile.LEGACY; }
 		MpoFormatVersion declared;
 		try { declared = MpoFormatVersion.parse(version); }
-		catch (IOException invalidLegacy) { return false; }
-		if (!declared.isReadableBy(MpoFormatVersion.MANUAL_ACTUAL_COSTS))
+		catch (IOException invalidLegacy) { return Profile.LEGACY; }
+		if (!declared.isReadableBy(MpoFormatVersion.CCPM_GENERATIONS))
 			throw new IOException("Unsupported embedded MPOF format: " + version);
 		if (declared.major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()) {
 			validateEmbeddedProjectPayload(contents);
-			return true;
+			return new Profile(true, false);
+		}
+		if (declared.major() == MpoFormatVersion.CCPM_GENERATIONS.major()) {
+			validateEmbeddedProjectPayload(contents);
+			boolean manual = MpoManifest.readManifest(manifest, projectXml).checksums()
+				.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY);
+			return new Profile(manual, true);
 		}
 		// Legacy containers may have retained or externally supplied the standard
 		// manual-cost header before the application protected its meaning.
 		// Promote the parent on its next save, without rewriting the child.
-		if (projectXml == null) return false;
-		try { return MpoFormatVersion.manualMode(projectXml); }
-		catch (IOException invalidLegacy) { return false; }
+		if (projectXml == null) return Profile.LEGACY;
+		try { return new Profile(MpoFormatVersion.manualMode(projectXml), false); }
+		catch (IOException invalidLegacy) { return Profile.LEGACY; }
 	}
 
 	static MpoFormatVersion validateEmbeddedProjectPayload(byte[] contents) throws IOException {
