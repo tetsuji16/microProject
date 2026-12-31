@@ -6,6 +6,12 @@ package com.microproject.ui.export;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.*;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.DosFileAttributeView;
@@ -128,11 +134,63 @@ class ReportPdfDestinationTest {
         } catch(java.nio.file.FileSystemException failure) {
             // Windows reports ERROR_PRIVILEGE_NOT_HELD as FileSystemException, not
             // AccessDeniedException. Do not skip unexpected fixture I/O errors.
-            String reason=failure.getReason();
-            if("A required privilege is not held by the client".equals(reason)
-                    || "Operation not permitted".equals(reason))
-                assumeTrue(false,"symlink creation unavailable: "+failure);
-            throw failure;
+            skipIfPrivilegeMissing(failure,windowsPrivilegeNotHeldText());
+        }
+    }
+
+    @Test void missingSymlinkPrivilegeSkipsOnAnyWindowsLanguage() {
+        for(String system:List.of("A required privilege is not held by the client.\r\n",
+                "\u30af\u30e9\u30a4\u30a2\u30f3\u30c8\u306f\u8981\u6c42\u3055\u308c\u305f\u7279\u6a29\u3092\u4fdd\u6709\u3057\u3066\u3044\u307e\u305b\u3093\u3002\r\n")) {
+            var failure=new java.nio.file.FileSystemException("link","target",system.substring(0,system.length()-3));
+            assertThrows(org.opentest4j.TestAbortedException.class,()->skipIfPrivilegeMissing(failure,system));
+        }
+        var posix=new java.nio.file.FileSystemException("link","target","Operation not permitted");
+        assertThrows(org.opentest4j.TestAbortedException.class,()->skipIfPrivilegeMissing(posix,null));
+    }
+
+    @Test void otherSymlinkFailuresAreRethrown() {
+        String system="A required privilege is not held by the client.";
+        for(var failure:List.of(new java.nio.file.FileSystemException("link","target","The device is not ready"),
+                new java.nio.file.FileSystemException("link","target",null),
+                new java.nio.file.NoSuchFileException("link","target",system))) {
+            assertSame(failure,assertThrows(java.nio.file.FileSystemException.class,
+                    ()->skipIfPrivilegeMissing(failure,system)));
+        }
+    }
+
+    /** Skips the test only for a missing symlink privilege; {@code windowsText} is null outside Windows. */
+    private static void skipIfPrivilegeMissing(java.nio.file.FileSystemException failure,String windowsText)
+            throws java.nio.file.FileSystemException {
+        String reason=failure.getReason();
+        boolean missing=failure.getClass()==java.nio.file.FileSystemException.class && reason!=null
+                && ("Operation not permitted".equals(reason)
+                        || windowsText!=null && withoutEnding(reason).equals(withoutEnding(windowsText)));
+        if(!missing) throw failure;
+        assumeTrue(false,"symlink creation unavailable: "+failure);
+    }
+
+    private static String withoutEnding(String message) {
+        return message.strip().replaceFirst("[.\u3002]$","");
+    }
+
+    /** The system's own wording of ERROR_PRIVILEGE_NOT_HELD (1314), in the language the JDK reports it. */
+    private static String windowsPrivilegeNotHeldText() {
+        if(!System.getProperty("os.name").startsWith("Windows")) return null;
+        try(var arena=Arena.ofConfined()) {
+            var linker=Linker.nativeLinker();
+            var formatMessage=linker.downcallHandle(
+                    SymbolLookup.libraryLookup("kernel32",arena).find("FormatMessageW").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT,ValueLayout.JAVA_INT,ValueLayout.ADDRESS,
+                            ValueLayout.JAVA_INT,ValueLayout.JAVA_INT,ValueLayout.ADDRESS,ValueLayout.JAVA_INT,
+                            ValueLayout.ADDRESS));
+            var buffer=arena.allocate(ValueLayout.JAVA_CHAR,512);
+            int fromSystemIgnoringInserts=0x1000|0x200;
+            int length=(int)formatMessage.invokeExact(fromSystemIgnoringInserts,MemorySegment.NULL,1314,0,
+                    buffer,512,MemorySegment.NULL);
+            if(length==0) throw new AssertionError("Windows has no text for error 1314");
+            return new String(buffer.asSlice(0,2L*length).toArray(ValueLayout.JAVA_CHAR));
+        } catch(Throwable failure) {
+            throw new AssertionError("Cannot read the Windows error text",failure);
         }
     }
 
