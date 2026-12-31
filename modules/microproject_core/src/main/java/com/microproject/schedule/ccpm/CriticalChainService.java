@@ -210,7 +210,8 @@ public final class CriticalChainService {
 	 */
 	public record AppliedBuffer(Task task, long start, long end, Buffer buffer) { }
 
-	private record State(Settings settings, Baseline baseline, Analysis analysis, BufferHistoryState history) { }
+	private record State(Settings settings, Baseline baseline, Analysis analysis, BufferHistoryState history,
+		PlanGenerations generations) { }
 
 	public Settings settings(Project project) {
 		Objects.requireNonNull(project, "project");
@@ -230,6 +231,7 @@ public final class CriticalChainService {
 
 	public void forget(Project project) {
 		if (project != null) {
+			PlanGenerations.read(project).close(project).restore(project);
 			project.removeTransientDocumentState(Settings.class);
 			project.removeTransientDocumentState(Baseline.class);
 			project.removeTransientDocumentState(AnalysisSnapshot.class);
@@ -452,10 +454,12 @@ public final class CriticalChainService {
 		// keep the applied plan and its persisted baseline in that same scope.
 		if (resources != null && resources.isEmpty()) resources = null;
 		assertUnambiguousTaskIds(project, resources);
+		if (!requestedSettings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
 		EditSupport editSupport = project.getUndoController().getEditSupport();
 		State before = captureState(project);
 		if (editSupport != null) editSupport.beginUpdate();
 		try {
+			PlanGenerations previous = before.generations().close(project);
 			Settings settings = settings(project);
 			settings.setEnabled(requestedSettings.isEnabled());
 			settings.setBufferFraction(requestedSettings.getBufferFraction());
@@ -466,9 +470,6 @@ public final class CriticalChainService {
 			settings.setIncludeProposedResources(requestedSettings.isIncludeProposedResources());
 			settings.setLevelManuallyScheduledTasks(requestedSettings.isLevelManuallyScheduledTasks());
 			settings.setSensitivity(requestedSettings.getSensitivity());
-			if (!settings.isEnabled()) {
-				throw new IllegalStateException("Enable CCPM before applying a critical chain");
-			}
 			ResourceLevelingService.Options options = levelingOptions(settings);
 			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(project, resources, options);
 			// The links describe the conflicts that leveling is about to remove, so read them before applying it.
@@ -483,6 +484,7 @@ public final class CriticalChainService {
 			project.getOrCreateTransientDocumentState(Baseline.class, () -> baseline);
 			Analysis result = analyze(project, plan, settings, capture);
 			rememberAnalysis(project, result);
+			previous.start(project, baseline, result).restore(project);
 			postStateEdit(project, editSupport, before, captureState(project));
 			return result;
 		} finally {
@@ -503,6 +505,7 @@ public final class CriticalChainService {
 		boolean baselineEdited = baseline != null && currentProjectFinish(project) != baseline.projectFinishMillis();
 		if (editSupport != null) editSupport.beginUpdate();
 		try {
+			before.generations().close(project).restore(project);
 			new ResourceLevelingService().clear(project, editSupport);
 			forget(project);
 			postStateEdit(project, editSupport, before, captureState(project));
@@ -518,7 +521,8 @@ public final class CriticalChainService {
 		Analysis analysis = snapshot == null ? null : snapshot.analysis;
 		return new State(settings == null ? null : settings.copy(),
 			project.findTransientDocumentState(Baseline.class), analysis,
-			BufferHistoryState.capture(project.findTransientDocumentState(CriticalChainBufferHistory.class)));
+			BufferHistoryState.capture(project.findTransientDocumentState(CriticalChainBufferHistory.class)),
+			PlanGenerations.read(project));
 	}
 
 	private static void restoreState(Project project, State state) {
@@ -530,6 +534,7 @@ public final class CriticalChainService {
 		if (state.baseline != null) project.getOrCreateTransientDocumentState(Baseline.class, () -> state.baseline);
 		if (state.analysis != null) project.getOrCreateTransientDocumentState(AnalysisSnapshot.class,
 			() -> new AnalysisSnapshot(state.analysis, analysisFingerprint(project, project.findTransientDocumentState(Settings.class))));
+		state.generations.restore(project);
 		if (state.history != null) state.history.restore(project);
 	}
 

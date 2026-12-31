@@ -1242,4 +1242,49 @@ class CriticalChainServiceTest {
 		assertEquals(delay, second.getLevelingDelay());
 		assertEquals(scoped, service.findBaseline(f.project));
 	}
+
+	@Test
+	void generationsFollowReapplyClearAndUndoEvenWithoutLevelingChanges() {
+		var fixture = fixture();
+		var task = datedTask(fixture, "2030-06-03", "Original");
+		var p = fixture.project;
+		var service = new CriticalChainService();
+		var disabled = new CriticalChainService.Settings();
+		disabled.setEnabled(false);
+		assertThrows(IllegalStateException.class, () -> service.apply(p, null, disabled));
+		service.settings(p).setEnabled(true);
+		service.preview(p, null);
+		assertNull(PlanGenerations.read(p).active());
+		service.apply(p, null);
+		var first = PlanGenerations.read(p).active();
+		var point = new CriticalChainBufferHistory.Point(java.time.Instant.EPOCH, "test", "test",
+			0, 0, "GREEN", "baseline");
+		new CriticalChainBufferHistoryService().record(p, point);
+		task.setName("Changed");
+		task.setId(7L);
+		long actualFinish = projectTime("2030-06-04", "17:00");
+		task.setActualFinish(actualFinish);
+		service.apply(p, null);
+		var second = PlanGenerations.read(p);
+		assertFalse(first.id().equals(second.active().id()));
+		assertEquals("Original", first.activities().get(task.getUniqueId()).name());
+		assertEquals("Changed", second.active().activities().get(task.getUniqueId()).name());
+		assertEquals(actualFinish, second.archived().getFirst().actuals().get(task.getUniqueId()).finish());
+		assertEquals(projectTime("2030-06-03", "17:00"), first.activities().get(task.getUniqueId()).finish());
+		assertEquals(List.of(point), second.archived().getFirst().observations());
+		assertTrue(second.snapshot(p).observations().isEmpty());
+		p.getUndoController().undo();
+		assertEquals(first, PlanGenerations.read(p).active());
+		assertEquals(List.of(point), PlanGenerations.read(p).snapshot(p).observations());
+		p.getUndoController().redo();
+		assertEquals(second, PlanGenerations.read(p));
+		service.clear(p);
+		var cleared = PlanGenerations.read(p);
+		assertNull(cleared.active());
+		assertEquals(2, cleared.archived().size());
+		p.getUndoController().undo();
+		assertEquals(second, PlanGenerations.read(p));
+		p.getUndoController().redo();
+		assertEquals(cleared, PlanGenerations.read(p));
+	}
 }
