@@ -250,6 +250,85 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void localeRebuildAndSortedUnresolvedRowsKeepTheSelectedTaskIdentity() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var previousLocale = java.util.Locale.getDefault();
+		java.util.Locale.setDefault(java.util.Locale.US);
+		try {
+			var undo = new DataFactoryUndoController();
+			var pool = ResourcePool.createRourcePool("rtl-unresolved-rebuild", undo);
+			pool.setLocal(true);
+			Project project = Project.createProject(pool, undo);
+			project.initialize(false, false);
+			var resource = pool.createScriptedResource();
+			resource.setName("Shared resource");
+			NormalTask expectedTask = null;
+			for (String name : new String[] { "Conflict A", "Conflict B", "Conflict C" }) {
+				NormalTask task = task(project, name, 1L);
+				task.setPriority(1000);
+				AssignmentService.getInstance().newAssignment(task, resource, 1.0, 0L,
+					ResourceLevelingDialogGuiAcceptanceTest.class);
+				if ("Conflict C".equals(name)) expectedTask = task;
+			}
+			final NormalTask chosenTask = expectedTask;
+			project.recalculate();
+			try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+				assertTrue(app.window().getComponentOrientation().isLeftToRight(), "application starts left-to-right");
+				for (String tag : new String[] { "ar-SA", "en-US" }) {
+					java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag));
+					ResourceLevelingDialogBox dialog = openDialog(project, app.window());
+					try {
+						AtomicReference<JTable> unresolved = new AtomicReference<>();
+						SwingUtilities.invokeAndWait(() -> {
+							JTable table = findUnresolved(dialog).table;
+							unresolved.set(table);
+							boolean rtl = tag.startsWith("ar");
+							assertEquals(rtl, !table.getComponentOrientation().isLeftToRight(), tag + " table direction");
+							Rectangle firstColumn = table.getCellRect(0, 0, true);
+							assertEquals(rtl ? table.getWidth() : 0, rtl ? firstColumn.x + firstColumn.width : firstColumn.x,
+								tag + " first result column edge");
+							table.getRowSorter().setSortKeys(java.util.List.of(
+								new javax.swing.RowSorter.SortKey(1, javax.swing.SortOrder.DESCENDING)));
+							assertEquals("Conflict C", table.getValueAt(0, table.convertColumnIndexToView(1)));
+							assertTrue(table.convertRowIndexToModel(0) > 0, tag + " sort must change the target row");
+							table.requestFocusInWindow();
+						});
+						Robot robot = app.robot();
+						GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+							"Sorted unresolved row after " + tag + " dialog rebuild");
+						SwingUtilities.invokeAndWait(() -> unresolved.get().requestFocusInWindow());
+						GuiAcceptanceSupport.await(() -> onEdt(unresolved.get()::isFocusOwner), tag + " table did not take focus");
+						press(robot, java.awt.event.KeyEvent.VK_DOWN);
+						AbstractButton showTask = findButton(dialog, UsabilityStrings.text("ccpm.impact.jump"));
+						GuiAcceptanceSupport.await(() -> onEdt(() -> {
+							int selectedRow = unresolved.get().getSelectedRow();
+							return showTask.isEnabled() && selectedRow >= 0
+								&& "Conflict C".equals(unresolved.get().getValueAt(selectedRow,
+									unresolved.get().convertColumnIndexToView(1)));
+						}), tag + " sorted row did not select Conflict C");
+						for (int step = 0; step < 4 && !onEdt(showTask::isFocusOwner); step++)
+							press(robot, java.awt.event.KeyEvent.VK_TAB);
+						assertTrue(onEdt(showTask::isFocusOwner), tag + " Tab did not reach the selected task action");
+						press(robot, java.awt.event.KeyEvent.VK_SPACE);
+						GuiAcceptanceSupport.await(() -> !onEdt(dialog::isShowing), tag + " task jump left dialog open");
+						SwingUtilities.invokeAndWait(() -> {
+							var sheet = app.manager().getCurrentFrame().getTopSpreadSheet();
+							int expected = sheet.taskNodeToViewRow(project.getTaskModel().search(chosenTask));
+							assertTrue(expected >= 0, tag + " target task is visible");
+							org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] { expected }, sheet.getSelectedRows(),
+								tag + " sorted RTL/LTR row must resolve to Conflict C");
+						});
+					} finally {
+						if (dialog.isShowing()) SwingUtilities.invokeAndWait(dialog::dispose);
+					}
+				}
+			}
+		} finally {
+			java.util.Locale.setDefault(previousLocale);
+		}
+	}
+
+	@Test
 	void reopeningSelectsTheSavedScopeAndApplyingAgainKeepsIt(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Path file = dir.resolve("scope.mpo");
