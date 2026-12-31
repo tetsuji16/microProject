@@ -217,7 +217,7 @@ class FormDraftRebuildTest {
 			HeadlessDocumentFixture.onEdt(() -> {
 				TaskFormView form = form(next.getFrameForProject(fx.project));
 				assertEquals("1234,5625d", input(form, "Field.duration").getText());
-				assertEquals("33,3333333", input(form, "Field.percentComplete").getText());
+				assertEquals("33,3333333%", input(form, "Field.percentComplete").getText());
 				// French groups digits with a space, and a day is "jour".
 				speak(Locale.FRANCE);
 				input(form, "Field.duration").setText("1\u202f234,5625j");

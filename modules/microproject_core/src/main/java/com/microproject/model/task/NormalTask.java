@@ -51,6 +51,7 @@ import com.microproject.datatype.ImageLink;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.document.Document;
 import com.microproject.field.CustomFieldsImpl;
+import com.microproject.transaction.ModelMemento.CommandState;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
@@ -187,6 +188,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	private transient List<ImportedBaselinePeriod> importedBaselinePeriods;
 	// Retain the endpoint side of an off-time break across in-memory scheduling/Undo.
 	private transient SplitRelocation splitRelocation;
+	/** Session-only: a failed command must not take it back, and a copy starts without it (#4043). */
+	@CommandState private transient boolean invalidCalendarWarningClaimed;
 
 	record SplitRelocation(long originStart, long appliedStart, TaskSplitIntervalSet origin,
 			CalendarDefinition calendar) { }
@@ -2803,6 +2806,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			copy.levelingTaskSplitIntervals = levelingTaskSplitIntervals == null ? null : new ArrayList<>(levelingTaskSplitIntervals);
 			copy.importedTaskSplitIntervals = importedTaskSplitIntervals == null ? null : new ArrayList<>(importedTaskSplitIntervals);
 			copy.splitRelocation = null;
+			copy.invalidCalendarWarningClaimed = false;
 		}
 
 
@@ -2826,6 +2830,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		}
 
 		super.cloneTo(task);
+	}
+
+	/** Marks this task as warned about an invalid calendar intersection; true only for the first caller. */
+	public boolean claimInvalidCalendarWarning() {
+		if (invalidCalendarWarningClaimed) return false;
+		invalidCalendarWarningClaimed = true;
+		return true;
 	}
 
 	public void serialize(ObjectOutputStream s) throws IOException {}
