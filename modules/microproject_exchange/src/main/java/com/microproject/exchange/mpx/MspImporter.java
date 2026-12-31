@@ -332,9 +332,12 @@ public class MspImporter {
 			String name = task + " (" + resource + ")";
 			for (org.w3c.dom.Element row : xmlDirectChildren(source, "TimephasedData", namespace)) {
 				String type = xmlChildText(row, "Type", namespace);
-				if (type == null || !"6".equals(type.trim())) continue;
+				if (type == null || type.isBlank()) continue;
+				java.math.BigInteger number = mspdiType(type);
+				if (number != null && !number.equals(java.math.BigInteger.valueOf(6))) continue;
 				String value = xmlChildText(row, "Value", namespace);
-				throw new IOException("Unsupported manual timephased actual cost: " + name
+				throw new IOException((number == null ? "Unreadable manual timephased data type \"" + type + "\": "
+					: "Unsupported manual timephased actual cost: ") + name
 					+ ": " + value + " (source MSPDI currency units)");
 			}
 			var fields = xmlDirectChildren(source, "ActualCost", namespace);
@@ -348,6 +351,16 @@ public class MspImporter {
 		}
 		rawManualAssignmentCosts = Map.copyOf(authored);
 	}
+
+	/** Reads a timephased Type as an XML Schema integer; null when the text is not one. */
+	private static java.math.BigInteger mspdiType(String text) {
+		if (text == null) return null;
+		var matcher = MSPDI_INTEGER.matcher(text);
+		return matcher.matches() ? new java.math.BigInteger(matcher.group(1)) : null;
+	}
+
+	private static final java.util.regex.Pattern MSPDI_INTEGER =
+		java.util.regex.Pattern.compile("[ \\t\\r\\n]*([+-]?[0-9]+)[ \\t\\r\\n]*");
 
 	private static Map<String, String> xmlSourceNames(org.w3c.dom.Document document, String namespace, String element) {
 		Map<String, String> names = new HashMap<>();
@@ -816,7 +829,10 @@ public class MspImporter {
 				for (org.w3c.dom.Element row : xmlDirectChildren(baseline, "TimephasedData", namespace)) {
 					String rawType = xmlChildText(row, "Type", namespace);
 					if (rawType == null) continue;
-					int type = Integer.parseInt(rawType);
+					java.math.BigInteger number = mspdiType(rawType);
+					if (number == null || number.bitLength() >= Integer.SIZE)
+						throw new NumberFormatException("For input string: \"" + rawType + "\"");
+					int type = number.intValue();
 					if (type != expectedType && type != expectedCostType) continue;
 					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
 						throw new IllegalArgumentException("Assignment baseline rows require per-day units");
@@ -863,7 +879,9 @@ public class MspImporter {
 			if (customContour) {
 				for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
 					String rawType = xmlChildText(row, "Type", namespace);
-					if ("3".equals(rawType)) {
+					java.math.BigInteger number = mspdiType(rawType);
+					int type = number == null || number.bitLength() >= Integer.SIZE ? 0 : number.intValue();
+					if (type == 3) {
 						// Actual overtime by period only helps to take it out of the other rows; a bad row is skipped.
 						String value = xmlChildText(row, "Value", namespace);
 						String from = xmlChildText(row, "Start", namespace);
@@ -878,7 +896,7 @@ public class MspImporter {
 						}
 						continue;
 					}
-					if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
+					if (type != 1 && type != 2) continue;
 					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
 						throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
 					long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
@@ -889,7 +907,7 @@ public class MspImporter {
 						&& java.util.Objects.equals(remaining, 0L) && xmlDirectChildren(row, "Value", namespace).isEmpty();
 					if (finish <= start || rowWork == null && !omitted || rowWork != null && rowWork.longValue() < 0L)
 						throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
-					intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
+					intervals.add(new MpxImportState.RawMspdiWorkInterval(type,
 						start, finish, omitted ? 0L : rowWork.longValue(), omitted));
 				}
 			}
