@@ -52,14 +52,32 @@ public class PercentFormat extends Format {
 		return percentFormatterInstance;
 	}
 	public Object parseObject(String arg0, ParsePosition arg1) {
-		arg0 = com.microproject.util.FullWidthInput.normalize(arg0);
-		Number result = percentFormat().parse(arg0,arg1);
-		if (result == null) {
-			result = numberFormat().parse(arg0,arg1);
-			if (result != null)
-				result = Double.valueOf(result.doubleValue() / 100.0D);
-		}
-		return result;
+		return parsePercent(com.microproject.util.FullWidthInput.normalize(arg0), arg1);
+	}
+
+	/**
+	 * Reads a number, optional space and an optional percent marker from {@code position}, returning the
+	 * ratio (a bare number is a percentage). The position advances over exactly what was read, so callers
+	 * that need the whole text can refuse anything left over.
+	 */
+	static Double parsePercent(String text, ParsePosition position) {
+		int start = position.getIndex();
+		// The locale's own affix first: some locales write the marker before the number.
+		Number value = percentFormat().parse(text, position);
+		if (value != null)
+			return Double.valueOf(value.doubleValue());
+		position.setIndex(start);
+		position.setErrorIndex(-1);
+		value = numberFormat().parse(text, position);
+		if (value == null)
+			return null;
+		int marker = position.getIndex();
+		while (marker < text.length() && " \u00a0\u202f".indexOf(text.charAt(marker)) >= 0)
+			marker++;
+		if (marker < text.length() && (text.charAt(marker) == '%'
+				|| text.charAt(marker) == java.text.DecimalFormatSymbols.getInstance().getPercent()))
+			position.setIndex(marker + 1);
+		return Double.valueOf(value.doubleValue() / 100.0D);
 	}
 	public StringBuffer format(Object arg0, StringBuffer arg1, FieldPosition arg2) {
 		if (ClassUtils.isMultipleValue(arg0)) {
