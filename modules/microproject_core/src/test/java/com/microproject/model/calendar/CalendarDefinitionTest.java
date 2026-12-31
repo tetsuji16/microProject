@@ -687,6 +687,19 @@ class CalendarDefinitionTest {
 		throw new AssertionError("no result within 100 days");
 	}
 
+	@Test
+	void definitionIntersectionKeepsDatedWorkWeeks() throws Exception {
+		long dayLength = 86_400_000L;
+		var closed = standardWeekCalendar();
+		var week = new WorkWeek();
+		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) week.setWeekDay(day, nonWorkingDay(0L));
+		closed.addOrReplaceWorkWeekPeriod(new WorkWeekPeriod("Closure", 4 * dayLength, 4 * dayLength, week));
+		var result = standardWeekCalendar().intersectWith(closed);
+		assertEquals(eightHours(), result.getWorkDay(dayLength).getDuration(), "Friday before");
+		assertEquals(0L, result.getWorkDay(4 * dayLength).getDuration(), "closed Monday");
+		assertEquals(eightHours(), result.getWorkDay(5 * dayLength).getDuration(), "Tuesday after");
+	}
+
 	private static CalendarDefinition standardWeekCalendar() {
 		CalendarDefinition calendar = new CalendarDefinition();
 		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) {
