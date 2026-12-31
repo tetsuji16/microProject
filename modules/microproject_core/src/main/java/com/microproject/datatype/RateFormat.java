@@ -125,18 +125,9 @@ public class RateFormat extends Format implements TimeUnit {
 		String token = com.microproject.util.FullWidthInput.normalize(text).strip();
 		if (token.startsWith("+")) token = token.substring(1);
 		ParsePosition pos = new ParsePosition(0);
-		Number value = percentFormat().parse(token, pos);
-		if (value != null && Double.isFinite(value.doubleValue()) && pos.getIndex() == token.length())
-			return new Rate(value.doubleValue(), TimeUnit.PERCENT);
-		pos = new ParsePosition(0);
-		value = numberFormat().parse(token, pos);
-		if (value == null || !Double.isFinite(value.doubleValue())) return null;
-		String suffix = token.substring(pos.getIndex()).strip();
-		// A deliberately optional percent marker also accepts ordinary user-
-		// entered spacing rather than requiring the locale's exact NBSP affix.
-		String marker = String.valueOf(java.text.DecimalFormatSymbols.getInstance().getPercent());
-		if (!suffix.isEmpty() && !"%".equals(suffix) && !marker.equals(suffix)) return null;
-		return new Rate(value.doubleValue() / 100D, TimeUnit.PERCENT);
+		Double value = PercentFormat.parsePercent(token, pos);
+		if (value == null || !Double.isFinite(value) || pos.getIndex() != token.length()) return null;
+		return new Rate(value.doubleValue(), TimeUnit.PERCENT);
 	}
 
 	public Object parseObject(String rateString, ParsePosition pos) {
