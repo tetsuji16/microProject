@@ -293,6 +293,14 @@ public final class ProjectMutationState {
 		return completedRevision;
 	}
 
+	/**
+	 * Identity of the coordinated operation this thread runs, or null outside one. Publications run after it
+	 * ended, so state of the ended operation that is still on the thread does not match the ones they start.
+	 */
+	public static Object currentOperation() {
+		return COORDINATOR.isHeldByCurrentThread() ? CONTEXT.get() : null;
+	}
+
 	private static Throwable combine(Throwable failure, Throwable current) {
 		if (failure == null) return current;
 		if (failure != current) failure.addSuppressed(current);
