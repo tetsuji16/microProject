@@ -23,10 +23,13 @@
  *******************************************************************************/
 package com.microproject.datatype;
 
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.FieldPosition;
 import java.text.Format;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
+import java.util.regex.Pattern;
 
 import com.microproject.util.ClassUtils;
 
@@ -58,26 +61,59 @@ public class PercentFormat extends Format {
 	/**
 	 * Reads a number, optional space and an optional percent marker from {@code position}, returning the
 	 * ratio (a bare number is a percentage). The position advances over exactly what was read, so callers
-	 * that need the whole text can refuse anything left over.
+	 * that need the whole text can refuse anything left over. A number with misplaced grouping separators
+	 * ({@code 12,5} where ',' groups thousands) or without a finite value is not read at all.
 	 */
 	static Double parsePercent(String text, ParsePosition position) {
 		int start = position.getIndex();
 		// The locale's own affix first: some locales write the marker before the number.
 		Number value = percentFormat().parse(text, position);
-		if (value != null)
-			return Double.valueOf(value.doubleValue());
-		position.setIndex(start);
-		position.setErrorIndex(-1);
-		value = numberFormat().parse(text, position);
-		if (value == null)
+		if (value == null) {
+			position.setIndex(start);
+			position.setErrorIndex(-1);
+			value = numberFormat().parse(text, position);
+			if (value == null)
+				return null;
+			int marker = position.getIndex();
+			while (marker < text.length() && " \u00a0\u202f".indexOf(text.charAt(marker)) >= 0)
+				marker++;
+			if (marker < text.length() && (text.charAt(marker) == '%'
+					|| text.charAt(marker) == DecimalFormatSymbols.getInstance().getPercent()))
+				position.setIndex(marker + 1);
+			value = Double.valueOf(value.doubleValue() / 100.0D);
+		}
+		if (!Double.isFinite(value.doubleValue()) || !hasWholeGroups(text.substring(start, position.getIndex()))) {
+			position.setIndex(start);
+			position.setErrorIndex(start);
 			return null;
-		int marker = position.getIndex();
-		while (marker < text.length() && " \u00a0\u202f".indexOf(text.charAt(marker)) >= 0)
-			marker++;
-		if (marker < text.length() && (text.charAt(marker) == '%'
-				|| text.charAt(marker) == java.text.DecimalFormatSymbols.getInstance().getPercent()))
-			position.setIndex(marker + 1);
-		return Double.valueOf(value.doubleValue() / 100.0D);
+		}
+		return Double.valueOf(value.doubleValue());
+	}
+
+	/** NumberFormat drops grouping separators wherever they are, so "12,5" would silently read as 125. */
+	private static boolean hasWholeGroups(String read) {
+		DecimalFormat format = (DecimalFormat) numberFormat();
+		char group = format.getDecimalFormatSymbols().getGroupingSeparator();
+		char decimal = format.getDecimalFormatSymbols().getDecimalSeparator();
+		int from = 0;
+		while (from < read.length() && !isNumberChar(read.charAt(from), group, decimal))
+			from++;
+		int to = from;
+		while (to < read.length() && isNumberChar(read.charAt(to), group, decimal))
+			to++;
+		// Some locales group with the same space that separates the marker.
+		while (to > from && Character.isSpaceChar(read.charAt(to - 1)))
+			to--;
+		String number = read.substring(from, to);
+		if (number.indexOf(group) < 0)
+			return true;
+		String separator = Pattern.quote(String.valueOf(group));
+		return number.matches("\\p{Nd}{1,3}(" + separator + "\\p{Nd}{" + format.getGroupingSize() + "})+("
+				+ Pattern.quote(String.valueOf(decimal)) + "\\p{Nd}*)?");
+	}
+
+	private static boolean isNumberChar(char c, char group, char decimal) {
+		return Character.isDigit(c) || c == group || c == decimal;
 	}
 	public StringBuffer format(Object arg0, StringBuffer arg1, FieldPosition arg2) {
 		if (ClassUtils.isMultipleValue(arg0)) {
