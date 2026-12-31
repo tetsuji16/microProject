@@ -240,20 +240,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Path embeddedPod = Files.write(directory.resolve("embedded.pod"), embeddedRecovery);
 		Path plainPod = Files.write(directory.resolve("plain.pod"), plainXml);
 		installFixtureSwingDispatcher();
-		PodSaveQueueTrace saveQueue = new PodSaveQueueTrace();
-		createWindow("microProject — Legacy sample File/Open acceptance", saveQueue);
+		createWindow("microProject — Legacy sample File/Open acceptance");
 		AtomicReference<Path> openPath = new AtomicReference<>();
 		AtomicReference<Path> savePath = new AtomicReference<>();
-		var chooserCalls = new java.util.concurrent.CopyOnWriteArrayList<String>();
 		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
 			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
 				Path destination = (save ? savePath : openPath).get();
-				if (save) {
-					DocumentFrame current = SwingUtilities.isEventDispatchThread() ? manager.getCurrentFrame() : null;
-					chooserCalls.add("target=" + destination + " suggested=" + selectedFileName
-						+ " edt=" + SwingUtilities.isEventDispatchThread()
-						+ " owner=" + (parent == window) + " project=" + podIdentity(current == null ? null : current.getProject()));
-				}
 				return destination == null ? null : destination.toString();
 			}
 		});
@@ -286,51 +278,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			assertTrue(recovered.needsSaving(), "the open model must now contain a real unsaved edit");
 			Path target = directory.resolve(source.getFileName() + ".mpo");
 			savePath.set(target);
-			int callsBefore = chooserCalls.size();
-			int requestsBefore = saveQueue.requests.size();
-			int routesBefore = saveQueue.routes.size();
-			AbstractButton button = findCommandButton(window.getRibbonPanel(), "RibbonSaveProjectAs", robot);
-			var clickReceipt = new java.util.concurrent.CopyOnWriteArrayList<String>();
-			String geometry = SwingUiDispatcher.callAndWait(() -> {
-				button.addActionListener(event -> clickReceipt.add("action edt=" + SwingUtilities.isEventDispatchThread()));
-				button.addMouseListener(new java.awt.event.MouseAdapter() {
-					@Override public void mousePressed(MouseEvent event) { clickReceipt.add("pressed " + event.getPoint()); }
-					@Override public void mouseReleased(MouseEvent event) { clickReceipt.add("released " + event.getPoint()); }
-				});
-				return "button=" + button.getName() + " bounds=" + button.getBounds()
-					+ " screen=" + button.getLocationOnScreen() + " visibleRect=" + button.getVisibleRect()
-					+ " window=" + window.getBounds() + " beforeRoute=" + manager.getLastRibbonCommandResult();
-			});
-			click(robot, button);
-			try {
-				GuiAcceptanceSupport.await(() -> Files.isRegularFile(target) && podJourneyFrameSettled(target)
-					&& !recovered.needsSaving(), "Save As did not commit the edited project as a native file");
-			} catch (AssertionError failure) {
-				String receipt = SwingUiDispatcher.callAndWait(() -> {
-					DocumentFrame current = manager.getCurrentFrame();
-					DocumentFrame found = manager.findFrameForProjectFile(target.toString());
-					return geometry + " source=" + source + " target=" + target
-						+ " gestures=" + clickReceipt + " chooserCalls=" + chooserCalls.stream().skip(callsBefore).toList()
-						+ " jobs=" + saveQueue.describeSince(requestsBefore)
-						+ " dispatches=" + saveQueue.routes.stream().skip(routesBefore).toList()
-						+ " route=" + manager.getLastRibbonCommandResult()
-						+ " expectedProject=" + podIdentity(recovered) + " modelFile=" + recovered.getFileName()
-						+ " currentProject=" + podIdentity(current == null ? null : current.getProject())
-						+ " targetFrame=" + podIdentity(found) + " expectedFrame=" + podIdentity(recoveredFrame)
-						+ " registered=" + (ProjectFactory.getInstance().findFromId(recovered.getUniqueId()) == recovered)
-						+ " managerQueue=" + podIdentity(manager.getJobQueue())
-						+ " factoryQueue=" + podIdentity(SessionFactory.getInstance().getJobQueue())
-						+ " sessionQueue=" + podIdentity(SessionFactory.getInstance().getLocalSession().getJobQueue())
-						+ " executing=" + manager.getJobQueue().hasExecutingJobs()
-						+ " dirty=" + recovered.needsSaving() + " regularFile=" + Files.isRegularFile(target)
-						+ " backstage=" + (findNamedShowing(window, "officeBackstageOverlay") != null);
-				});
-				throw new AssertionError("POD Save As receipt: " + receipt, failure);
-			}
-			System.out.println("POD Save As succeeded source=" + source + " gestures=" + clickReceipt
-				+ " chooserCalls=" + chooserCalls.stream().skip(callsBefore).toList()
-				+ " dispatches=" + saveQueue.routes.stream().skip(routesBefore).toList()
-				+ " jobs=" + saveQueue.describeSince(requestsBefore));
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProjectAs", robot));
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(target) && podJourneyFrameSettled(target)
+				&& !recovered.needsSaving(), "Save As did not commit the edited project as a native file");
 			try (var archive = new java.util.zip.ZipFile(target.toFile())) {
 				assertNotNull(archive.getEntry("META-INF/manifest.xml"), "Save As must produce a native MPO container");
 			}
@@ -361,41 +311,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"document callbacks must not mutate Swing from the fallback dispatcher");
 		assertEquals(0, recorder.countOnThread("edt-violation", Thread.currentThread().getName()),
 			"the test worker must not initialize or mutate Swing components");
-	}
-
-	private static String podIdentity(Object value) {
-		return value == null ? "null" : value.getClass().getSimpleName() + "@"
-			+ Integer.toHexString(System.identityHashCode(value));
-	}
-
-	/** Test-only, observational wrapper of the real queue admission path. */
-	private static final class PodSaveQueueTrace extends JobQueue {
-		private record Request(com.microproject.job.Job job, boolean edt,
-				java.util.concurrent.atomic.AtomicReference<Boolean> admitted) {}
-		private final java.util.concurrent.CopyOnWriteArrayList<Request> requests =
-			new java.util.concurrent.CopyOnWriteArrayList<>();
-		private final java.util.concurrent.CopyOnWriteArrayList<String> routes =
-			new java.util.concurrent.CopyOnWriteArrayList<>();
-
-		PodSaveQueueTrace() { super("GraphicManager", false); }
-
-		@Override public boolean tryScheduleOrCoalesce(com.microproject.job.Job job,
-				java.util.function.Consumer<com.microproject.job.Job> completion) {
-			if (!"saveProject".equals(job.getName())) return super.tryScheduleOrCoalesce(job, completion);
-			Request request = new Request(job, SwingUtilities.isEventDispatchThread(), new AtomicReference<>());
-			requests.add(request);
-			boolean accepted = super.tryScheduleOrCoalesce(job, completion);
-			request.admitted().set(accepted);
-			return accepted;
-		}
-
-		String describeSince(int index) {
-			return requests.stream().skip(index).map(request -> "name=" + request.job().getName()
-				+ " key=" + request.job().getQueueAdmissionKey() + " identity=" + podIdentity(request.job())
-				+ " edt=" + request.edt() + " admitted=" + request.admitted().get()
-				+ " state=" + request.job().getState() + " failure=" + request.job().getFailureException())
-				.toList().toString();
-		}
 	}
 
 	private static void editRecoveredPodTask(DocumentFrame frame, String editedName) {
@@ -2515,32 +2430,13 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	private void createWindow(String title) throws Exception {
-		createWindow(title, null);
-	}
-
-	private void createWindow(String title, PodSaveQueueTrace saveQueue) throws Exception {
 		installFixtureSwingDispatcher();
 		Init.initialize();
 		assertNotNull(CellStyles.getInstance(), "application cell styles must be initialized before creating the window");
 		previousJobQueue = SessionFactory.getInstance().getJobQueue();
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame(title, null);
-			manager = saveQueue == null ? new GraphicManager(window) : new GraphicManager(window) {
-				@Override public JobQueue getJobQueue() {
-					if (jobQueue == null) jobQueue = saveQueue;
-					return super.getJobQueue();
-				}
-				@Override protected boolean beforeExternalRoute(String routeId) {
-					if ("saveAsProject".equals(routeId)) {
-						DocumentFrame current = SwingUtilities.isEventDispatchThread() ? getCurrentFrame() : null;
-						saveQueue.routes.add("route=" + routeId + " edt=" + SwingUtilities.isEventDispatchThread()
-							+ " project=" + podIdentity(current == null ? null : current.getProject())
-							+ " managerQueue=" + podIdentity(getJobQueue())
-							+ " sessionQueue=" + podIdentity(SessionFactory.getInstance().getLocalSession().getJobQueue()));
-					}
-					return super.beforeExternalRoute(routeId);
-				}
-			};
+			manager = new GraphicManager(window);
 			window.setGraphicManager(manager);
 			manager.initView();
 			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
