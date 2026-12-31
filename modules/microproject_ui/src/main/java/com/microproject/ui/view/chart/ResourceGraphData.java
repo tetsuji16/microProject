@@ -190,13 +190,22 @@ public final class ResourceGraphData {
 		}
 	}
 
+	private final double[] workByInterval;
+	private final double[] availableByInterval;
+
+	DailyCapacity capacity(int index) {
+		return new DailyCapacity(workByInterval[index] / HOUR, availableByInterval[index] / HOUR);
+	}
+
 	private final GraphType type;
 	private final ValueKind kind;
 	private final List<Series> series;
 	private final double[] availabilityX;
 	private final double[] availabilityY;
 
-	private ResourceGraphData(GraphType type, ValueKind kind, List<Series> series, double[] availabilityX, double[] availabilityY) {
+	private ResourceGraphData(GraphType type, ValueKind kind, List<Series> series, double[] availabilityX, double[] availabilityY, double[] work, double[] available) {
+		this.workByInterval = work;
+		this.availableByInterval = available;
 		this.type = type;
 		this.kind = kind;
 		this.series = List.copyOf(series);
@@ -407,7 +416,7 @@ public final class ResourceGraphData {
 			lineX[2 * n] = ResourceGraphChart.intervalEnd(x, n - 1);
 			lineY[2 * n] = previous;
 		}
-		return new ResourceGraphData(plotted, kind, list, lineX, lineY);
+		return new ResourceGraphData(plotted, kind, list, lineX, lineY, t, a);
 	}
 
 	/**
