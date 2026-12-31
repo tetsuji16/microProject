@@ -625,6 +625,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries,
 			String taskIdentities, MicrosoftImporter delegate, byte[] projectXml) throws IOException {
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
+		WorkBoardCodec.restore(project, entries.get(WorkBoardCodec.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
 		Mpp14SourceData.loadViews(project, entries.get(MPP_VIEWS_ENTRY));
@@ -1394,6 +1395,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
 			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
+		byte[] workBoard = WorkBoardCodec.capture(project);
+		if (workBoard != null) entries.put(WorkBoardCodec.ENTRY, workBoard);
 		byte[] calendarOptions = MpoCalendarOptions.capture(project, projectXml);
 		if (calendarOptions != null) entries.put(MpoCalendarOptions.ENTRY, calendarOptions);
 						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
@@ -1431,6 +1434,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
 			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey()) || CCPM_GENERATIONS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
+			if (WorkBoardCodec.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
