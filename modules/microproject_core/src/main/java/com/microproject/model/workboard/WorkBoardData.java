@@ -64,9 +64,11 @@ public record WorkBoardData(long projectId, List<Column> columns, List<Long> vis
 		}
 	}
 
-	/** Per-task checklist and color labels. */
-	public record TaskDetails(long taskId, List<String> labelIds, List<ChecklistItem> checklist) {
+	/** Per-task board column, checklist and color labels. An empty column id uses the first column. */
+	public record TaskDetails(long taskId, String columnId, List<String> labelIds,
+			List<ChecklistItem> checklist) {
 		public TaskDetails {
+			java.util.Objects.requireNonNull(columnId);
 			labelIds = List.copyOf(labelIds);
 			checklist = List.copyOf(checklist);
 		}

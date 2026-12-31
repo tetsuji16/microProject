@@ -27,6 +27,7 @@ final class ViewCommandActions {
 		manager.actionsMap.addHandler(ACTION_DELEGATE_TASKS, new DelegateTasksAction());
 		manager.actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
+		manager.actionsMap.addHandler(ACTION_TASK_BOARD, new TaskBoardAction());
 		manager.actionsMap.addHandler(ACTION_CUSTOM_REPORT, new CustomReportAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
 		manager.actionsMap.addHandler(ACTION_TOGGLE_PRIVACY_MASK, new TogglePrivacyMaskAction());
@@ -155,6 +156,26 @@ final class ViewCommandActions {
 		}
 		public final String getViewName() {
 			return viewName;
+		}
+	}
+
+	/** View tab Task Board: opens the project's task board window; cards open the same task in the Gantt chart. */
+	private final class TaskBoardAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive() || manager.getCurrentFrame() == null) return;
+			DocumentFrame frame = manager.getCurrentFrame();
+			if (frame.getProject() == null) return;
+			com.microproject.ui.taskboard.TaskBoardDialog.show(manager.getFrame(), frame.getProject(),
+					new com.microproject.ui.taskboard.TaskBoard.Host() {
+						@Override public void openTask(long taskId) {
+							frame.showTaskInGantt(taskId);
+						}
+						@Override public List<Long> selectedTaskIds() {
+							return frame.selectedTaskUniqueIds();
+						}
+					});
 		}
 	}
 

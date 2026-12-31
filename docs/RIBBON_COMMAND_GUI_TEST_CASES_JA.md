@@ -155,6 +155,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonNetwork / RibbonWBS | ネットワーク／WBSを表示 | グラフまたはWBSが描画される |
 | RibbonResources / RibbonRBS | リソース／RBSを表示 | 選択ビューが表示される |
 | RibbonTimeline / RibbonCalendarView | タイムライン／カレンダーを表示 | 選択ビューが表示される |
+| RibbonTaskBoard | 表示タブのタスク ボードを開く | 列とカードが表示され、列の追加・改名、カードのドラッグ移動、キー移動、カード追加、カード項目の設定ができる。移動しても達成率と日程は変わらず、Undo と Redo で列が戻る。カードを開くとガント チャートで同じタスクが選ばれる。 |
 | RibbonProjects | プロジェクトビューを表示 | プロジェクト一覧ビューが表示される |
 | RibbonTaskUsageDetail / RibbonResourceUsageDetail | 詳細使用状況を表示 | 詳細ビューが表示される |
 | RibbonNoTextNoSubWindow | サブウィンドウ表示を切り替える | 表示モードが切り替わる |

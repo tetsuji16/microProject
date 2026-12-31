@@ -37,7 +37,7 @@ public final class WorkBoardCodec {
 			"visibleTaskIds", "cardFields", "todayLists", "tasks", "labels", "sprints", "actuals",
 			"goals", "comments", "attachments", "history");
 	private static final Set<String> COLUMN_FIELDS = Set.of("id", "name", "visible", "wipLimit");
-	private static final Set<String> TASK_FIELDS = Set.of("taskId", "labelIds", "checklist");
+	private static final Set<String> TASK_FIELDS = Set.of("taskId", "columnId", "labelIds", "checklist");
 	private static final Set<String> CHECK_FIELDS = Set.of("id", "text", "done");
 	private static final Set<String> LABEL_FIELDS = Set.of("id", "name", "color");
 	private static final Set<String> TODAY_FIELDS = Set.of("assigneeId", "date", "taskIds");
@@ -81,6 +81,7 @@ public final class WorkBoardCodec {
 			for (WorkBoardData.TaskDetails details : data.tasks()) {
 				ObjectNode node = tasks.addObject();
 				node.put("taskId", details.taskId());
+				node.put("columnId", details.columnId());
 				strings(node.putArray("labelIds"), details.labelIds());
 				ArrayNode checklist = node.putArray("checklist");
 				for (WorkBoardData.ChecklistItem item : details.checklist()) {
@@ -244,6 +245,9 @@ public final class WorkBoardCodec {
 			requireObject(item, TASK_FIELDS, "work board task details");
 			long taskId = requiredNonZeroLong(item, "taskId");
 			if (!taskDetails.add(Long.valueOf(taskId))) throw new IOException("Duplicate work board task details");
+			String columnId = requiredText(item, "columnId");
+			if (!columnId.isEmpty() && !columnIds.contains(columnId))
+				throw new IOException("Dangling work board column reference");
 			Set<String> taskLabelIds = new LinkedHashSet<>();
 			for (JsonNode value : array(item, "labelIds")) {
 				String labelId = requiredTextValue(value, "label reference");
@@ -259,7 +263,7 @@ public final class WorkBoardCodec {
 				checklist.add(new WorkBoardData.ChecklistItem(id, requiredText(check, "text"),
 						requiredBoolean(check, "done")));
 			}
-			tasks.add(new WorkBoardData.TaskDetails(taskId, List.copyOf(taskLabelIds), checklist));
+			tasks.add(new WorkBoardData.TaskDetails(taskId, columnId, List.copyOf(taskLabelIds), checklist));
 		}
 
 		Set<String> actualKeys = new HashSet<>();
