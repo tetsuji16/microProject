@@ -816,7 +816,7 @@ public class MspImporter {
 				for (org.w3c.dom.Element row : xmlDirectChildren(baseline, "TimephasedData", namespace)) {
 					String rawType = xmlChildText(row, "Type", namespace);
 					if (rawType == null) continue;
-					int type = Integer.parseInt(rawType);
+					int type = Integer.parseInt(rawType.trim());
 					if (type != expectedType && type != expectedCostType) continue;
 					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
 						throw new IllegalArgumentException("Assignment baseline rows require per-day units");
@@ -841,6 +841,7 @@ public class MspImporter {
 				if (!costIntervals.isEmpty() && baselineCostSlots.put(Integer.valueOf(slot), List.copyOf(costIntervals)) != null)
 					throw new IllegalArgumentException("MSPDI assignment contains duplicate baseline cost slots");
 			}
+			readDirectAssignmentBaselineRows(assignment, namespace, scalarBaselineSlots.keySet(), baselineSlots, baselineCostSlots);
 			if (!baselineSlots.isEmpty() && assignmentBaselineWork.put(Long.valueOf(assignmentUid),
 				Map.copyOf(baselineSlots)) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs with baseline work");
@@ -902,6 +903,82 @@ public class MspImporter {
 			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments),
 			Set.copyOf(variableRateAssignments), droppedAssignmentFieldIds,
 			MspdiProjectBoundary.childText(document.getDocumentElement(), "ScheduleFromStart", namespace) == null);
+	}
+
+	/**
+	 * Adds the baseline rows stated directly under an Assignment, outside any Baseline element.
+	 * Their Unit is only the bucket granularity; Value is the total of the row.
+	 */
+	private static void readDirectAssignmentBaselineRows(org.w3c.dom.Element assignment, String namespace,
+			Set<Integer> scalarSlots,
+			Map<Integer, List<MpxImportState.RawMspdiWorkInterval>> workSlots,
+			Map<Integer, List<MpxImportState.RawMspdiCostInterval>> costSlots) {
+		Map<Integer, List<MpxImportState.RawMspdiWorkInterval>> work = new HashMap<>();
+		Map<Integer, List<MpxImportState.RawMspdiCostInterval>> cost = new HashMap<>();
+		for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
+			Integer type = xmlInteger(xmlChildText(row, "Type", namespace));
+			if (type == null || xmlDirectChildren(row, "Value", namespace).isEmpty()) continue;
+			for (int slot = 0; slot <= 10; slot++) {
+				boolean isWork = type.intValue() == MpxImportState.assignmentBaselineWorkType(slot);
+				if (!isWork && type.intValue() != MpxImportState.assignmentBaselineCostType(slot)) continue;
+				String unit = xmlChildText(row, "Unit", namespace);
+				if (unit != null && !Set.of("0", "1", "2", "3", "5", "8").contains(unit.trim()))
+					throw new IllegalArgumentException("Assignment baseline row has an invalid unit");
+				long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
+				long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+				if (finish <= start)
+					throw new IllegalArgumentException("Assignment baseline row has invalid bounds");
+				String rawValue = xmlChildText(row, "Value", namespace);
+				if (isWork) {
+					Long rowWork = parseMspdiDuration(rawValue);
+					if (rowWork == null || rowWork.longValue() < 0L)
+						throw new IllegalArgumentException("Assignment baseline work row has invalid value");
+					work.computeIfAbsent(slot, key -> new ArrayList<>())
+						.add(new MpxImportState.RawMspdiWorkInterval(type, start, finish, rowWork.longValue()));
+				} else {
+					cost.computeIfAbsent(slot, key -> new ArrayList<>())
+						.add(new MpxImportState.RawMspdiCostInterval(type, start, finish, parseMspdiCost(rawValue)));
+				}
+			}
+		}
+		// Zeros alone state no baseline; installing them would copy the current work into the slot.
+		Set<Integer> empty = new java.util.HashSet<>(work.keySet());
+		empty.addAll(cost.keySet());
+		empty.removeIf(slot -> scalarSlots.contains(slot) || workSlots.containsKey(slot) || costSlots.containsKey(slot)
+			|| work.getOrDefault(slot, List.of()).stream().anyMatch(row -> row.work() != 0L)
+			|| cost.getOrDefault(slot, List.of()).stream().anyMatch(row -> row.cost() != 0.0D));
+		work.keySet().removeAll(empty);
+		cost.keySet().removeAll(empty);
+		mergeDirectBaselineRows(workSlots, work, java.util.Comparator
+			.comparingLong(MpxImportState.RawMspdiWorkInterval::start)
+			.thenComparingLong(MpxImportState.RawMspdiWorkInterval::finish)
+			.thenComparingLong(MpxImportState.RawMspdiWorkInterval::work));
+		mergeDirectBaselineRows(costSlots, cost, java.util.Comparator
+			.comparingLong(MpxImportState.RawMspdiCostInterval::start)
+			.thenComparingLong(MpxImportState.RawMspdiCostInterval::finish)
+			.thenComparingDouble(MpxImportState.RawMspdiCostInterval::cost));
+	}
+
+	/** The same rows stated in both places count once; different ones leave no way to choose. */
+	private static <R> void mergeDirectBaselineRows(Map<Integer, List<R>> nested, Map<Integer, List<R>> direct,
+			java.util.Comparator<R> order) {
+		direct.forEach((slot, rows) -> {
+			// Each row is positioned from the ones before it.
+			List<R> stated = nested.putIfAbsent(slot, rows.stream().sorted(order).toList());
+			if (stated != null && !stated.stream().sorted(order).toList()
+					.equals(rows.stream().sorted(order).toList()))
+				throw new IllegalArgumentException("MSPDI assignment states different baseline rows twice");
+		});
+	}
+
+	/** An XML integer such as 16, 016 or +16; null when the value is not one. */
+	private static Integer xmlInteger(String value) {
+		if (value == null) return null;
+		try {
+			return Integer.valueOf(value.trim());
+		} catch (NumberFormatException notAnInteger) {
+			return null;
+		}
 	}
 
 	private static Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow> readMspdiRateRows(

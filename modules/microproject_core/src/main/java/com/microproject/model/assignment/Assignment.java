@@ -1449,6 +1449,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		long assignmentStart = getStart();
 		long startOffset = calendar.compare(start, assignmentStart, false);
 		long endOffset = calendar.compare(end, assignmentStart, false);
+		// An amount of nothing outside working time has no position to keep.
+		if (value == 0.0D && endOffset <= startOffset)
+			return;
 		if (startOffset < 0L || endOffset <= startOffset || endOffset > getDurationMillis())
 			throw new IllegalArgumentException("Baseline cost interval is outside the assignment baseline span");
 		PersonalContour personal = PersonalContour.makePersonal(detail.getCostContour(), getDurationMillis());
