@@ -129,6 +129,10 @@ class FieldConverterDateTextTest {
 
 	@org.junit.jupiter.api.Test
 	void dialogYearlessInputUsesTheUsersCurrentYear() throws Exception {
+		useLocale(previousLocale);
+		System.out.println("year-boundary locale=" + Locale.getDefault().toLanguageTag()
+			+ " display=" + Locale.getDefault(Locale.Category.DISPLAY).toLanguageTag()
+			+ " format=" + Locale.getDefault(Locale.Category.FORMAT).toLanguageTag() + " zone=" + java.time.ZoneId.systemDefault());
 		// Independent civil-date oracle, not the parser's own clock helper.
 		int before = LocalDate.now().getYear();
 		LocalDate actual = gmtDay((Date) FieldConverter.convert("12/14", Date.class, null));

@@ -46,6 +46,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 class YearlessDateInputParserTest {
 	@Test
 	void yearlessDateWithoutReferenceUsesTheLocalYearAtBothSidesOfNewYear() throws Exception {
+		System.out.println("year-boundary locale=" + Locale.getDefault().toLanguageTag()
+			+ " display=" + Locale.getDefault(Locale.Category.DISPLAY).toLanguageTag()
+			+ " format=" + Locale.getDefault(Locale.Category.FORMAT).toLanguageTag() + " zone=" + java.time.ZoneId.systemDefault());
 		var instant = java.time.Instant.parse("2026-12-31T16:00:00Z");
 		var japan = java.time.Clock.fixed(instant, java.time.ZoneId.of("Asia/Tokyo"));
 		var utc = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC);

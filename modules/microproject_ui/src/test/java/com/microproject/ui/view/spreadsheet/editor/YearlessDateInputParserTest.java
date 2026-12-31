@@ -66,6 +66,9 @@ class YearlessDateInputParserTest {
 
 	@Test
 	void dialogDateFieldUsesTheUsersCurrentYear() throws Exception {
+		System.out.println("year-boundary locale=" + java.util.Locale.getDefault().toLanguageTag()
+			+ " display=" + java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY).toLanguageTag()
+			+ " format=" + java.util.Locale.getDefault(java.util.Locale.Category.FORMAT).toLanguageTag() + " zone=" + java.time.ZoneId.systemDefault());
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
 			var field = new com.microproject.ui.dialog.util.MicroProjectDateField(DateTime.dateFormatInstance("yyyy/MM/dd"));
 			int before = java.time.LocalDate.now().getYear();

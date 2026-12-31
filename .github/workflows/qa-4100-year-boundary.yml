@@ -56,7 +56,7 @@ jobs:
             }
           }
           EOF
-          ./gradlew --init-script "$RUNNER_TEMP/year-locale.init.gradle" "-PtestTimeZone=$TEST_ZONE" --console=plain \
+          bash ./gradlew --no-configuration-cache --init-script "$RUNNER_TEMP/year-locale.init.gradle" "-PtestTimeZone=$TEST_ZONE" --console=plain \
             :microproject_core:test --tests 'com.microproject.util.YearlessDateInputParserTest.yearlessDateWithoutReferenceUsesTheLocalYearAtBothSidesOfNewYear' --tests 'com.microproject.field.FieldConverterDateTextTest.dialogYearlessInputUsesTheUsersCurrentYear' \
             :microproject_ui:test --tests 'com.microproject.ui.view.spreadsheet.editor.YearlessDateInputParserTest.dialogDateFieldUsesTheUsersCurrentYear'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
