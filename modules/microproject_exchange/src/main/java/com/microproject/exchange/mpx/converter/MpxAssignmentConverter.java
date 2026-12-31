@@ -28,6 +28,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 import org.mpxj.Duration;
 import org.mpxj.AssignmentField;
@@ -47,7 +50,9 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.task.TaskSplitInterval;
+import com.microproject.util.DateTime;
 
 /**
  * Converts an MPXJ ResourceAssignment into a microproject Assignment.
@@ -116,6 +121,15 @@ public class MpxAssignmentConverter {
 		// The plan has checked that its actual and remaining rows add up to Work exactly.
 		if (customWorkPlan != null) sourceRemainingWork = sourceWork - sourceActualWork;
 		assignment.setTaskAndResource(task, resource);
+		if (customWorkPlan != null) {
+			SortedMap<Long, Boolean> days = actualWorkDays(customWorkPlan, assignment.getEffectiveWorkCalendar(),
+				state.isNativeMpoSnapshot());
+			if (!days.isEmpty()) {
+				assignment.restoreActualWorkDays(days);
+				// An MPO restores the saved calendars of its tasks later, so base the days on those.
+				state.addPostScheduleValidation(() -> assignment.restoreActualWorkDays(days));
+			}
+		}
 		boolean restoreNativeStandardActualPrefix = state.isNativeMpoSnapshot() && !customWorkContour
 			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
 			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED.code()
@@ -468,6 +482,34 @@ public class MpxAssignmentConverter {
 		return total;
 	}
 
+	/**
+	 * The days without working time that the rows use anyway, because actual work was entered on them (#4046).
+	 * The rows of an MPO cover exactly the working time of the assignment, so each of them counts; another file
+	 * must state actual work there. A day that works in part keeps its hours.
+	 */
+	private static SortedMap<Long, Boolean> actualWorkDays(CustomWorkPlan plan, WorkCalendar calendar,
+			boolean nativeMpo) {
+		SortedMap<Long, long[]> used = new TreeMap<>();
+		List<WorkInterval> rows = new ArrayList<>(plan.actual());
+		if (nativeMpo) rows.addAll(plan.remaining());
+		for (WorkInterval row : rows) {
+			if (row.end() <= row.start() || !nativeMpo && row.work() == 0L
+					|| calendar.compare(row.end(), row.start(), false) > 0L) continue;
+			for (long day = DateTime.dayFloor(row.start()); day < row.end(); day = DateTime.nextDay(day)) {
+				long next = DateTime.nextDay(day);
+				if (calendar.compare(next, day, false) > 0L) continue;
+				used.merge(day, new long[] { Math.max(day, row.start()), Math.min(next, row.end()) },
+					(left, right) -> new long[] { Math.min(left[0], right[0]), Math.max(left[1], right[1]) });
+			}
+		}
+		var hours = WorkingHours.getDefault().getIntervals().stream().filter(Objects::nonNull).toList();
+		SortedMap<Long, Boolean> days = new TreeMap<>();
+		used.forEach((day, span) -> days.put(day, span[0] < day + hours.getFirst().getStart()
+			|| span[1] > day + hours.getLast().getEnd() || hours.stream().noneMatch(range ->
+				day + range.getStart() < span[1] && day + range.getEnd() > span[0])));
+		return days;
+	}
+
 	private void importCustomTimephasedWork(CustomWorkPlan plan, Assignment target, long sourceWork,
 			long sourceActualWork, long sourceRemainingWork, MpxImportState state) {
 		List<Long> boundaries = new ArrayList<>();
@@ -530,11 +572,12 @@ public class MpxAssignmentConverter {
 		// after the project has completed its final initialize/recalculate pass.
 		List<WorkSegment> importedSegments = List.copyOf(segments);
 		state.addPostScheduleValidation(() -> {
+			var scheduled = target.getEffectiveWorkCalendar();
 			long actualFinish = importedSegments.stream().filter(segment -> segment.actualWork() > 0L)
 				.mapToLong(WorkSegment::end).max().orElse(0L);
 			if (actualFinish > 0L)
-				target.setStop(calendar.add(plan.start(), target.offsetWithSplitGaps(
-					calendar.compare(actualFinish, plan.start(), false), true), true));
+				target.setStop(scheduled.add(plan.start(), target.offsetWithSplitGaps(
+					scheduled.compare(actualFinish, plan.start(), false), true), true));
 			target.setImportedTimephasedWork(workProfile(target, importedSegments, true),
 				workProfile(target, importedSegments, false));
 			validateAppliedCustomWorkPlan(target, plan, importedSegments, sourceWork,

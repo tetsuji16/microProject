@@ -565,8 +565,12 @@ public class MPXConverter {
 		if (assignment.getCostRateIndex() != 0)
 			mpxAssignment.setCostRateTableIndex(assignment.getCostRateIndex());
 
-		mpxAssignment.setWorkContour(MpxjApi.workContour(assignment.getWorkContourType()));
-		if (assignment.getWorkContour().isPersonal())
+		// Only dated rows state the days that actual work added to the calendar of the assignment (#4046).
+		boolean dated = assignment.getWorkContour().isPersonal()
+			|| assignment.isLabor() && assignment.hasActualWorkCalendar() && Duration.millis(assignment.getWork(null)) > 0L;
+		mpxAssignment.setWorkContour(MpxjApi.workContour(dated ? ContourTypes.Kind.CONTOURED.code()
+			: assignment.getWorkContourType()));
+		if (dated)
 			toMPXTimephasedWork(assignment, mpxAssignment, nativeMpo);
 		writeAssignmentBaselines(assignment, mpxAssignment, defaults);
 
