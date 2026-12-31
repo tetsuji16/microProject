@@ -1,0 +1,52 @@
+name: POD Save As diagnostics (#4104)
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/qa-4104-pod-save.yml'
+      - 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/RibbonExternalCommandGuiAcceptanceTest.java'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: method
+            filter: com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensPodEmbeddedAndPlainXmlRecoveryFromTheFileRibbon
+          - scope: class
+            filter: com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Run instrumented POD Save As route
+        shell: pwsh
+        env:
+          GUI_TEST_FILTER: ${{ matrix.filter }}
+        run: .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:GUI_TEST_FILTER -Locale ja -Scale '1.0'
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: pod-save-diagnostic-${{ matrix.scope }}-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
