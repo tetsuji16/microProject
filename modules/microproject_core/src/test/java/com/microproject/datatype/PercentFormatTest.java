@@ -41,16 +41,31 @@ class PercentFormatTest {
 		"de-DE,0%,0", "de-DE,100%,1", "de-DE,'50,5%',0.505", "de-DE,'1.000 %',10", "de-DE,５０％,0.5",
 		"en-US,50,0.5", "en-US,50%,0.5", "en-US,50 %,0.5", "en-US,50\u00a0%,0.5", "en-US,50.5%,0.505",
 		"en-US,'1,000%',10", "ja-JP,50,0.5", "ja-JP,50%,0.5", "ja-JP,50 %,0.5", "ja-JP,50.5%,0.505",
-		"ja-JP,５０％,0.5" })
+		"ja-JP,５０％,0.5",
+		"de-DE,'1.000,5%',10.005", "en-US,'1,000.5%',10.005", "en-US,1000%,10", "fr-FR,50 %,0.5" })
 	void acceptsCommonSpellings(String locale, String text, double expected) throws Exception {
 		in(locale, () -> assertEquals(expected, FieldTextParser.parsePercentText(text), 1e-12, text));
 	}
 
 	@ParameterizedTest
 	@CsvSource({ "de-DE,50%%", "de-DE,50 % extra", "de-DE,50 junk", "de-DE,%", "de-DE,abc", "en-US,50%%",
-		"en-US,50 % extra", "en-US,50 junk", "ja-JP,50%%", "ja-JP,50 junk" })
+		"en-US,50 % extra", "en-US,50 junk", "ja-JP,50%%", "ja-JP,50 junk",
+		"en-US,'12,5%'", "ja-JP,'12,5%'", "en-US,'1,00%'", "en-US,',5%'", "en-US,'1,000,%'", "de-DE,12.5%", "de-DE,1.00", "en-US,NaN" })
 	void refusesTrailingJunk(String locale, String text) throws Exception {
 		in(locale, () -> assertThrows(FieldParseException.class, () -> FieldTextParser.parsePercentText(text), text));
+	}
+
+	/** Rate columns such as Max. Units read percentages by the same rule. */
+	@ParameterizedTest
+	@CsvSource({ "de-DE", "en-US", "ja-JP" })
+	void percentRatesRefuseTrailingJunk(String locale) throws Exception {
+		in(locale, () -> {
+			var format = RateFormat.getInstance(null, false, true, true);
+			assertEquals(0.5D, ((Rate) format.parseObject("50 %")).getValue(), 1e-9);
+			assertEquals(0.5D, ((Rate) format.parseObject("+50")).getValue(), 1e-9);
+			for (String bad : new String[] { "50 junk", "50%%", "50 % extra", "junk" })
+				assertThrows(java.text.ParseException.class, () -> format.parseObject(bad), bad);
+		});
 	}
 
 	@ParameterizedTest
