@@ -99,6 +99,9 @@ public final class ResourceGraphChart {
 			}
 			if (style.showAs() == ShowAs.STEP_LINE || style.showAs() == ShowAs.LINE)
 				renderer.setSeriesStroke(0, isDashed(series.item(), style.showAs()) ? OVERALLOCATED_STROKE : PredefinedStroke.LARGE_FRAMED);
+			if (data.getType() == ResourceGraphSettings.GraphType.WORK)
+				renderer.setSeriesToolTipGenerator(0, (dataset, row, item) ->
+						data.capacity(item).describe(java.util.Locale.getDefault()));
 			plot.setRenderer(index, renderer);
 			index++;
 		}
