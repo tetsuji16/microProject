@@ -1757,13 +1757,15 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long fridaySeventeen = timestamp(2030, Calendar.JUNE, 7, 17);
 		return Stream.of(
 			DynamicTest.dynamicTest("SNET-FS-lag-boundary-later", () ->
-				verifySnetAndFsLagAcrossException(tuesdayEight, timestamp(2030, Calendar.JUNE, 5, 17),
+				verifySnetAndFsLagAcrossException(tuesdayEight, timestamp(2030, Calendar.JUNE, 5, 8),
+					timestamp(2030, Calendar.JUNE, 5, 17),
 					thursdayEight, thursdaySeventeen)),
 			DynamicTest.dynamicTest("SNET-constraint-later", () ->
-				verifySnetAndFsLagAcrossException(fridayEight, fridaySeventeen, fridayEight, fridaySeventeen)));
+				verifySnetAndFsLagAcrossException(fridayEight, fridayEight, fridaySeventeen, fridayEight, fridaySeventeen)));
 	}
 
-	private void verifySnetAndFsLagAcrossException(long snet, long expectedInitialSuccessorFinish,
+	private void verifySnetAndFsLagAcrossException(long snet, long expectedInitialSuccessorStart,
+			long expectedInitialSuccessorFinish,
 		long expectedSuccessorStart, long expectedSuccessorFinish) throws Exception {
 		Fixture fixture = createFixture();
 		Project project = fixture.project;
@@ -1781,7 +1783,8 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
-		assertEquals(snet, successor.getStart());
+		assertEquals(snet, successor.getConstraintDate(), "authored SNET remains the constraint, even on a holiday");
+		assertEquals(expectedInitialSuccessorStart, successor.getStart(), "work begins at the first feasible calendar boundary");
 		assertEquals(expectedInitialSuccessorFinish, successor.getEnd());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1802,6 +1805,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(timestamp(2030, Calendar.JUNE, 6, 8), dependency.getDate(true),
 			"the positive one-day lag skips the dated Tuesday exception");
 		assertEquals(mondaySeventeen, predecessor.getEnd());
+		assertEquals(snet, successor.getConstraintDate());
 		assertEquals(expectedSuccessorStart, successor.getStart());
 		assertEquals(expectedSuccessorFinish, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
@@ -1814,13 +1818,15 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertFalse(predecessor.getSuccessorList().iterator().hasNext());
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
-		assertEquals(snet, successor.getStart());
+		assertEquals(snet, successor.getConstraintDate(), "authored SNET remains the constraint, even on a holiday");
+		assertEquals(expectedInitialSuccessorStart, successor.getStart(), "work begins at the first feasible calendar boundary");
 		assertEquals(expectedInitialSuccessorFinish, successor.getEnd());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
 		fixture.undo.redo();
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
+		assertEquals(snet, successor.getConstraintDate());
 		assertEquals(expectedSuccessorStart, successor.getStart());
 		assertEquals(expectedSuccessorFinish, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());

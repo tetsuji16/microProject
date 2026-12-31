@@ -54,9 +54,20 @@ class MpoSaveOutputTest {
 			if (entry.getKey().equals(MpoFileImporter.BASELINE_PROFILES_ENTRY))
 				assertEquals(MpoFileImporter.JSON.readTree(entry.getValue()), asVersion1(actual.get(entry.getKey())));
 			else if (entry.getKey().equals(MpoFileImporter.PROJECT_ENTRY))
-				assertEquals(MpoArchives.withoutIndentation(entry.getValue()), actual.get(entry.getKey()));
+				assertEquals(withoutLegacyFlexibleConstraintDates(MpoArchives.withoutIndentation(entry.getValue())),
+					actual.get(entry.getKey()));
 			else assertEquals(entry.getValue(), actual.get(entry.getKey()), entry.getKey());
 		}
+	}
+
+	/** The fixed legacy fixture contains fourteen ASAP rows with a synthetic epoch date.
+	 * #4108 deliberately omits that nonexistent date. Only transform the historical
+	 * expectation, never the actual output; every other persisted byte remains checked. */
+	private static String withoutLegacyFlexibleConstraintDates(String expected) {
+		String flexible = "<ConstraintType>0</ConstraintType><CalendarUID>-1</CalendarUID>";
+		String legacy = flexible + "<ConstraintDate>1970-01-01T00:00:00</ConstraintDate>";
+		assertEquals(14, expected.split(java.util.regex.Pattern.quote(legacy), -1).length - 1);
+		return expected.replace(legacy, flexible);
 	}
 
 	/** Puts every referenced calendar back where version 1 repeats it. */
