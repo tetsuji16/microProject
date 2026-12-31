@@ -14,6 +14,10 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.DefaultSubprojectHandler;
+import com.microproject.node.NodeFactory;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.assignment.AssignmentService;
@@ -43,6 +47,7 @@ class DurationCompressionPlanTest {
 		assertEquals(24 * DAY, result.projectedFinishOffsetMillis());
 		assertEquals(12 * DAY, result.safetyExtractedMillis());
 		assertEquals(6 * DAY, result.projectBufferMillis());
+		assertEquals(30 * DAY, result.projectedFinishOffsetMillis() + result.projectBufferMillis());
 		assertEquals(List.of(1L, 2L, 3L, 4L), result.criticalTaskIds());
 		assertEquals(result, DurationCompressionPlan.calculate(activities, options(0D,
 			Map.of(1L, 4 * DAY, 2L, 6 * DAY, 3L, 4 * DAY, 4L, 10 * DAY), Set.of(), 0.5D)));
@@ -188,6 +193,28 @@ class DurationCompressionPlanTest {
 		assertEquals(secondConstraintType, second.getConstraintType());
 		assertEquals(projectStart, project.getStart());
 		assertEquals(projectEnd, project.getEnd());
+	}
+
+	@Test
+	void excludesTasksWhoseDurationIsReadOnlyInTheMasterProjection() {
+		var undo = new DataFactoryUndoController();
+		Project master = Project.createProject(ResourcePool.createRourcePool("master", undo), undo);
+		master.initialize(false, false);
+		Project child = Project.createProject(ResourcePool.createRourcePool("child", undo), undo);
+		child.initialize(false, false);
+		NormalTask task = child.createScriptedTask();
+		task.setDuration(6 * DAY);
+		var placeholder = new DefaultSubProj(master, 42L);
+		placeholder.setSubprojectReadOnly(true);
+		var node = NodeFactory.getInstance().createNode(placeholder);
+		master.addToDefaultOutline(null, node);
+		new DefaultSubprojectHandler(master).addSubproject(child, node, true, false);
+
+		var duration = Configuration.getFieldFromId("Field.duration");
+		assertEquals(true, duration.isReadOnly(task, null));
+		var captured = DurationCompressionPlan.captureActivities(child, null);
+		var result = DurationCompressionPlan.calculate(captured, options(0.5D, Map.of(), Set.of(), 0.5D));
+		assertEquals(6 * DAY, result.proposedDurations().get(task.getUniqueId()));
 	}
 
 	@Test

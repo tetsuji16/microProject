@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
@@ -139,6 +140,7 @@ public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Lo
 		long origin = project.getStart();
 		FrozenCalendar clock = FrozenCalendar.capture(project.getEffectiveWorkCalendar());
 		Map<Long, List<Long>> resourcePredecessors = analysis == null ? Map.of() : analysis.resourcePredecessors();
+		var durationField = Configuration.getFieldFromId("Field.duration");
 		List<Activity> result = new ArrayList<>(tasks.size());
 		for (Task task : tasks.values()) {
 			if (task.isWbsParent() && (task.isManuallyScheduled()
@@ -169,8 +171,8 @@ public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Lo
 			long[] bounds = constraintBounds(task, origin, clock);
 			boolean started = task.getActualStart() != 0L || task.isComplete() || task.getPercentComplete() > 0D;
 			result.add(new Activity(task.getUniqueId(), Math.max(0L, Duration.millis(task.getDuration())),
-				task.isSummary(), started, task.isMilestone(), !task.isReadOnly(), bounds[0], bounds[1],
-				bounds[2], bounds[3], links));
+				task.isSummary(), started, task.isMilestone(), !durationField.isReadOnly(task, null),
+				bounds[0], bounds[1], bounds[2], bounds[3], links));
 		}
 		return List.copyOf(result);
 	}
