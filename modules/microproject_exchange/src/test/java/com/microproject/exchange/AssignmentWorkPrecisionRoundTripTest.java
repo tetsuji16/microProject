@@ -541,6 +541,28 @@ class AssignmentWorkPrecisionRoundTripTest {
 		assertShortCustomProfile(openMpo(mpo));
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "1", "01", "+0001", "' 1 '" })
+	void customProfileTypeIsReadByNumber(String type, @TempDir Path directory) throws Exception {
+		String original = standaloneXml(project(30_000, 0), directory);
+		// The assignment holds only the profile, so a skipped row leaves it incomplete.
+		String custom = editAssignment(original, "<WorkContour>0</WorkContour>", """
+			<WorkContour>8</WorkContour>
+			<TimephasedData>
+			  <Type>%s</Type><UID>1</UID>
+			  <Start>2026-11-23T08:00:00</Start><Finish>2026-11-23T08:00:10</Finish>
+			  <Unit>2</Unit><Value>PT0H0M10S</Value>
+			</TimephasedData>
+			<TimephasedData>
+			  <Type>%s</Type><UID>1</UID>
+			  <Start>2026-11-23T08:00:10</Start><Finish>2026-11-23T08:00:30</Finish>
+			  <Unit>2</Unit><Value>PT0H0M20S</Value>
+			</TimephasedData>
+			""".formatted(type, type));
+		Project source = openMspdi(Files.writeString(directory.resolve("custom.xml"), custom));
+		assertShortCustomProfile(source);
+	}
+
 	@Test
 	void fieldWorkTextStillInterpretsAnUnqualifiedNumberAsHours() throws Exception {
 		Assignment assignment = assignment(project(60_000, 0));
