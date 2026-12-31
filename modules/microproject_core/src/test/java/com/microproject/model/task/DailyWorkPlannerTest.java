@@ -69,4 +69,13 @@ class DailyWorkPlannerTest {
 		assertTrue(queue.suggested().isEmpty());
 		assertEquals(List.of(tomorrow), DailyWorkPlanner.plan(tasks, "me", day.plusDays(1), 5).suggested());
 	}
+
+	@Test
+	void conflictingSnapshotsOfOneTaskCannotConsumeTwoSlots() {
+		var changed = new Candidate("A", "me", READY, day, day, 99);
+		assertThrows(IllegalArgumentException.class,
+			() -> DailyWorkPlanner.plan(List.of(active, changed), "me", day, 2));
+		var other = new Candidate("A", "other", READY, day, day, 99);
+		assertEquals(List.of(active), DailyWorkPlanner.plan(List.of(active, other), "me", day, 2).active());
+	}
 }

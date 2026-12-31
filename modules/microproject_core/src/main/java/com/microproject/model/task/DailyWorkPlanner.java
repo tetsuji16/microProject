@@ -26,6 +26,7 @@ package com.microproject.model.task;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -70,7 +71,14 @@ public final class DailyWorkPlanner {
 		if (limit < 0) {
 			throw new IllegalArgumentException("Negative WIP limit");
 		}
-		var owned = tasks.stream().filter(t -> t.assignee().equals(assignee)).distinct().toList();
+		var byId = new HashMap<String, Candidate>();
+		for (Candidate task : tasks) {
+			if (!task.assignee().equals(assignee)) continue;
+			var previous = byId.putIfAbsent(task.id(), task);
+			if (previous != null && !previous.equals(task))
+				throw new IllegalArgumentException("Conflicting snapshots for the same task");
+		}
+		var owned = byId.values();
 		var active = owned.stream().filter(t -> t.state() == State.ACTIVE).sorted(PRIORITY).toList();
 		var suggested = owned.stream()
 				.filter(t -> t.state() == State.READY)
