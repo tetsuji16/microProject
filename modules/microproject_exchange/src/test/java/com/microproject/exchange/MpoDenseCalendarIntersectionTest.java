@@ -156,6 +156,7 @@ class MpoDenseCalendarIntersectionTest {
 			project.setStartConstraint(start);
 			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 			task.setName("Verify nine time slots");
+			task.setUniqueId(1L);
 			task.setWorkCalendar(taskCalendar());
 			task.setIgnoreResourceCalendar(false);
 			task.getCurrentSchedule().setStart(start);
