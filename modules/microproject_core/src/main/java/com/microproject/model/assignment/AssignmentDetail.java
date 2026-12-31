@@ -1341,6 +1341,10 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		else return task.isJustModified();
 	}
 	public void addCalendarTime(long start, long end) {
+		addCalendarTime(start, end, com.microproject.options.CalendarOption.getInstance().isAddedCalendarTimeIsNonStop());
+	}
+
+	void addCalendarTime(long start, long end, boolean nonStop) {
 		if (actualExceptionsCalendar == null) {
 			WorkCalendar base = getEffectiveWorkCalendar();
 			actualExceptionsCalendar = CalendarService.getInstance().getStandardBasedInstance();
@@ -1350,7 +1354,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 				throw new IllegalStateException("Unable to set base calendar", e);
 			}
 		}
-		actualExceptionsCalendar.addCalendarTime(start, end);
+		actualExceptionsCalendar.addCalendarTime(start, end, nonStop);
 	}
 
 	public void setComplete(boolean complete) {

@@ -862,12 +862,16 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 
     }
 	public void addCalendarTime(long start, long end) {
+		addCalendarTime(start, end, CalendarOption.getInstance().isAddedCalendarTimeIsNonStop());
+	}
+
+	public void addCalendarTime(long start, long end, boolean nonStop) {
 		start = DateTime.dayFloor(start);
 		end = DateTime.dayFloor(end);
 
 		for (long day = start; day < end; day = DateTime.nextDay(day)) {
 			WorkDay workDay = new WorkDay(day,day);
-			WorkingHours hours = CalendarOption.getInstance().isAddedCalendarTimeIsNonStop()
+			WorkingHours hours = nonStop
 					 ? WorkingHours.getNonStop().clone()
 					 : WorkingHours.getDefault().clone();
 

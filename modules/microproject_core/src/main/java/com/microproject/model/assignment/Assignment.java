@@ -1542,6 +1542,21 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	public void addCalendarTime(long start, long end) {
 		timeFacade.addCalendarTime(start, end);
 	}
+
+	/** Whether actual work gave this assignment working time that its plan calendars do not have. */
+	public boolean hasActualWorkCalendar() {
+		return detail.getActualExceptionsCalendar() != null;
+	}
+
+	/**
+	 * Replaces the working time that actual work added to the plan calendars. The keys are midnights, and the
+	 * value says whether the whole day works instead of the default hours (#4046).
+	 */
+	public void restoreActualWorkDays(java.util.Map<Long, Boolean> days) {
+		detail.setWorkCalendar(null);
+		detail.invalidateAssignmentCalendar();
+		days.forEach((day, nonStop) -> detail.addCalendarTime(day, DateTime.nextDay(day), nonStop));
+	}
 	/** @deprecated use {@link #getWorkContourTypeKind()} for typed access. */
 	@Deprecated
 	public int getWorkContourType() {
