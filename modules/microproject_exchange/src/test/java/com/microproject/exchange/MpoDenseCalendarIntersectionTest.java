@@ -156,7 +156,7 @@ class MpoDenseCalendarIntersectionTest {
 			project.setStartConstraint(start);
 			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 			task.setName("Verify nine time slots");
-			task.setUniqueId(1L);
+			task.setUniqueId(79001L);
 			task.setWorkCalendar(taskCalendar());
 			task.setIgnoreResourceCalendar(false);
 			task.getCurrentSchedule().setStart(start);
@@ -164,8 +164,10 @@ class MpoDenseCalendarIntersectionTest {
 			task.setSchedulingType(SchedulingType.Kind.FIXED_UNITS);
 			task.setEffortDriven(false);
 			var source = pool.newResourceInstance();
+			source.setUniqueId(79011L);
 			source.setName("First worker");
 			var target = pool.newResourceInstance();
+			target.setUniqueId(79012L);
 			target.setName("Second worker");
 			var shifts = resourceCalendar(9);
 			source.setWorkCalendar(shifts);
