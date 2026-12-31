@@ -842,8 +842,13 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	}
 
 	private WorkWeekPeriod findWorkWeekPeriod(long date) {
+		return selectWorkWeekPeriod(getConcreteInstance().getWorkWeekPeriods(), date);
+	}
+
+	/** Among the periods covering a date, the latest start wins; ties go to the later entry. */
+	private static WorkWeekPeriod selectWorkWeekPeriod(List<WorkWeekPeriod> periods, long date) {
 		WorkWeekPeriod selected = null;
-		for (WorkWeekPeriod period : getConcreteInstance().getWorkWeekPeriods()) {
+		for (WorkWeekPeriod period : periods) {
 			if (period.contains(date) && (selected == null || period.getStart() >= selected.getStart()))
 				selected = period;
 		}
@@ -934,8 +939,50 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 			exceptionDay = other.exceptions[i];
 			addIntersectedException(result.dayExceptions, exceptionDay, this);
 		}
+		addIntersectedWorkWeekPeriods(result, this, other);
 		result.addSentinelsAndMakeArray();
 		return result;
+	}
+
+	/**
+	 * Adds to {@code result} the dated work weeks of two concrete definitions. The
+	 * timeline is split wherever a period of either side starts or ends, and each
+	 * covered segment holds the intersection of both sides' effective weekdays. A
+	 * segment without any common working time is a legal closure.
+	 */
+	static void addIntersectedWorkWeekPeriods(CalendarDefinition result, CalendarDefinition left,
+			CalendarDefinition right) {
+		List<WorkWeekPeriod> leftPeriods = left.getWorkWeekPeriods();
+		List<WorkWeekPeriod> rightPeriods = right.getWorkWeekPeriods();
+		TreeSet<Long> boundaries = new TreeSet<>();
+		for (List<WorkWeekPeriod> periods : List.of(leftPeriods, rightPeriods))
+			for (WorkWeekPeriod period : periods) {
+				boundaries.add(period.getStart());
+				boundaries.add(DateTime.nextDay(period.getEnd()));
+			}
+		Long start = null;
+		for (Long next : boundaries) {
+			if (start != null) {
+				WorkWeekPeriod leftPeriod = selectWorkWeekPeriod(leftPeriods, start);
+				WorkWeekPeriod rightPeriod = selectWorkWeekPeriod(rightPeriods, start);
+				if (leftPeriod != null || rightPeriod != null) {
+					WorkWeek days = new WorkWeek();
+					for (int i = 0; i < WorkWeek.DAYS_IN_WEEK; i++)
+						days.setWeekDay(i, left.weekDayIn(leftPeriod, i).intersectWith(right.weekDayIn(rightPeriod, i)));
+					String name = leftPeriod == null ? rightPeriod.getName()
+							: rightPeriod == null ? leftPeriod.getName()
+							: leftPeriod.getName() + " / " + rightPeriod.getName();
+					result.addOrReplaceWorkWeekPeriod(new WorkWeekPeriod(name, start, next - 1, days));
+				}
+			}
+			start = next;
+		}
+	}
+
+	/** The period's weekday, or the ordinary one when there is no period or it leaves the day unset. */
+	private WorkDay weekDayIn(WorkWeekPeriod period, int day) {
+		WorkDay result = period == null ? null : period.getWeekDay(day);
+		return result == null ? week.getWeekDay(day) : result;
 	}
 
 	/**
