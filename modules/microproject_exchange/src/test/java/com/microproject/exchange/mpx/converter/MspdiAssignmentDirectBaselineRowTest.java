@@ -99,6 +99,14 @@ class MspdiAssignmentDirectBaselineRowTest {
 		assertEquals(0L, baselineWork(reopened, 2));
 	}
 
+	/** As a milestone has: refusing them would stop a file that opened before. */
+	@Test
+	void zeroRowsAtOneInstantOpen() throws Exception {
+		assertEquals(List.of(new Row(1, 16, START, FINISH, "PT1H0M0S")), roundTrip(xml(
+			row("16", START, START, "2", "PT0H0M0S") + row("17", START, START, "2", "0")
+				+ row("16", START, FINISH, "2", "PT1H0M0S"))));
+	}
+
 	@Test
 	void rowsSpanningAWeekendKeepTheirTotal() throws Exception {
 		Project project = importMspdi(xml(row("16", "2026-10-09T08:00:00", "2026-10-12T17:00:00", "3", "PT16H0M0S")));

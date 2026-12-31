@@ -926,9 +926,12 @@ public class MspImporter {
 					throw new IllegalArgumentException("Assignment baseline row has an invalid unit");
 				long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
 				long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+				String rawValue = xmlChildText(row, "Value", namespace);
+				// A milestone states nothing at one instant; there is no period to keep.
+				if (finish == start && (isWork ? Long.valueOf(0L).equals(parseMspdiDuration(rawValue))
+						: parseMspdiCost(rawValue) == 0.0D)) continue;
 				if (finish <= start)
 					throw new IllegalArgumentException("Assignment baseline row has invalid bounds");
-				String rawValue = xmlChildText(row, "Value", namespace);
 				if (isWork) {
 					Long rowWork = parseMspdiDuration(rawValue);
 					if (rowWork == null || rowWork.longValue() < 0L)
