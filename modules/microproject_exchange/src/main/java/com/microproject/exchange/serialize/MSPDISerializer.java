@@ -669,7 +669,7 @@ public class MSPDISerializer {
 			}
 			// Material assignments of a native file carry no timephased rows.
 			if ((nativeMpo == null || !exported.getValue().getResource().isMaterial())
-					&& (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey()))) {
+					&& (MPXConverter.exportsDatedWork(exported.getValue()) || splitWork.contains(exported.getKey()))) {
 				if (uid == null || !timedWorkAssignments.add(uid.toString()))
 					throw new IOException("MPXJ did not assign a unique identity to a personal-contour assignment");
 				timedActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
