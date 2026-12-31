@@ -89,7 +89,7 @@ public final class CriticalChainService {
 	/** Immutable reference captured when a CCPM plan is applied, and persisted only in mpo. */
 	public record Baseline(long projectFinishMillis, long projectBufferMillis, double bufferFraction,
 		List<Long> criticalTaskIds, Map<Long, Long> feedingTaskStartMillis, Map<Long, Long> feedingBufferMillis,
-		boolean allResources, List<Long> resourceIds) implements com.microproject.transaction.ModelMemento.DocumentContent {
+		boolean allResources, List<Long> resourceIds, String observationId) implements com.microproject.transaction.ModelMemento.DocumentContent {
 		public Baseline {
 			if (projectFinishMillis < 0L || projectBufferMillis < 0L || Double.isNaN(bufferFraction)
 				|| bufferFraction < 0D || bufferFraction > 1D) throw new IllegalArgumentException("Invalid CCPM baseline");
@@ -98,6 +98,19 @@ public final class CriticalChainService {
 			feedingBufferMillis = Map.copyOf(feedingBufferMillis);
 			resourceIds = List.copyOf(resourceIds);
 		}
+		public Baseline(long projectFinishMillis, long projectBufferMillis, double bufferFraction,
+				List<Long> criticalTaskIds, Map<Long, Long> feedingTaskStartMillis, Map<Long, Long> feedingBufferMillis,
+				boolean allResources, List<Long> resourceIds) {
+			this(projectFinishMillis, projectBufferMillis, bufferFraction, criticalTaskIds, feedingTaskStartMillis,
+				feedingBufferMillis, allResources, resourceIds, null);
+		}
+
+		public Baseline withObservationId(String originalId) {
+			if (id().equals(originalId)) return this;
+			return new Baseline(projectFinishMillis, projectBufferMillis, bufferFraction, criticalTaskIds,
+				feedingTaskStartMillis, feedingBufferMillis, allResources, resourceIds, originalId);
+		}
+
 		/** Compatibility constructor for MPO files created before the scope was recorded. */
 		public Baseline(long projectFinishMillis, long projectBufferMillis, double bufferFraction,
 			List<Long> criticalTaskIds, Map<Long, Long> feedingTaskStartMillis, Map<Long, Long> feedingBufferMillis) {
@@ -106,9 +119,10 @@ public final class CriticalChainService {
 		}
 		/**
 		 * Identifies this applied plan in buffer observations (#3353). It is derived from the stored values,
-		 * so it survives save, reload and Undo without another field in the file.
+		 * unless MPO export remapped model IDs. In that case retain the original observation key.
 		 */
 		public String id() {
+			if (observationId != null) return observationId;
 			String values = projectFinishMillis + "|" + projectBufferMillis + "|" + bufferFraction + "|" + criticalTaskIds
 				+ "|" + new java.util.TreeMap<>(feedingTaskStartMillis) + "|" + new java.util.TreeMap<>(feedingBufferMillis)
 				+ "|" + allResources + "|" + resourceIds;
@@ -226,7 +240,11 @@ public final class CriticalChainService {
 	/** CCPM state needs mpo; legacy POD deliberately has no CCPM extension. */
 	public boolean requiresMpo(Project project) {
 		Settings settings = findSettings(project);
-		return settings != null && settings.isEnabled();
+		return settings != null && settings.isEnabled() || hasGenerations(project);
+	}
+
+	private static boolean hasGenerations(Project project) {
+		return project != null && project.findTransientDocumentState(PlanGenerations.class) != null;
 	}
 
 	public void forget(Project project) {
@@ -398,7 +416,7 @@ public final class CriticalChainService {
 	/** True when XLSX cannot preserve the project's current CCPM annotations. Does not create settings. */
 	public boolean hasMpoOnlyState(Project project) {
 		Settings settings = findSettings(project);
-		if ((settings != null && !sameSettings(settings, new Settings())) || findBaseline(project) != null) return true;
+		if ((settings != null && !sameSettings(settings, new Settings())) || findBaseline(project) != null || hasGenerations(project)) return true;
 		CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
 		return history != null && (!history.points().isEmpty() || !history.retractions().isEmpty());
 	}

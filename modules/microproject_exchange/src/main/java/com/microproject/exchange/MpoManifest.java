@@ -57,13 +57,21 @@ final class MpoManifest {
 	static String manifestFor(byte[] projectXml, String documentId, Long projectUniqueId,
 			String sharedResourcePoolPath, java.util.List<EmbeddedProject> embeddedProjects,
 			java.util.Map<String, byte[]> archiveEntries, long sharedResourcePoolProjectId, long statusDate) {
+		return manifestFor(projectXml, documentId, projectUniqueId, sharedResourcePoolPath, embeddedProjects,
+			archiveEntries, sharedResourcePoolProjectId, statusDate, MpoFormatVersion.forArchive(archiveEntries));
+	}
+
+	static String manifestFor(byte[] projectXml, String documentId, Long projectUniqueId,
+			String sharedResourcePoolPath, java.util.List<EmbeddedProject> embeddedProjects,
+			java.util.Map<String, byte[]> archiveEntries, long sharedResourcePoolProjectId, long statusDate,
+			MpoFormatVersion formatVersion) {
 		boolean hasEmbedded = embeddedProjects != null && !embeddedProjects.isEmpty();
 		boolean hasArchiveChecksums = archiveEntries != null && !archiveEntries.isEmpty();
 		return MpoXml.document(writer -> {
 			if (hasEmbedded || hasArchiveChecksums) writer.writeStartElement("manifest");
 			else writer.writeEmptyElement("manifest");
 			writer.writeAttribute("format", "mpof");
-			writer.writeAttribute("formatVersion", MpoFormatVersion.forArchive(archiveEntries).toString());
+			writer.writeAttribute("formatVersion", formatVersion.toString());
 			writer.writeAttribute("projectEntry", MpoFileImporter.PROJECT_ENTRY);
 			writer.writeAttribute("projectSha256", MpoFileImporter.sha256(projectXml));
 			if (documentId != null) writer.writeAttribute("documentId", documentId);
@@ -96,8 +104,8 @@ final class MpoManifest {
 	static void requireReadableFormatVersion(String value) throws IOException {
 		if (value == null || value.isBlank()) throw new IOException("MPOF manifest is missing formatVersion");
 		MpoFormatVersion version = MpoFormatVersion.parse(value);
-		if (!version.isReadableBy(MpoFormatVersion.MANUAL_ACTUAL_COSTS)) {
-			throw new IOException("Unsupported MPOF format version " + value + "; this build reads 1.x, 2.x, historical flat 3.x and manual actual costs 4.x");
+		if (!version.isReadableBy(MpoFormatVersion.CCPM_GENERATIONS)) {
+			throw new IOException("Unsupported MPOF format version " + value + "; this build reads 1.x through CCPM generations 5.x");
 		}
 	}
 	static void validateManifest(String manifest, byte[] projectXml) throws IOException {
@@ -128,10 +136,12 @@ final class MpoManifest {
 				if ("embeddedProject".equals(child.getTagName())) {
 					String entry = MpoFileImporter.requiredAttribute(child, "entry");
 					MpoEmbeddedProjects.validateEmbeddedEntryName(entry);
+					String checksum = MpoFileImporter.requiredAttribute(child, "sha256");
+					if (!checksum.matches("[0-9a-fA-F]{64}")) throw new IOException("Invalid MPOF embedded project checksum");
 					String referenceId = child.hasAttribute("referenceId") ? child.getAttribute("referenceId") : null;
 					if (referenceId != null && !referenceId.isBlank()) java.util.UUID.fromString(referenceId);
 					embeddedProjects.add(new EmbeddedProjectReference(MpoFileImporter.requiredAttribute(child, "sourcePath"), entry,
-						MpoFileImporter.requiredAttribute(child, "sha256"), referenceId));
+						checksum, referenceId));
 				} else if ("entry".equals(child.getTagName())) {
 					String path = MpoFileImporter.requiredAttribute(child, "path");
 					if (MpoFileImporter.MANIFEST_ENTRY.equals(path) || checksums.put(path, MpoFileImporter.requiredAttribute(child, "sha256")) != null)
@@ -139,9 +149,16 @@ final class MpoManifest {
 				} else throw new IOException("Unsupported MPOF manifest entry: " + child.getTagName());
 			}
 			requireProfile(formatVersion, checksums.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY));
-			boolean manualProfile = MpoFormatVersion.parse(formatVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major();
-			if (manualProfile != checksums.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY))
+			int major = MpoFormatVersion.parse(formatVersion).major();
+			boolean hasManualMarker = checksums.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY);
+			if (major == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major() && !hasManualMarker
+					|| hasManualMarker && major < MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
 				throw new IOException("MPOF manual actual costs profile requires a checksummed marker");
+			boolean hasGenerations = checksums.containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY);
+			if (major == MpoFormatVersion.CCPM_GENERATIONS.major() && !hasGenerations && embeddedProjects.isEmpty())
+				throw new IOException("MPOF 5.x requires a checksummed CCPM generations entry or a protected child project");
+			if (major != MpoFormatVersion.CCPM_GENERATIONS.major() && hasGenerations)
+				throw new IOException("MPOF CCPM generations entry requires format 5.x");
 			String sharedResourcePoolPath = root.getAttribute("sharedResourcePoolPath");
 			return new ManifestData(formatVersion, documentId.isBlank() ? null : documentId, projectUniqueId, statusDate,
 				sharedResourcePoolProjectId,
@@ -158,6 +175,8 @@ final class MpoManifest {
 		requireProfile(formatVersion, false); // Draft JSON has no entry checksums.
 		if (MpoFormatVersion.parse(formatVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
 			throw new IOException("MPOF manual actual costs profile requires an XML manifest");
+		if (MpoFormatVersion.parse(formatVersion).major() == MpoFormatVersion.CCPM_GENERATIONS.major())
+			throw new IOException("MPOF CCPM generations profile requires an XML manifest");
 		if (!MpoFileImporter.sha256(projectXml).equals(MpoFileImporter.text(root, "projectSha256"))) throw new IOException("content.xml checksum does not match its draft MPOF manifest");
 		String documentId = root.path("documentId").isTextual() ? root.path("documentId").textValue() : null;
 		Long projectUniqueId = root.path("projectUniqueId").canConvertToLong() ? Long.valueOf(root.path("projectUniqueId").longValue()) : null;
@@ -166,6 +185,7 @@ final class MpoManifest {
 	private static void requireProfile(String version, boolean hasHistoricalSource) throws IOException {
 		int major = MpoFormatVersion.parse(version).major();
 		if (major != MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
+				&& major != MpoFormatVersion.CCPM_GENERATIONS.major()
 				&& (major == MpoFormatVersion.HISTORICAL_FLAT.major()) != hasHistoricalSource)
 			throw new IOException("Unsupported MPOF format version " + version
 				+ " for this archive: only 3.x requires a checksummed historical flat source");
@@ -177,13 +197,28 @@ final class MpoManifest {
 			java.util.Map<String, byte[]> extensions) throws IOException {
 		boolean historical = extensions.containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY);
 		MpoFormatVersion.validateManualMarker(manifest.formatVersion(), extensions);
-		if (historical && MpoFormatVersion.parse(manifest.formatVersion()).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
+		boolean hasManualEntry = extensions.containsKey(MpoFormatVersion.MANUAL_COST_ENTRY);
+		boolean hasManualChecksum = manifest.checksums().containsKey(MpoFormatVersion.MANUAL_COST_ENTRY);
+		if (hasManualEntry != hasManualChecksum)
+			throw new IOException("MPOF manual actual costs marker must be checksummed");
+		boolean hasGenerationEntry = extensions.containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY);
+		boolean hasGenerationChecksum = manifest.checksums().containsKey(MpoFileImporter.CCPM_GENERATIONS_ENTRY);
+		int major = MpoFormatVersion.parse(manifest.formatVersion()).major();
+		if (hasGenerationEntry != hasGenerationChecksum
+				|| hasGenerationEntry && major != MpoFormatVersion.CCPM_GENERATIONS.major())
+			throw new IOException("MPOF CCPM generations entry must be checksummed by format 5.x");
+		if (major == MpoFormatVersion.CCPM_GENERATIONS.major() && !hasGenerationEntry && manifest.embeddedProjects().isEmpty())
+			throw new IOException("MPOF 5.x requires a checksummed CCPM generations entry or a protected child project");
+		if (historical && major >= MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()
 				&& !manifest.checksums().containsKey(MpoFileImporter.HISTORICAL_FLAT_ENTRY))
 			throw new IOException("MPOF historical flat source requires a checksum");
 		requireProfile(manifest.formatVersion(), historical);
 		if (meta != null) {
 			String metaVersion = validateMeta(meta);
 			requireProfile(metaVersion, historical);
+			if ((MpoFormatVersion.parse(metaVersion).major() == MpoFormatVersion.CCPM_GENERATIONS.major())
+					!= (major == MpoFormatVersion.CCPM_GENERATIONS.major()))
+				throw new IOException("MPOF manifest and metadata CCPM generation versions disagree");
 			if ((MpoFormatVersion.parse(metaVersion).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major())
 					!= (MpoFormatVersion.parse(manifest.formatVersion()).major() == MpoFormatVersion.MANUAL_ACTUAL_COSTS.major()))
 				throw new IOException("MPOF manifest and metadata manual cost versions disagree");
@@ -214,13 +249,16 @@ final class MpoManifest {
 		}
 	}
 	static String metaXml() {
-		return metaXml(null);
+		return metaXml(MpoFormatVersion.forArchive(null));
 	}
 	static String metaXml(java.util.Map<String, byte[]> archiveEntries) {
+		return metaXml(MpoFormatVersion.forArchive(archiveEntries));
+	}
+	static String metaXml(MpoFormatVersion formatVersion) {
 		String version = com.microproject.util.VersionUtils.getVersion();
 		return MpoXml.document(writer -> {
 			writer.writeEmptyElement("meta");
-			writer.writeAttribute("formatVersion", MpoFormatVersion.forArchive(archiveEntries).toString());
+			writer.writeAttribute("formatVersion", formatVersion.toString());
 			writer.writeAttribute("generator", "microProject");
 			writer.writeAttribute(MpoFileImporter.LEVELING_DELAY_UNIT_ATTRIBUTE, MpoFileImporter.LEVELING_DELAY_UNIT_MINUTES);
 			writer.writeAttribute(MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_ATTRIBUTE, MpoFileImporter.ASSIGNMENT_BASELINE_COST_UNIT_HUNDREDTHS);

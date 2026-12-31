@@ -52,6 +52,7 @@ import com.microproject.collaboration.OperationLog;
 import com.microproject.collaboration.MpoTaskOperationService;
 import com.microproject.job.JobRunnable;
 import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.schedule.ccpm.PlanGenerations;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -116,6 +117,7 @@ public class MpoFileImporter extends FileImporter {
 	static final String PROJECT_ENTRY = "content.xml";
 	static final String META_ENTRY = "meta.xml";
 	static final String SETTINGS_ENTRY = "settings.xml";
+	static final String CCPM_GENERATIONS_ENTRY = "ccpm/generations.json";
 	static final String CCPM_HISTORY_ENTRY = "ccpm/history.jsonl";
 	static final String LAYOUT_ENTRY = "layout.json";
 	/** Native task-view state that MSPDI does not represent. */
@@ -165,7 +167,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	* MPOF 2.x adds a required exact dependency-lag sidecar. This reader also imports
 	* MPOF 1.x and upgrades it on save; older readers reject 2.x before writing.
 	*/
-	static final int SUPPORTED_FORMAT_MAJOR = MpoFormatVersion.MANUAL_ACTUAL_COSTS.major();
+	static final int SUPPORTED_FORMAT_MAJOR = MpoFormatVersion.CCPM_GENERATIONS.major();
 	/** Marker added once MPOF snapshots use the MSPDI minute-based delay unit. */
 	static final String LEVELING_DELAY_UNIT_ATTRIBUTE = "levelingDelayUnit";
 	static final String LEVELING_DELAY_UNIT_MINUTES = "minutes";
@@ -384,7 +386,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	private record AggregateWitness(String fingerprint) { }
 
 	private record ValidatedArchive(ManifestData manifest, OperationLog.DocumentLog operationLog,
-			java.util.Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot) { }
+			java.util.Map<Long, Long> taskIdentities, MpoArchiveSnapshot snapshot, PlanGenerations generations) { }
 
 	private static ValidatedArchive validateArchive(ArchiveParts parts) throws IOException {
 		if (parts.manifest == null || parts.projectXml == null)
@@ -421,7 +423,11 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		if (parts.ccpmHistory != null) validateCcpmHistory(parts.ccpmHistory);
 		MpoArchiveSnapshot snapshot = MpoExternalMerge.snapshotOf(manifest, parts.projectXml, parts.extensions.entries);
 		MpoExternalMerge.validateMergePlan(MpoExternalMerge.planFor(snapshot, java.util.List.of(), java.util.List.of()));
-		return new ValidatedArchive(manifest, operationLog, taskIdentities, snapshot);
+		byte[] plans = parts.extensions.entries.get(CCPM_GENERATIONS_ENTRY);
+		if (plans != null && !manifest.checksums().containsKey(CCPM_GENERATIONS_ENTRY))
+			throw new IOException("Missing CCPM generations checksum");
+		return new ValidatedArchive(manifest, operationLog, taskIdentities, snapshot,
+			plans == null ? null : MpoPlanGenerationsJson.read(plans));
 	}
 
 	/** Uses the file reader without loading a second mutable model or extracting projects. */
@@ -505,6 +511,17 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			restoreCcpm(project, new String(draftCcpm, StandardCharsets.UTF_8));
 		}
 		if (ccpmHistory != null) restoreCcpmHistory(project, ccpmHistory);
+		if (archive.generations() != null) {
+			var generations = archive.generations();
+			var service = new CriticalChainService();
+			var stored = service.findBaseline(project);
+			var active = generations.active() == null ? null : generations.active().baseline();
+			if (stored != null && active != null) stored = stored.withObservationId(active.id());
+			if (!java.util.Objects.equals(active, stored))
+				throw new IOException("CCPM baseline does not match its generation");
+			service.restoreBaseline(project, active);
+			generations.restore(project);
+		}
 		if (layout != null) MpoViewStateJson.restoreLayout(project, layout);
 		if (visibility != null) MpoViewStateJson.restoreVisibility(project, visibility);
 		if (operationLog != null) {
@@ -1305,6 +1322,19 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		java.util.LinkedHashMap<String, byte[]> entries = new java.util.LinkedHashMap<>();
 		CriticalChainService.Settings ccpm = existingCcpm(project);
 		CriticalChainService.Baseline baseline = ccpm == null ? null : new CriticalChainService().findBaseline(project);
+		String taskIdentities = MpoSidecarJson.taskIdentitiesFor(project, projectXml);
+		PlanGenerations plans = PlanGenerations.read(project);
+		if (plans.active() != null || !plans.archived().isEmpty()) {
+			if (plans.active() != null) {
+				if (!plans.active().baseline().equals(baseline))
+					throw new IOException("Inconsistent CCPM plan generation");
+				plans = MpoPlanIdentities.forExport(plans,
+					MpoSidecarJson.readTaskIdentities(taskIdentities.getBytes(StandardCharsets.UTF_8)),
+					MpoSidecarJson.resourceIdentitiesForMpo(project));
+				baseline = plans.active().baseline();
+			}
+			entries.put(CCPM_GENERATIONS_ENTRY, MpoPlanGenerationsJson.write(plans));
+		}
 		var settings = ccpm == null ? null : ccpm.copy();
 		var progress = project.getProgressLineSettings();
 		var annotation = project.getGanttAnnotationState();
@@ -1320,7 +1350,6 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (layout != null) entries.put(LAYOUT_ENTRY, layout);
 		// Filled from the operation plan when written; the journal is not model content.
 		entries.put(OPERATIONS_ENTRY, new byte[0]);
-		String taskIdentities = MpoSidecarJson.taskIdentitiesFor(project, projectXml);
 		entries.put(TASK_IDENTITIES_ENTRY, taskIdentities.getBytes(StandardCharsets.UTF_8));
 		entries.put(MpoDependencyLags.ENTRY, MpoDependencyLags.capture(project, taskIdentities));
 		entries.put(VISIBILITY_ENTRY, MpoViewStateJson.visibilityJson(project, taskIdentities));
@@ -1400,7 +1429,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || RESOURCE_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
-			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey())) continue;
+			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey()) || CCPM_GENERATIONS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
@@ -1467,6 +1496,13 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			String taskIdentitiesStr = taskIdentitiesBytes == null ? null : new String(taskIdentitiesBytes, StandardCharsets.UTF_8);
 			MpoDependencyLags.restore(copy, captured.entries().get(MpoDependencyLags.ENTRY), taskIdentitiesBytes);
 			restoreTaskExtensions(copy, captured.entries(), taskIdentitiesStr, transaction.importer(), captured.serialized().xml());
+			byte[] plans = captured.entries().get(CCPM_GENERATIONS_ENTRY);
+			if (plans != null) {
+				var generations = MpoPlanGenerationsJson.read(plans);
+				generations.restore(copy);
+				new CriticalChainService().restoreBaseline(copy,
+					generations.active() == null ? null : generations.active().baseline());
+			}
 			return copy;
 		}
 
@@ -1503,7 +1539,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				copy.getOrCreateTransientDocumentState(CriticalChainService.Baseline.class,
 					() -> new CriticalChainService.Baseline(baseline.projectFinishMillis(), baseline.projectBufferMillis(),
 						baseline.bufferFraction(), baseline.criticalTaskIds(), baseline.feedingTaskStartMillis(),
-						baseline.feedingBufferMillis(), baseline.allResources(), baseline.resourceIds()));
+						baseline.feedingBufferMillis(), baseline.allResources(), baseline.resourceIds(), baseline.observationId()));
 			CriticalChainBufferHistory history = source.findTransientDocumentState(CriticalChainBufferHistory.class);
 			if (history != null) {
 				CriticalChainBufferHistory clonedHistory = copy.getOrCreateTransientDocumentState(
