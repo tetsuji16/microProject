@@ -54,6 +54,7 @@ import com.microproject.job.JobRunnable;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.WorkBoard;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.NormalTask;
@@ -137,7 +138,7 @@ public class MpoFileImporter extends FileImporter {
 	private static final java.util.List<String> ACTIVE_SIDECAR_BASELINES = java.util.List.of(
 		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
-		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY,
+		WorkBoardCodec.ENTRY, MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY,
 		MpoProjectSummaryVisibility.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	// This historical MSPDI snapshot contains contradictory calendar definitions.
@@ -610,6 +611,9 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		if (entries.containsKey(WorkBoardCodec.ENTRY) || project.findTransientDocumentState(WorkBoard.class) != null)
+			project.getOrCreateTransientDocumentState(WorkBoard.class, WorkBoard::new)
+					.replace(WorkBoardCodec.decode(entries.get(WorkBoardCodec.ENTRY)));
 		Mpp14SourceData.loadViews(project, entries.get(MPP_VIEWS_ENTRY));
 		MpoMppDocumentFields.restore(project, entries.get(MpoMppDocumentFields.ENTRY));
 		MpoMppResourceFields.restore(project, entries.get(MpoMppResourceFields.ENTRY));
@@ -1377,6 +1381,9 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] projectFields = MpoProjectFields.capture(writtenFields,
 			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
 		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
+		WorkBoard board = project.findTransientDocumentState(WorkBoard.class);
+		byte[] boardData = board == null ? null : WorkBoardCodec.encode(board.snapshot());
+		if (boardData != null) entries.put(WorkBoardCodec.ENTRY, boardData);
 		byte[] views = Mpp14SourceData.saveViews(project);
 		if (views != null) entries.put(MPP_VIEWS_ENTRY, views);
 		byte[] mppDocument = MpoMppDocumentFields.capture(project);
@@ -1386,7 +1393,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
 		if (externalDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, externalDates);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
-			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+			if (WorkBoardCodec.ENTRY.equals(extension.getKey()) || MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
 					|| MPP_VIEWS_ENTRY.equals(extension.getKey()) || MpoMppDocumentFields.ENTRY.equals(extension.getKey()) || MpoMppResourceFields.ENTRY.equals(extension.getKey())
 					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
 					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
@@ -1767,7 +1774,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
 				// The destination retains its own report presets. The conflict
 				// copy must describe the captured local project, not revive the remote slot.
-				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+				if (WorkBoardCodec.ENTRY.equals(entry.getKey()) || MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
 					|| MpoProjectFields.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
 					|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
