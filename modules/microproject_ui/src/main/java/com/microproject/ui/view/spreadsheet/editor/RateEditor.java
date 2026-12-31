@@ -92,6 +92,7 @@ public class RateEditor extends SimpleEditor {
 		try { // try parsing as currency
 			return format.parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
 		} catch (ParseException e) {
+			if (percent) return null; // read as a plain number, "50 junk" would mean 5000%
 		}
 		try { // try parsing as number
 			return NumberFormat.getNumberInstance().parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));

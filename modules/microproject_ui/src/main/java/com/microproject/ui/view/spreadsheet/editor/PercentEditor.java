@@ -24,18 +24,16 @@
 package com.microproject.ui.view.spreadsheet.editor;
 
 import java.awt.Component;
-import java.text.NumberFormat;
-import java.text.ParseException;
 
 import javax.swing.JTable;
 import javax.swing.JTextField;
 
 import com.microproject.datatype.PercentFormat;
+import com.microproject.field.FieldParseException;
+import com.microproject.field.FieldTextParser;
 
 public class PercentEditor extends SimpleEditor {
 	private static final long serialVersionUID = -3775962878202196011L;
-
-	// NumberFormat/DecimalFormat is not thread-safe; use a fresh instance per call (issue #184).
 
 	public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
 		JTextField result = (JTextField)super.getTableCellEditorComponent(table, value, isSelected, row, column);
@@ -45,30 +43,18 @@ public class PercentEditor extends SimpleEditor {
 		return result;
 	}
 
+	/**
+	 * A valid percentage as its ratio. Invalid text is handed to the model as typed, so it is refused there
+	 * exactly like the same text pasted or set on the field; the range is the field's to check.
+	 */
 	public Object getCellEditorValue() {
 		String text = component.getText();
-		if (text == null)
-			return null;
-		text = com.microproject.util.FullWidthInput.normalize(text).trim();
-		if (text.length() == 0)
+		if (text == null || text.isBlank())
 			return null;
 		try {
-			Number parsed;
-			if (text.indexOf('%') >= 0) {
-				parsed = (Number)PercentFormat.getInstance().parseObject(text);
-			} else {
-				parsed = NumberFormat.getNumberInstance().parse(text);
-				double value = parsed.doubleValue();
-				parsed = Double.valueOf(value / 100.0D);
-			}
-			double value = parsed.doubleValue();
-			if (value < 0.0D)
-				value = 0.0D;
-			if (value > 1.0D)
-				value = 1.0D;
-			return Double.valueOf(value);
-		} catch (ParseException e) {
-			return null;
+			return FieldTextParser.parsePercentText(text);
+		} catch (FieldParseException e) {
+			return text;
 		}
 	}
 }

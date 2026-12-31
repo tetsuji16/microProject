@@ -159,7 +159,11 @@ public final class FieldTextParser {
 	public static Object parseInput(Object value, boolean percentField, Class<?> externalType,
 			FieldContext context, Supplier<String> errorMessage) throws FieldParseException {
 		if (value instanceof String text && percentField && !text.isBlank())
-			value = parsePercentText(text); // same rules as the edited cell: "50" and "50%" both mean 50%
+			try {
+				value = parsePercentText(text); // same rules as the edited cell: "50" and "50%" both mean 50%
+			} catch (FieldParseException e) {
+				throw new FieldParseException(errorMessage.get()); // not the parser's exception text
+			}
 		if (value instanceof String && externalType != null) // do a first pass, converting say, from string to Duration
 			value = FieldConverter.convert(value, externalType, context);
 		if (value == null)

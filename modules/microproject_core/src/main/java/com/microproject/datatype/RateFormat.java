@@ -144,11 +144,13 @@ public class RateFormat extends Format implements TimeUnit {
 				
 		Number numberResult = null;
 		if (percent) {
-			numberResult = percentFormat().parse(rateString,pos);
-			if (numberResult == null) {
-				numberResult = numberFormat().parse(rateString,pos);
-				if (numberResult != null)
-					numberResult = Double.valueOf(numberResult.doubleValue() / 100.0D);
+			int start = pos.getIndex();
+			numberResult = PercentFormat.parsePercent(rateString, pos);
+			if (numberResult != null && !rateString.substring(pos.getIndex()).isBlank()) {
+				// "50 junk" is not 50%
+				pos.setErrorIndex(pos.getIndex());
+				pos.setIndex(start);
+				numberResult = null;
 			}
 			if (numberResult == null)
 				return null;

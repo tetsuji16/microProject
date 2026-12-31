@@ -38,6 +38,7 @@ import com.microproject.configuration.Settings;
 import com.microproject.datatype.PercentFormat;
 import com.microproject.datatype.Rate;
 import com.microproject.field.Field;
+import com.microproject.field.FieldTextParser;
 import com.microproject.field.Range;
 import com.microproject.util.MathUtils;
 
@@ -118,12 +119,14 @@ public class SpinEditor extends SimpleEditor {
 		JSpinner.NumberEditor editor = (NumberEditor) spinner.getEditor();
 		Object value = null;
 		if (field.isPercent()) {
-			value = PercentFormat.getInstance().parseObject(com.microproject.util.FullWidthInput.normalize(editor.getTextField().getText()));
+			value = FieldTextParser.parseWholeText(PercentFormat.getInstance(),
+					com.microproject.util.FullWidthInput.normalize(editor.getTextField().getText()));
 //	JSpinner screws up and sometimes adds a small fraction to the value.  Round it to get rid of it.  Example, 15% shows up with a miniscule .000000000000000002 at the end
 			value = Double.valueOf(MathUtils.roundToDecentPrecision(((Number) value).doubleValue()));
 		}
 		else
-			value = NumberFormat.getInstance(Locale.getDefault()).parseObject(com.microproject.util.FullWidthInput.normalize(editor.getTextField().getText()));
+			value = FieldTextParser.parseWholeText(NumberFormat.getInstance(Locale.getDefault()),
+					com.microproject.util.FullWidthInput.normalize(editor.getTextField().getText()));
 		if (field.isRate())
 			value = new Rate(((Number)value).doubleValue());
 		return value;
