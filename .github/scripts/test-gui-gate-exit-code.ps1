@@ -196,6 +196,49 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
   Write-Host 'Exact GUI coverage evidence passed the named success and fail-closed cases.'
 }
 
+function Test-GermanLocaleReceipt([string]$runnerScript, [string]$root) {
+  $tokens = $null
+  $parseErrors = $null
+  $runnerAst = [System.Management.Automation.Language.Parser]::ParseFile($runnerScript, [ref]$tokens, [ref]$parseErrors)
+  if ($parseErrors.Count -ne 0) { throw "Cannot parse GUI gate: $parseErrors" }
+  $function = $runnerAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-GermanLocaleEvidence'
+  }, $true)
+  . ([scriptblock]::Create($function.Extent.Text))
+  $marker = '[GUI_REQUIRED_GERMAN_LOCALE] language=de country=DE default=de-DE display=de-DE format=de-DE'
+  $path = Join-Path $root 'german-locale-report.xml'
+  function Invoke-LocaleCase([string]$text, [bool]$expectSuccess) {
+    Set-Content -LiteralPath $path -Value "<testsuite><system-out>$text</system-out></testsuite>" -Encoding utf8
+    try {
+      Assert-GermanLocaleEvidence @((Get-Item -LiteralPath $path))
+    } catch {
+      if (-not $expectSuccess -and $_.Exception.Message -like 'GUI gate lacks exact German startup locale evidence*') { return }
+      throw
+    }
+    if (-not $expectSuccess) { throw "German locale evidence unexpectedly accepted: $text" }
+  }
+  Invoke-LocaleCase $marker $true
+  Invoke-LocaleCase '' $false
+  Invoke-LocaleCase ($marker.Replace('country=DE', 'country=US')) $false
+  Invoke-LocaleCase ($marker.Replace('format=de-DE', 'format=en-US')) $false
+  Invoke-LocaleCase ($marker + "`n" + $marker) $false
+  # Every selected class must emit its own runtime locale receipt, not just one matching report.
+  $second = Join-Path $root 'german-locale-second.xml'
+  Set-Content -LiteralPath $path -Value "<testsuite><system-out>$marker</system-out></testsuite>" -Encoding utf8
+  Set-Content -LiteralPath $second -Value '<testsuite><system-out>no locale receipt</system-out></testsuite>' -Encoding utf8
+  try {
+    Assert-GermanLocaleEvidence @((Get-Item -LiteralPath $path), (Get-Item -LiteralPath $second))
+  } catch {
+    if ($_.Exception.Message -like 'GUI gate lacks exact German startup locale evidence*') {
+      Write-Host 'German GUI locale evidence rejected absent, wrong-country, wrong-format, duplicate, and missing-class receipts.'
+      return
+    }
+    throw
+  }
+  throw 'German GUI locale evidence passed with a selected class missing its locale receipt.'
+}
+
 function Test-GuiProgressReport([string]$runnerScript) {
   $tokens = $null
   $parseErrors = $null
@@ -226,6 +269,7 @@ function Test-GuiProgressReport([string]$runnerScript) {
 try {
   Test-GuiProgressReport (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1')
   Test-ExactGuiEvidence (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
+  Test-GermanLocaleReceipt (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
   Test-GuiSelectorFile (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
   Invoke-ExitCodeCase 'success' @(':microproject_ui:tasks', '--max-workers=1', '--console=plain') $true
   Invoke-ExitCodeCase 'failure' @(':microproject_ui:no-such-gui-exit-code-test-task', '--console=plain') $false

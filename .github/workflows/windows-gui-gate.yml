@@ -1,7 +1,7 @@
 name: Windows GUI acceptance gate
 
 # The release GUI gate, split over several Windows runners at once (#2561). The full
-# suite runs as four Japanese 100% functional shards and one English 100% visual leg;
+# suite runs as four Japanese 100% functional shards, visual coverage, and one targeted German 100% leg;
 # the smoke suite runs on one runner. The Release workflow calls this workflow, and it
 # can be run on its own to check the gate on a commit without publishing anything.
 on:
@@ -56,6 +56,7 @@ jobs:
               [ordered]@{ leg = "functional-$_-of-$shardCount"; part = 'functional'; shard = $_; shard_count = $shardCount }
             })
             $legs += [ordered]@{ leg = 'visual'; part = 'visual'; shard = 0; shard_count = 0 }
+            $legs += [ordered]@{ leg = 'german'; part = 'german'; shard = 0; shard_count = 0 }
           } else {
             $legs = @([ordered]@{ leg = $suite; part = 'all'; shard = 0; shard_count = 0 })
           }

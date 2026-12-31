@@ -53,6 +53,7 @@ class GermanCoreLocalizationGuiAcceptanceTest {
 	@Test
 	void germanCoreViewsAndDialogsDisplayTranslatedLabels() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop required");
+		requireGermanLaneStartup();
 		Locale previous = Locale.getDefault(), format = Locale.getDefault(Locale.Category.FORMAT),
 			display = Locale.getDefault(Locale.Category.DISPLAY);
 		try {
@@ -130,6 +131,22 @@ class GermanCoreLocalizationGuiAcceptanceTest {
 			Locale.setDefault(Locale.Category.DISPLAY, display);
 			Messages.reset();
 		}
+	}
+
+	/** The fixed release lane must start in German, not silently switch an English/Japanese worker. */
+	static boolean requireGermanLaneStartup() {
+		if (!Boolean.getBoolean("microproject.gui.germanLane")) return false;
+		String language = System.getProperty("user.language"), country = System.getProperty("user.country");
+		Locale current = Locale.getDefault(), display = Locale.getDefault(Locale.Category.DISPLAY),
+			format = Locale.getDefault(Locale.Category.FORMAT);
+		assertEquals("de", language);
+		assertEquals("DE", country);
+		assertEquals(Locale.GERMANY, current);
+		assertEquals(Locale.GERMANY, display);
+		assertEquals(Locale.GERMANY, format);
+		System.out.printf("[GUI_REQUIRED_GERMAN_LOCALE] language=%s country=%s default=%s display=%s format=%s%n",
+			language, country, current.toLanguageTag(), display.toLanguageTag(), format.toLanguageTag());
+		return true;
 	}
 
 	private static int column(SpreadSheet sheet, String id) {

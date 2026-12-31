@@ -53,6 +53,7 @@ class GermanInvalidInputGuiAcceptanceTest {
 	@Test
 	void germanDateAndDurationValidationDialogsShowAcceptedExamples() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A physical desktop is required.");
+		boolean germanLane = GermanCoreLocalizationGuiAcceptanceTest.requireGermanLaneStartup();
 		Locale previous = Locale.getDefault();
 		Locale format = Locale.getDefault(Locale.Category.FORMAT);
 		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
@@ -86,6 +87,15 @@ class GermanInvalidInputGuiAcceptanceTest {
 				// Before #3851, 2.5 Tage was parsed as grouped 25 days. Keep this test independent by using an invalid suffix.
 				verifyInvalidCell(app, sheet, task, undo, "Field.duration", "2,5 unbekannt", "Message.invalidDuration",
 					new String[] {"Ungültige Dauer", "4h", "12d", "2 ed", "verstrichene Tage"}, "issue3738-duration");
+				if (germanLane) {
+					typeCell(app, sheet, "Field.duration", "2,5d");
+					long expectedMillis = Math.round(2.5 * project.getDurationDefaults().millisPerDay());
+					key(app.robot(), KeyEvent.VK_ENTER);
+					GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+						!sheet.isEditing() && task.getDurationMillis() == expectedMillis), "German decimal-comma duration did not commit");
+					GuiRunRecorder.step("german-valid-duration", java.util.Map.of("typed", "2,5d",
+						"actualMillis", task.getDurationMillis(), "expectedMillis", expectedMillis));
+				}
 			}
 		} finally {
 			Alert.setPresenter(null);
@@ -108,33 +118,8 @@ class GermanInvalidInputGuiAcceptanceTest {
 		long revision = project.getMutationState().revision();
 		boolean dirty = project.isGroupDirty();
 		int edits = undo.getEditNames().size();
-		int column = SwingUiDispatcher.callAndWait(() -> {
-			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
-			for (int c = 0; c < sheet.getColumnCount(); c++) {
-				var field = model.getFieldInViewColumn(c);
-				if (field != null && fieldId.equals(field.getId())) return c;
-			}
-			throw new AssertionError("Missing task sheet field " + fieldId);
-		});
-		Rectangle cell = SwingUiDispatcher.callAndWait(() -> {
-			Rectangle rectangle = sheet.getCellRect(0, column, true);
-			sheet.scrollRectToVisible(rectangle);
-			Point origin = sheet.getLocationOnScreen();
-			rectangle.translate(origin.x, origin.y);
-			return rectangle;
-		});
+		typeCell(app, sheet, fieldId, input);
 		Robot robot = app.robot();
-		click(robot, cell);
-		key(robot, KeyEvent.VK_F2);
-		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> sheet.getEditingColumn() == column
-			&& sheet.getEditingRow() == 0 && sheet.getEditorComponent() != null), "physical F2 did not open " + fieldId);
-		robot.keyPress(KeyEvent.VK_CONTROL);
-		key(robot, KeyEvent.VK_A);
-		robot.keyRelease(KeyEvent.VK_CONTROL);
-		for (char ch : input.toCharArray()) key(robot, KeyEvent.getExtendedKeyCodeForChar(ch));
-		assertEquals(input, SwingUiDispatcher.callAndWait(() -> UiComponentWalker.flatten(sheet.getEditorComponent()).stream()
-			.filter(JTextComponent.class::isInstance).map(JTextComponent.class::cast).map(JTextComponent::getText)
-			.findFirst().orElseThrow()), "physical typed input");
 		// A real modal warning enters a nested event loop. Do not invoke the editor directly.
 		key(robot, KeyEvent.VK_ENTER);
 		AtomicReference<JDialog> visible = new AtomicReference<>();
@@ -170,6 +155,36 @@ class GermanInvalidInputGuiAcceptanceTest {
 		assertEquals(revision, project.getMutationState().revision());
 		assertEquals(dirty, project.isGroupDirty());
 		assertEquals(edits, undo.getEditNames().size());
+	}
+
+	private static void typeCell(GuiProjectWindow app, SpreadSheet sheet, String fieldId, String input) throws Exception {
+		int column = SwingUiDispatcher.callAndWait(() -> {
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			for (int c = 0; c < sheet.getColumnCount(); c++) {
+				var field = model.getFieldInViewColumn(c);
+				if (field != null && fieldId.equals(field.getId())) return c;
+			}
+			throw new AssertionError("Missing task sheet field " + fieldId);
+		});
+		Rectangle cell = SwingUiDispatcher.callAndWait(() -> {
+			Rectangle rectangle = sheet.getCellRect(0, column, true);
+			sheet.scrollRectToVisible(rectangle);
+			Point origin = sheet.getLocationOnScreen();
+			rectangle.translate(origin.x, origin.y);
+			return rectangle;
+		});
+		Robot robot = app.robot();
+		click(robot, cell);
+		key(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> sheet.getEditingColumn() == column
+			&& sheet.getEditingRow() == 0 && sheet.getEditorComponent() != null), "physical F2 did not open " + fieldId);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		key(robot, KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (char ch : input.toCharArray()) key(robot, KeyEvent.getExtendedKeyCodeForChar(ch));
+		assertEquals(input, SwingUiDispatcher.callAndWait(() -> UiComponentWalker.flatten(sheet.getEditorComponent()).stream()
+			.filter(JTextComponent.class::isInstance).map(JTextComponent.class::cast).map(JTextComponent::getText)
+			.findFirst().orElseThrow()), "physical typed input");
 	}
 
 	private static void key(Robot robot, int key) {

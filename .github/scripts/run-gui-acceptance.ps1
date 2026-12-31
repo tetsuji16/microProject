@@ -6,14 +6,14 @@
   [ValidateSet('keytips', 'task-form', 'ribbon-visual')]
   [string[]]$FocusedRibbonMatrix,
   [switch]$JapaneseImeOnly,
-  [ValidateSet('ja', 'en')]
+  [ValidateSet('ja', 'en', 'de')]
   [string]$Locale = 'ja',
   [ValidateSet('1.0', '1.25', '1.5')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate,
-  # 'functional' runs only Step 1 and 'visual' only Step 2, so the full suite can run
-  # on several Windows runners at once (#2561). 'all' runs both steps in order.
-  [ValidateSet('all', 'functional', 'visual')]
+  # The full suite can run functional, visual, and German parts on separate Windows runners.
+  # 'all' runs them in order. The German part is a small named acceptance contract.
+  [ValidateSet('all', 'functional', 'visual', 'german')]
   [string]$Part = 'all',
   # Step 1 of the full suite can be split by class: run part $Shard of $ShardCount.
   [int]$Shard = 0,
@@ -573,7 +573,37 @@ function New-GuiTestSelectorFile([string]$artifactDirectory, [string[]]$required
   return $selectorFile
 }
 
-function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests, [switch]$FileSelectors) {
+# Only called after the fresh, exact named JUnit receipts have passed.
+function Assert-GermanLocaleEvidence([System.IO.FileInfo[]]$resultFiles) {
+  if (@($resultFiles).Count -eq 0) { throw 'GUI gate lacks exact German startup locale evidence: no reports.' }
+  $marker = '[GUI_REQUIRED_GERMAN_LOCALE] language=de country=DE default=de-DE display=de-DE format=de-DE'
+  foreach ($resultFile in $resultFiles) {
+    [xml]$report = Get-Content -LiteralPath $resultFile.FullName -Raw
+    $lines = @($report.SelectNodes("//*[local-name()='system-out']") |
+      ForEach-Object { ([string]$_.InnerText) -split "`r?`n" })
+    $observed = @($lines | Where-Object { $_.StartsWith('[GUI_REQUIRED_GERMAN_LOCALE]', [StringComparison]::Ordinal) })
+    if ($observed.Count -ne 1 -or $observed[0] -cne $marker) {
+      throw "GUI gate lacks exact German startup locale evidence in $($resultFile.Name)."
+    }
+  }
+}
+
+function Invoke-GermanGuiGate {
+  $required = @(
+    'com.microproject.ui.frame.GermanCoreLocalizationGuiAcceptanceTest.germanCoreViewsAndDialogsDisplayTranslatedLabels',
+    'com.microproject.ui.frame.GermanInvalidInputGuiAcceptanceTest.germanDateAndDurationValidationDialogsShowAcceptedExamples',
+    'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels'
+  )
+  $argsForGerman = @(
+    ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+    '-PguiTestLocale=de', '-PguiTestUiScale=1.0', '-PguiTestSuite=full', '-PguiTestGermanLane=true'
+  )
+  Write-Host 'German release coverage: de-DE 100%, core views, task input, and saved-language rebuild.'
+  Invoke-GuiGate 'german-de-100' $argsForGerman 1200 -requiredTests $required -FileSelectors -RequireGermanLocale
+}
+
+function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests, [switch]$FileSelectors, [switch]$RequireGermanLocale) {
+  if ($RequireGermanLocale -and -not $requiredTests) { throw 'The German lane requires exact named test evidence.' }
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
     Minimize-HostedRunnerConsole
@@ -706,6 +736,7 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($requiredTests) {
     try {
       Assert-ExactGuiTestEvidence $label $resultFiles $requiredTests $invocationStartedUtc
+      if ($RequireGermanLocale) { Assert-GermanLocaleEvidence $resultFiles }
     } catch {
       Save-GuiFailureScreenshot $label
       throw
@@ -953,6 +984,11 @@ try {
     return
   }
 
+  if ($Part -eq 'german') {
+    Invoke-GermanGuiGate
+    return
+  }
+
   if ($Part -ne 'visual') {
     Write-Host "GUI acceptance Step 1/2: run the '$Suite' suite at 100% (ja)."
     try {
@@ -1154,6 +1190,7 @@ try {
       }
     }
   }
+  if ($Suite -eq 'full' -and $Part -eq 'all') { Invoke-GermanGuiGate }
 } finally {
   Complete-GuiAcceptanceCleanup
 }

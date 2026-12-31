@@ -276,6 +276,12 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	}
     val guiTestLocale = providers.gradleProperty("guiTestLocale").orElse("ja").get()
     val guiTestUiScale = providers.gradleProperty("guiTestUiScale").orNull
+    val guiTestGermanLane = providers.gradleProperty("guiTestGermanLane").orElse("false").get().toBoolean()
+    require(!guiTestGermanLane || (guiTestLocale == "de" && guiTestUiScale == "1.0")) {
+        "The German release lane requires de-DE at 100%."
+    }
+    inputs.property("guiTestGermanLane", guiTestGermanLane)
+    systemProperty("microproject.gui.germanLane", guiTestGermanLane.toString())
     val guiTestArtifactsDir = providers.gradleProperty("guiTestArtifactsDir")
         .orElse(layout.buildDirectory.dir("reports/guiTest-artifacts").map { it.asFile.absolutePath }).get()
     val guiTestInvocationId = "${System.currentTimeMillis()}-${ProcessHandle.current().pid()}"
@@ -287,7 +293,19 @@ fun Test.configureGuiRun(onlyClass: String?) {
     inputs.property("guiTestArtifactsDir", guiTestArtifactsDir)
     inputs.property("guiTestContentionMarker", guiTestContentionMarker)
     systemProperty("user.language", guiTestLocale)
-    systemProperty("user.country", if (guiTestLocale == "ja") "JP" else "US")
+    systemProperty("user.country", when (guiTestLocale) {
+        "ja" -> "JP"
+        "de" -> "DE"
+        else -> "US"
+    })
+    // Windows can report different display and regional-format locales. The German test
+    // selection requests both; leave the established Japanese/English worker setup intact.
+    if (guiTestLocale == "de") {
+        systemProperty("user.language.display", "de")
+        systemProperty("user.country.display", "DE")
+        systemProperty("user.language.format", "de")
+        systemProperty("user.country.format", "DE")
+    }
     if (guiTestUiScale != null)
         systemProperty("sun.java2d.uiScale", guiTestUiScale)
     inputs.property("guiTestFocusedRibbonMatrix", guiTestFocusedRibbonMatrix)

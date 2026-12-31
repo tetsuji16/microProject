@@ -53,7 +53,8 @@ import com.microproject.util.Environment;
 class UsabilityLocaleRebuildGuiAcceptanceTest {
 	private enum Language {
 		EN(Locale.US, "en_US", "Preferences", "Language", "Apply", "Cancel", "Current start"),
-		JA(Locale.JAPAN, "ja_JP", "環境設定", "言語", "適用", "キャンセル", "現在の開始日");
+		JA(Locale.JAPAN, "ja_JP", "環境設定", "言語", "適用", "キャンセル", "現在の開始日"),
+		DE(Locale.GERMANY, "de_DE", "Einstellungen", "Sprache", "Übernehmen", "Abbrechen", "Aktueller Start");
 
 		final Locale locale;
 		final String code, title, category, apply, cancel, levelingHeader;
@@ -75,6 +76,7 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 	@Test
 	void savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for the real language route.");
+		boolean germanLane = GermanCoreLocalizationGuiAcceptanceTest.requireGermanLaneStartup();
 		Locale original = Locale.getDefault();
 		Locale originalDisplay = Locale.getDefault(Locale.Category.DISPLAY);
 		Locale originalFormat = Locale.getDefault(Locale.Category.FORMAT);
@@ -86,13 +88,13 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 		boolean previousLook = Environment.isNewLook();
 		RibbonDisplayMode previousRibbonMode = RibbonDisplayPreferences.load();
 		MainRibbonFrame[] windows = new MainRibbonFrame[1];
-		Language saved = "ja".equals(original.getLanguage()) ? Language.EN : Language.JA;
+		Language saved = germanLane ? Language.DE : ("ja".equals(original.getLanguage()) ? Language.EN : Language.JA);
 		try {
 			store.put("locale", saved.code);
 			store.flush();
 			// Resolve the saved locale using the same configuration lookup as cold startup.
 			Locale.setDefault(ConfigurationFile.getLocale());
-			assertEquals(saved.locale, Locale.getDefault(), "the saved language must override the JVM startup language");
+			assertEquals(saved.locale, Locale.getDefault(), "cold configuration must resolve the saved language");
 			Environment.setNewLook(true);
 			RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 			// The cold configuration coordinator must run off the EDT; the frame factory runs on it.
