@@ -123,6 +123,31 @@ class MspdiOwnerBaselineRowTest {
 		Project project = importMspdi(xml(rows(RESOURCE_TYPES), rows(TASK_TYPES), ""));
 		assertEquals(List.of(), task(project).getImportedBaselinePeriods());
 		assertEquals(List.of(), resource(project).getImportedBaselinePeriods());
+		assertEquals(List.of(lost("Assignment baseline task, Baseline test resource")),
+			warnings(xml(rows(RESOURCE_TYPES), rows(TASK_TYPES), "")));
+	}
+
+	/** The model has no project summary task, so its rows cannot be kept; the user is told. */
+	@Test
+	void projectSummaryRowsAreReported() throws Exception {
+		String summary = "<Tasks><Task><UID>0</UID><ID>0</ID><Name>Whole project</Name><OutlineNumber>0</OutlineNumber><OutlineLevel>0</OutlineLevel>%s</Task>";
+		String kept = xml(rows(TASK_TYPES), rows(RESOURCE_TYPES), "");
+		assertEquals(List.of(lost("Whole project")), warnings(kept.replace("<Tasks>",
+			summary.formatted(row("18", START, FINISH, "2", "PT1H0M0S")))));
+		assertEquals(List.of(), warnings(kept.replace("<Tasks>",
+			summary.formatted(row("18", START, FINISH, "2", "PT0H0M0S")))));
+	}
+
+	private static String lost(String names) {
+		return java.text.MessageFormat.format(
+			com.microproject.i18n.Messages.getString("Message.baselinePeriodsNotImported"), names);
+	}
+
+	private static List<String> warnings(String xml) throws Exception {
+		var importer = new com.microproject.exchange.mpx.MspImporter();
+		importer.importProject(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), "xml",
+			(progress, label) -> {});
+		return importer.getImportWarnings();
 	}
 
 	@Test
