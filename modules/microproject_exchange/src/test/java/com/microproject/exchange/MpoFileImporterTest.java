@@ -9160,8 +9160,8 @@ class MpoFileImporterTest {
 				137.5D / com.microproject.datatype.Duration.timeUnitFactor(com.microproject.datatype.TimeUnit.HOURS),
 				com.microproject.datatype.TimeUnit.HOURS), null,
 			com.microproject.node.model.NodeModel.NORMAL);
-		long futureEffectiveDate = java.time.LocalDate.of(2027, 1, 1).atStartOfDay(java.time.ZoneOffset.UTC)
-			.toInstant().toEpochMilli();
+		long futureEffectiveDate = Math.max(com.microproject.util.DateTime.midnightToday(), com.microproject.util.DateTime.dayFloor(original.getFinishDate()))
+			+ java.time.Duration.ofDays(365).toMillis();
 		com.microproject.model.costing.CostRate futureDefaultRate = (com.microproject.model.costing.CostRate)
 			resource.getCostRateTable(0).newValueObject(futureEffectiveDate);
 		futureDefaultRate.setStandardRate(new com.microproject.datatype.Rate(
