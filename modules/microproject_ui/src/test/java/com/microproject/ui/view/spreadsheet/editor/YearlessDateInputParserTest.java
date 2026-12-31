@@ -65,6 +65,19 @@ class YearlessDateInputParserTest {
 	}
 
 	@Test
+	void dialogDateFieldUsesTheUsersCurrentYear() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var field = new com.microproject.ui.dialog.util.MicroProjectDateField(DateTime.dateFormatInstance("yyyy/MM/dd"));
+			int before = java.time.LocalDate.now().getYear();
+			field.getTextField().setText("12/14");
+			var actual = field.getDateValue().toInstant();
+			int after = java.time.LocalDate.now().getYear();
+			org.junit.jupiter.api.Assertions.assertTrue(java.util.stream.IntStream.of(before, after).anyMatch(year ->
+				java.time.LocalDate.of(year, 12, 14).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().equals(actual)), actual::toString);
+		});
+	}
+
+	@Test
 	void dialogDateFieldDoesNotAcceptAYearOfMoreThanFourDigits() {
 		SimpleDateFormat format = new SimpleDateFormat("yyyy/MM/dd");
 		com.microproject.ui.dialog.util.MicroProjectDateField field = new com.microproject.ui.dialog.util.MicroProjectDateField(format);

@@ -106,6 +106,13 @@ class TaskEntryPointParityTest {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("entry-parity", undo), undo);
 		project.initialize(false, false);
+		// This matrix compares no-reference entry points to paste's intentional preceding-row
+		// reference. Give both the same civil year, even if a December weekend would initialize
+		// the project's first working day in January of the next year.
+		long start = java.time.LocalDate.of(java.time.LocalDate.now().getYear(), 6, 1)
+			.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
 		NormalTask a = createTask(project, "A");
 		NormalTask b = createTask(project, "B");
 		NormalTask c = createTask(project, "C");

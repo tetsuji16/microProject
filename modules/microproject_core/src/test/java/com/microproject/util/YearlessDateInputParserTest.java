@@ -45,6 +45,28 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class YearlessDateInputParserTest {
 	@Test
+	void yearlessDateWithoutReferenceUsesTheLocalYearAtBothSidesOfNewYear() throws Exception {
+		var instant = java.time.Instant.parse("2026-12-31T16:00:00Z");
+		var japan = java.time.Clock.fixed(instant, java.time.ZoneId.of("Asia/Tokyo"));
+		var utc = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC);
+		var late = java.time.Instant.parse("2027-01-01T02:00:00Z");
+		var newYork = java.time.Clock.fixed(late, java.time.ZoneId.of("America/New_York"));
+		var format = DateTime.dateFormatInstance("yyyy/MM/dd");
+		assertEquals(DateTime.calendarInstance(2027, Calendar.DECEMBER, 14).getTime(),
+			YearlessDateInputParser.parse("12/14", format, null, japan));
+		assertEquals(DateTime.calendarInstance(2026, Calendar.DECEMBER, 14).getTime(),
+			YearlessDateInputParser.parse("12/14", format, null, utc));
+		assertEquals(DateTime.calendarInstance(2026, Calendar.DECEMBER, 14).getTime(),
+			YearlessDateInputParser.parse("12/14", format, null, newYork));
+
+		Date previous = DateTime.calendarInstance(2030, Calendar.JUNE, 3).getTime();
+		assertEquals(DateTime.calendarInstance(2030, Calendar.JUNE, 6).getTime(),
+			YearlessDateInputParser.parse("6/6", format, previous, japan));
+		assertEquals(DateTime.calendarInstance(2026, Calendar.DECEMBER, 14).getTime(),
+			YearlessDateInputParser.parse("2026/12/14", format, null, japan));
+	}
+
+	@Test
 	void parsesMonthDayUsingReferenceYearWhenDateIsInThePast() throws Exception {
 		Date reference = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime();
 		Date parsed = YearlessDateInputParser.parse("2/2", new SimpleDateFormat("yyyy/MM/dd"), reference);

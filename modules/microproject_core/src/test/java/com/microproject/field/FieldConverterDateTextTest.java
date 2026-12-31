@@ -127,6 +127,15 @@ class FieldConverterDateTextTest {
 		assertEquals(gmtDay(sheet), gmtDay(dialog), text);
 	}
 
+	@org.junit.jupiter.api.Test
+	void dialogYearlessInputUsesTheUsersCurrentYear() throws Exception {
+		// Independent civil-date oracle, not the parser's own clock helper.
+		int before = LocalDate.now().getYear();
+		LocalDate actual = gmtDay((Date) FieldConverter.convert("12/14", Date.class, null));
+		int after = LocalDate.now().getYear();
+		org.junit.jupiter.api.Assertions.assertTrue(actual.equals(LocalDate.of(before, 12, 14)) || actual.equals(LocalDate.of(after, 12, 14)), actual::toString);
+	}
+
 	private static LocalDate gmtDay(Date date) {
 		return Instant.ofEpochMilli(date.getTime()).atOffset(ZoneOffset.UTC).toLocalDate();
 	}
