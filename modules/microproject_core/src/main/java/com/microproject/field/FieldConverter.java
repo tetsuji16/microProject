@@ -432,7 +432,7 @@ public class FieldConverter  {
 				return Money.getInstance(num);
 			} else if (value instanceof String moneyText) {
 				try {
-					return Money.getFormat(false).parseObject(moneyText);
+					return FieldTextParser.parseWholeText(Money.getFormat(false), moneyText);
 				} catch (ParseException e) {
 					throw new ConversionException(Messages.getString("Message.invalidDuration"));
 				}

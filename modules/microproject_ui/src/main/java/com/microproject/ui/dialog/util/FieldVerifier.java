@@ -199,7 +199,7 @@ public class FieldVerifier extends InputVerifier {
 							newValue = null;
 						}
 					} else {
-						newValue = field.getFormat().parseObject(FullWidthInput.normalize(text));
+						newValue = com.microproject.field.FieldTextParser.parseWholeText(field.getFormat(), FullWidthInput.normalize(text));
 					}
 				} catch (ParseException e1) {
 					exception = new FieldParseException(field.syntaxErrorForField());
