@@ -119,6 +119,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.key.HasKey;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.snapshot.DataSnapshot;
 import com.microproject.schedule.BarClosure;
@@ -1899,10 +1900,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			selection, rollupOptions == null ? BaselineRollupOptions.NONE : rollupOptions);
 		Integer slot = Integer.valueOf(baselineNumber);
 		for (NormalTask task : scope.affectedTasks()) {
-			if (task.getSnapshot(slot) != null) return true;
+			if (task.getSnapshot(slot) != null
+					|| !ImportedBaselinePeriod.ofSlot(task.getImportedBaselinePeriods(), baselineNumber).isEmpty()) return true;
 			for (Object association : task.getAssignments()) {
 				if (association instanceof Assignment assignment
-						&& assignment.getImportedBaselineValues(baselineNumber) != null) return true;
+						&& (assignment.getImportedBaselineValues(baselineNumber) != null
+							|| assignment.getResource() instanceof ResourceImpl resource
+								&& !ImportedBaselinePeriod.ofSlot(resource.getImportedBaselinePeriods(), baselineNumber).isEmpty()))
+					return true;
 			}
 		}
 		return false;
@@ -1916,6 +1921,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private SnapshotState captureSnapshotState(Object snapshotId, boolean entireProject, List<?> selection) {
 		Iterator<?> tasks = getSnapshotIterator(snapshotId, entireProject, selection);
 		ArrayList<SnapshotTaskState> taskStates = new ArrayList<>();
+		Map<ResourceImpl, List<ImportedBaselinePeriod>> resourcePeriods = new IdentityHashMap<>();
 		boolean capturesImportedBaselineValues = isBaselineSlot(snapshotId);
 		if (tasks != null) {
 			while (tasks.hasNext()) {
@@ -1923,18 +1929,26 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				if (!(value instanceof NormalTask task)) continue;
 				DataSnapshot snapshot = task.getSnapshot(snapshotId);
 				Map<Assignment, Assignment.BaselineValues> importedValues = new HashMap<>();
+				List<ImportedBaselinePeriod> taskPeriods = List.of();
 				if (capturesImportedBaselineValues) {
+					int slot = (Integer) snapshotId;
+					taskPeriods = ImportedBaselinePeriod.ofSlot(task.getImportedBaselinePeriods(), slot);
 					for (Object assignmentValue : task.getAssignments()) {
 						Assignment assignment = (Assignment) assignmentValue;
-						Assignment.BaselineValues baselineValues = assignment.getImportedBaselineValues((Integer) snapshotId);
+						Assignment.BaselineValues baselineValues = assignment.getImportedBaselineValues(slot);
 						if (baselineValues != null) importedValues.put(assignment, baselineValues);
+						if (assignment.getResource() instanceof ResourceImpl resource) {
+							List<ImportedBaselinePeriod> periods =
+								ImportedBaselinePeriod.ofSlot(resource.getImportedBaselinePeriods(), slot);
+							if (!periods.isEmpty()) resourcePeriods.put(resource, periods);
+						}
 					}
 				}
 				taskStates.add(new SnapshotTaskState(task,
-					snapshot == null ? null : task.cloneSnapshot(snapshot), importedValues));
+					snapshot == null ? null : task.cloneSnapshot(snapshot), importedValues, taskPeriods));
 			}
 		}
-		return new SnapshotState(taskStates);
+		return new SnapshotState(taskStates, resourcePeriods);
 	}
 
 	private void restoreSnapshotState(Object snapshotId, SnapshotState state) {
@@ -1946,26 +1960,37 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				task.markTaskAsNeedingRecalculation();
 				task.setDirty(true);
 			}
-			if (isBaselineSlot(snapshotId))
+			if (isBaselineSlot(snapshotId)) {
 				taskState.importedBaselineValues.forEach((assignment, values) ->
 					assignment.restoreImportedBaselineValues((Integer) snapshotId, values));
+				task.setImportedBaselinePeriods(ImportedBaselinePeriod.replaceSlot(task.getImportedBaselinePeriods(),
+					(Integer) snapshotId, taskState.baselinePeriods));
+			}
 		}
+		// After every task: replacing a task baseline drops the rows of its resources.
+		state.resourcePeriods.forEach((resource, periods) -> resource.setImportedBaselinePeriods(
+			ImportedBaselinePeriod.replaceSlot(resource.getImportedBaselinePeriods(), (Integer) snapshotId, periods)));
 		fireCurrentBaselineRowState(snapshotId);
 	}
 
 	private record SnapshotTaskState(NormalTask task, DataSnapshot snapshot,
-		Map<Assignment, Assignment.BaselineValues> importedBaselineValues) {
+		Map<Assignment, Assignment.BaselineValues> importedBaselineValues,
+		List<ImportedBaselinePeriod> baselinePeriods) {
 	}
 
 	private static final class SnapshotState {
 		private final List<SnapshotTaskState> tasks;
+		private final Map<ResourceImpl, List<ImportedBaselinePeriod>> resourcePeriods;
 
-		private SnapshotState(List<SnapshotTaskState> tasks) {
+		private SnapshotState(List<SnapshotTaskState> tasks,
+				Map<ResourceImpl, List<ImportedBaselinePeriod>> resourcePeriods) {
 			this.tasks = tasks;
+			this.resourcePeriods = resourcePeriods;
 		}
 
 		private boolean hasRestorableState() {
-			return tasks.stream().anyMatch(task -> task.snapshot != null || !task.importedBaselineValues.isEmpty());
+			return !resourcePeriods.isEmpty() || tasks.stream().anyMatch(task -> task.snapshot != null
+				|| !task.importedBaselineValues.isEmpty() || !task.baselinePeriods.isEmpty());
 		}
 
 	}
