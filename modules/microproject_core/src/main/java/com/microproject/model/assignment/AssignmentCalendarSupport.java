@@ -23,8 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.assignment;
 
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 
@@ -72,24 +70,12 @@ final class AssignmentCalendarSupport {
 				// the task schedulable, so do not block startup/session restore with a
 				// modal error before the user can inspect or save the repaired project.
 				if (!Environment.isImporting())
-					notifyInvalidIntersection(task);
+					notifyInvalidIntersection((NormalTask) task);
 				return task.getEffectiveWorkCalendar();
 			}
 		}
 		return detail.getIntersectionCalendar();
 	}
-
-	/**
-	 * Per-session one-shot guard: a task is warned about an invalid calendar
-	 * intersection at most once. The alert used to be raised directly inside this
-	 * scheduling/render path; because the task keeps re-resolving on every recompute
-	 * ({@code invalidateAssignmentCalendar()} resets the intersection calendar to
-	 * null) and the modal dialog re-entered the same code on dismiss, the warning
-	 * re-appeared in an endless OK-loop that froze the UI (issue #346). The guard
-	 * breaks that loop, and the default notifier defers the modal to the EDT so it
-	 * never blocks or re-enters the scheduling pass that called {@link #resolve}.
-	 */
-	private static final Set<Task> warnedTasks = ConcurrentHashMap.newKeySet();
 
 	/**
 	 * Override seam for the actual notification. Production default raises a modal
@@ -98,18 +84,24 @@ final class AssignmentCalendarSupport {
 	 */
 	static Consumer<Task> notifier = AssignmentCalendarNotifications::notifyInvalidIntersection;
 
-	/** Clears the one-shot warning history. Package-private: used by tests. */
-	static void resetWarningHistory() {
-		warnedTasks.clear();
-	}
-
 	/** Restores the default notification behavior. Package-private: used by tests. */
 	static void resetNotifier() {
 		notifier = AssignmentCalendarNotifications::notifyInvalidIntersection;
 	}
 
-	private static void notifyInvalidIntersection(Task task) {
-		if (warnedTasks.add(task)) {
+	/**
+	 * A task is warned about an invalid calendar intersection at most once. The
+	 * alert used to be raised directly inside this scheduling/render path; because
+	 * the task keeps re-resolving on every recompute
+	 * ({@code invalidateAssignmentCalendar()} resets the intersection calendar to
+	 * null) and the modal dialog re-entered the same code on dismiss, the warning
+	 * re-appeared in an endless OK-loop that froze the UI (issue #346). The mark on
+	 * the task breaks that loop, and the default notifier defers the modal to the
+	 * EDT so it never blocks or re-enters the scheduling pass that called
+	 * {@link #resolve}.
+	 */
+	private static void notifyInvalidIntersection(NormalTask task) {
+		if (task.claimInvalidCalendarWarning()) {
 			notifier.accept(task);
 		}
 	}
