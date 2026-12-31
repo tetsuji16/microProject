@@ -387,7 +387,7 @@ class CostResourceAmountImportTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = { "01", "+0002", "016", "-6", "", "  " })
+    @org.junit.jupiter.params.provider.ValueSource(strings = { "01", "+0002", "011", "-6", "", "  " })
     void otherTimephasedTypesKeepTheAuthoredManualTotal(String type, @TempDir Path directory) throws Exception {
         Path xml = directory.resolve("manual.xml");
         java.nio.file.Files.writeString(xml, manualActualCostXml(type));
