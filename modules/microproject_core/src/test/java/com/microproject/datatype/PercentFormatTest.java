@@ -55,6 +55,19 @@ class PercentFormatTest {
 		in(locale, () -> assertThrows(FieldParseException.class, () -> FieldTextParser.parsePercentText(text), text));
 	}
 
+	/** Rate columns such as Max. Units read percentages by the same rule. */
+	@ParameterizedTest
+	@CsvSource({ "de-DE", "en-US", "ja-JP" })
+	void percentRatesRefuseTrailingJunk(String locale) throws Exception {
+		in(locale, () -> {
+			var format = RateFormat.getInstance(null, false, true, true);
+			assertEquals(0.5D, ((Rate) format.parseObject("50 %")).getValue(), 1e-9);
+			assertEquals(0.5D, ((Rate) format.parseObject("+50")).getValue(), 1e-9);
+			for (String bad : new String[] { "50 junk", "50%%", "50 % extra", "junk" })
+				assertThrows(java.text.ParseException.class, () -> format.parseObject(bad), bad);
+		});
+	}
+
 	@ParameterizedTest
 	@CsvSource({ "de-DE,50\u00a0%", "en-US,50%", "ja-JP,50%" })
 	void displayedTextIsUnchanged(String locale, String expected) throws Exception {
