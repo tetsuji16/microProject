@@ -148,7 +148,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
  * @param resource
  */	
 	void replaceResourceAndUnits(double units, Resource resource) {
-		this.resource = resource;
+		setResource(resource);
 		setUnits(units);
 	}
 	
@@ -1290,9 +1290,11 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
         return overtimeWork;
     }
     public void setResource(Resource resource) {
+        if (this.resource != resource) intersectionCalendar = null; // cached for the previous pair
         this.resource = resource;
     }
     public void setTask(Task task) {
+        if (this.task != task) intersectionCalendar = null;
         this.task = task;
     }
 
