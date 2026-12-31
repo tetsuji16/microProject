@@ -47,13 +47,14 @@ public class WorkingHours implements Cloneable, Serializable {
 	 */
 	long duration = 0;
 
-	WorkRange[] workRange = new WorkRange[Settings.CALENDAR_INTERVALS];
+	WorkRange[] workRange;
 	private static GregorianCalendar helper = DateTime.calendarInstance();;
 	
 	
 	@Override
 	public WorkingHours clone() {
-		WorkingHours newOne = new WorkingHours();
+		// Editable days keep their normal slot capacity, but a derived intersection can be wider.
+		WorkingHours newOne = new WorkingHours(Math.max(Settings.CALENDAR_INTERVALS, workRange.length));
 		for (int i = 0; i < workRange.length; i++) {
 			if (workRange[i] == null)
 				newOne.workRange[i] = null;
@@ -191,9 +192,21 @@ public class WorkingHours implements Cloneable, Serializable {
 	 * 
 	 */
 	public WorkingHours() {
-		super();
-		for (int i = 0; i < workRange.length; i++)
-			workRange[i] = null;
+		this(Settings.CALENDAR_INTERVALS);
+	}
+
+	private WorkingHours(int capacity) {
+		workRange = new WorkRange[capacity];
+	}
+
+	/**
+	 * Restores slots in a saved effective assignment calendar, not an editable day.
+	 * Two ordered sets of at most N disjoint work ranges can overlap in at most 2N-1 ranges.
+	 */
+	public static WorkingHours forSavedIntersection(int ranges) {
+		if (ranges < 0 || ranges > 2L * Settings.CALENDAR_INTERVALS - 1L)
+			throw new IllegalArgumentException("Invalid intersection range count: " + ranges);
+		return new WorkingHours(Math.max(Settings.CALENDAR_INTERVALS, ranges));
 	}
 	
 	/**

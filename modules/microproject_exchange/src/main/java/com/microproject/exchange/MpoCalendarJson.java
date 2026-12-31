@@ -8,6 +8,8 @@ package com.microproject.exchange;
 import java.io.IOException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
+import com.microproject.configuration.Settings;
+import com.microproject.util.DateTime;
 import com.microproject.model.calendar.CalendarDefinition;
 import com.microproject.model.calendar.CalendarRecurrence;
 import com.microproject.model.calendar.RecurringCalendarException;
@@ -105,10 +107,15 @@ final class MpoCalendarJson {
 	}
 
 	static WorkingCalendar readCalendar(JsonNode node) throws IOException {
-		return readCalendarDefinition(node, "baseline").copyForBaselineSnapshot();
+		return readCalendarDefinition(node, "baseline", true).copyForBaselineSnapshot();
 	}
 
 	static WorkingCalendar readCalendarDefinition(JsonNode node, String context) throws IOException {
+		return readCalendarDefinition(node, context, false);
+	}
+
+	private static WorkingCalendar readCalendarDefinition(JsonNode node, String context, boolean effective)
+			throws IOException {
 		JsonNode weekNode = node.path("week");
 		JsonNode exceptionsNode = node.path("exceptions");
 		JsonNode periodsNode = node.path("workWeeks");
@@ -122,8 +129,8 @@ final class MpoCalendarJson {
 		WorkingCalendar calendar = WorkingCalendar.getInstance();
 		calendar.setName(node.path("name").textValue());
 		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++)
-			calendar.setWeekDay(day, readCalendarDay(weekNode.get(day)));
-		for (JsonNode exception : exceptionsNode) calendar.addOrReplaceException(readCalendarDay(exception));
+			calendar.setWeekDay(day, readCalendarDay(weekNode.get(day), effective));
+		for (JsonNode exception : exceptionsNode) calendar.addOrReplaceException(readCalendarDay(exception, effective));
 		for (JsonNode periodNode : periodsNode) {
 			JsonNode periodWeek = periodNode.path("week");
 			if (!periodNode.path("name").isTextual() || !periodWeek.isArray()
@@ -132,27 +139,34 @@ final class MpoCalendarJson {
 			long periodStart = integralLong(periodNode.path("start"), "start");
 			long periodEnd = integralLong(periodNode.path("end"), "end");
 			WorkWeek week = new WorkWeek();
-			for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) week.setWeekDay(day, readCalendarDay(periodWeek.get(day)));
+			for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) week.setWeekDay(day, readCalendarDay(periodWeek.get(day), effective));
 			calendar.addOrReplaceWorkWeekPeriod(new WorkWeekPeriod(periodNode.path("name").textValue(),
 				periodStart, periodEnd, week));
 		}
 		for (JsonNode recurring : recurringNode) {
-			WorkDay template = readCalendarDay(recurring.path("template"));
+			WorkDay template = readCalendarDay(recurring.path("template"), effective);
 			CalendarRecurrence rule = readRecurrence(recurring.path("recurrence"));
 			calendar.addOrReplaceRecurringException(new RecurringCalendarException(template, rule));
 		}
 		return calendar;
 	}
 
-	static WorkDay readCalendarDay(JsonNode node) throws IOException {
+	private static WorkDay readCalendarDay(JsonNode node, boolean effective) throws IOException {
 		if (!node.path("defined").isBoolean()) throw new IOException("Invalid mpo calendar day defined flag");
 		if (!node.path("defined").booleanValue()) return null;
-		if (!node.path("description").isTextual() || !node.path("ranges").isArray()
-				|| node.path("ranges").size() > new WorkingHours().getIntervals().size())
+		if (!node.path("description").isTextual() || !node.path("ranges").isArray())
 			throw new IOException("Invalid mpo calendar day");
 		WorkDay day = new WorkDay(integralLong(node.path("start"), "start"), integralLong(node.path("end"), "end"),
 			node.path("description").textValue());
-		WorkingHours hours = new WorkingHours();
+		int count = node.path("ranges").size();
+		boolean extended = count > Settings.CALENDAR_INTERVALS;
+		WorkingHours hours;
+		try {
+			hours = effective ? WorkingHours.forSavedIntersection(count) : new WorkingHours();
+		} catch (IllegalArgumentException invalidCount) {
+			throw new IOException("Invalid mpo calendar day", invalidCount);
+		}
+		if (count > hours.getIntervals().size()) throw new IOException("Invalid mpo calendar day");
 		java.util.HashSet<Integer> indexes = new java.util.HashSet<>();
 		for (JsonNode range : node.path("ranges")) {
 			if (!range.path("overtime").isBoolean())
@@ -161,13 +175,26 @@ final class MpoCalendarJson {
 			if (index < 0 || index >= hours.getIntervals().size() || !indexes.add(Integer.valueOf(index)))
 				throw new IOException("Duplicate or out-of-range mpo calendar work range");
 			try {
-				hours.setInterval(index, integralLong(range.path("start"), "start"),
-					integralLong(range.path("end"), "end"));
+				long start = integralLong(range.path("start"), "start");
+				long end = integralLong(range.path("end"), "end");
+				if (extended && (start < 0L || end <= start || end > DateTime.hour24()))
+					throw new IOException("Invalid mpo calendar intersection");
+				hours.setInterval(index, start, end);
 			} catch (Exception exception) {
 				throw new IOException("Invalid mpo calendar work range", exception);
 			}
 			WorkRange restored = hours.getInterval(index);
 			if (restored != null) restored.setOvertime(range.path("overtime").booleanValue());
+		}
+		// Only computed days may exceed the ordinary editable limit. Such an intersection
+		// has a dense sequence of ordered, nonoverlapping intervals; never accept lost slots.
+		if (extended) {
+			WorkRange previous = null;
+			for (WorkRange current : hours.getIntervals()) {
+				if (current == null || (previous != null && current.getStart() < previous.getEnd()))
+					throw new IOException("Invalid mpo calendar intersection");
+				previous = current;
+			}
 		}
 		day.setWorkingHours(hours);
 		return day;
