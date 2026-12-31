@@ -230,11 +230,19 @@ public class NodeListTransferHandler extends TransferHandler {
 	    	SpreadSheet spreadSheet=getSpreadSheet(c);
 		if (spreadSheet==null || spreadSheet.refuseRetiredPoolMutation()) return false;
 	    	spreadSheet.finishCurrentOperations();
-	    	DataFlavor flavor=getFlavor(t.getTransferDataFlavors());
+		DataFlavor[] flavors=t.getTransferDataFlavors();
+		DataFlavor flavor=getFlavor(flavors);
 	        if (flavor!=null) {
 	            try {
 	            	NodeModel model=((CommonSpreadSheetModel)spreadSheet.getModel()).getCache().getModel();
 	            	Object data=t.getTransferData(flavor);
+				if (NodeListTransferable.isNodeListFlavor(flavor) && !isNodeList(data)) {
+					// Someone else's Vector: use its text, as if the rows flavor were absent.
+					flavor=getTextFlavor(flavors);
+					if (flavor==null) return false;
+					if (pasteInsert) return spreadSheet.pasteInsertedClipboardText(t);
+					data=t.getTransferData(flavor);
+				}
 				if (data instanceof Reader reader){
 					StringWriter writer=new StringWriter();
 					reader.transferTo(writer);
@@ -313,14 +321,39 @@ public class NodeListTransferHandler extends TransferHandler {
 			return new ArrayList<>(source);
 	    }
 
+	    /** Internal task rows win wherever they are advertised; otherwise the first supported text flavor. */
 	    protected DataFlavor getFlavor(DataFlavor[] flavors) {
-			for (int i=0;i<flavors.length;i++){
-				if (NodeListTransferable.isNodeListFlavor(flavors[i])
-						|| DataFlavor.stringFlavor.equals(flavors[i])
-						|| DataFlavor.getTextPlainUnicodeFlavor().equals(flavors[i]))
-					return flavors[i];
+			for (DataFlavor flavor:flavors){
+				if (NodeListTransferable.isNodeListFlavor(flavor)) return flavor;
+			}
+	        return getTextFlavor(flavors);
+	    }
+
+	    private static DataFlavor getTextFlavor(DataFlavor[] flavors) {
+			for (DataFlavor flavor:flavors){
+				if (DataFlavor.stringFlavor.equals(flavor)
+						|| DataFlavor.getTextPlainUnicodeFlavor().equals(flavor))
+					return flavor;
 			}
 	        return null;
+	    }
+
+	    /** True when the transferable carries internal rows, not merely their flavor. */
+	    public static boolean hasTaskRows(Transferable t) {
+			for (DataFlavor flavor:t.getTransferDataFlavors()){
+				if (!NodeListTransferable.isNodeListFlavor(flavor)) continue;
+				try {
+					return isNodeList(t.getTransferData(flavor));
+				} catch (UnsupportedFlavorException | IOException e) {
+					logger.log(Level.FINE, "Failed to read spreadsheet clipboard rows", e);
+					return false;
+				}
+			}
+			return false;
+	    }
+
+	    private static boolean isNodeList(Object data) {
+			return data instanceof List<?> list && list.stream().allMatch(Node.class::isInstance);
 	    }
 
 	    public boolean canImport(JComponent c, DataFlavor[] flavors) {
