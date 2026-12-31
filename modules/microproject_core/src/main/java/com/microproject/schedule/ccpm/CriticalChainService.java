@@ -275,6 +275,14 @@ public final class CriticalChainService {
 		return snapshot == null ? null : snapshot.analysis;
 	}
 
+	/** Reconstructs active-generation buffer history using actual date fields only. */
+	public CriticalChainReplay.Replay reconstructHistory(Project project) {
+		if (project == null) return new CriticalChainReplay.Replay(List.of(), "Project is missing");
+		PlanGenerations.Plan active = PlanGenerations.read(project).active();
+		if (active == null) return new CriticalChainReplay.Replay(List.of(), "No active CCPM plan generation");
+		return CriticalChainReplay.replay(active, PlanGenerations.captureActuals(project, active));
+	}
+
 	/**
 	 * Gets a current analysis for every read-only CCPM surface.  The user may
 	 * edit duration, remaining work, or progress between two openings of a

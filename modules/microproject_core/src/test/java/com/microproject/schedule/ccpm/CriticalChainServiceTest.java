@@ -1264,6 +1264,10 @@ class CriticalChainServiceTest {
 		task.setId(7L);
 		long actualFinish = projectTime("2030-06-04", "17:00");
 		task.setActualFinish(actualFinish);
+		long revisionBeforeReplay = p.getMutationState().revision();
+		var replay = service.reconstructHistory(p);
+		assertEquals(actualFinish, replay.points().getFirst().observedAt().toEpochMilli());
+		assertEquals(revisionBeforeReplay, p.getMutationState().revision());
 		service.apply(p, null);
 		var second = PlanGenerations.read(p);
 		assertFalse(first.id().equals(second.active().id()));
