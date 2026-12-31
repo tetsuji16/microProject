@@ -2141,23 +2141,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertEquals(UsabilityStrings.text("preferences.language"), categories.getSelectedValue(),
 			"RibbonLocale must select Language and locale");
 		DialogLayoutAssertions.assertTextControlsAtPreferredHeight(dialog, "Preferences Language and locale tab");
-		JComboBox<?>[] selectors = new JComboBox<?>[2];
-		SwingUtilities.invokeAndWait(() -> {
-			selectors[0] = findComboWithItem(dialog, "de");
-			selectors[1] = findComboWithItem(dialog, "Germany");
-		});
-		click(robot, selectors[0]);
-		type(robot, "de");
-		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
-		click(robot, selectors[1]);
-		type(robot, "Germany");
-		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
-		SwingUtilities.invokeAndWait(() -> {
-			assertEquals("de", selectors[0].getSelectedItem());
-			assertEquals("Germany", String.valueOf(selectors[1].getSelectedItem()));
-		});
+		selectGermanLocale(robot, dialog);
 		click(robot, findButton(dialog, UsabilityStrings.text("preferences.apply")));
 		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Preferences dialog did not apply the locale");
 
@@ -2357,23 +2341,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) != null,
 			"RibbonLocale did not reopen Preferences");
 		PreferencesDialogBox reopenedDialog = (PreferencesDialogBox) visibleDialog(PreferencesDialogBox.class);
-		JComboBox<?>[] selectors = new JComboBox<?>[2];
-		SwingUtilities.invokeAndWait(() -> {
-			selectors[0] = findComboWithItem(reopenedDialog, "de");
-			selectors[1] = findComboWithItem(reopenedDialog, "Germany");
-		});
-		click(robot, selectors[0]);
-		type(robot, "de");
-		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
-		click(robot, selectors[1]);
-		type(robot, "Germany");
-		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
-		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
-		SwingUtilities.invokeAndWait(() -> {
-			assertEquals("de", selectors[0].getSelectedItem());
-			assertEquals("Germany", String.valueOf(selectors[1].getSelectedItem()));
-		});
+		selectGermanLocale(robot, reopenedDialog);
 		click(robot, findButton(reopenedDialog, UsabilityStrings.text("preferences.apply")));
 		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) == null,
 			"Preferences dialog did not close after applying locale");
@@ -4114,6 +4082,27 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return null;
 	}
 
+
+	private static void selectGermanLocale(Robot robot, Component dialog) throws Exception {
+		// The renderer translates country names. Keyboard lookup uses the ISO codes in the model.
+		JComboBox<?>[] selectors = new JComboBox<?>[2];
+		SwingUtilities.invokeAndWait(() -> {
+			selectors[0] = findComboWithItem(dialog, "de");
+			selectors[1] = findComboWithItem(dialog, "DE");
+		});
+		click(robot, selectors[0]);
+		type(robot, "de");
+		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+		click(robot, selectors[1]);
+		type(robot, "DE");
+		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("de", selectors[0].getSelectedItem());
+			assertEquals("DE", selectors[1].getSelectedItem());
+		});
+	}
 
 	private static JComboBox<?> findComboWithItem(Component root, String item) {
 		for (Component component : flatten(root)) {

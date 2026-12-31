@@ -108,7 +108,8 @@ class TranslatedNamesGuiAcceptanceTest {
 		JComboBox<?> selector = selector();
 		SwingUtilities.invokeAndWait(() -> {
 			List<String> names = IntStream.range(0, selector.getItemCount()).mapToObj(selector::getItemAt).map(String::valueOf).toList();
-			assertEquals(java.util.stream.Stream.of("ProjectDetails", "ResourceInformation", "TaskInformation", "WhoDoesWhat")
+			assertEquals(java.util.stream.Stream.of("ProjectDetails", "ResourceCostBreakdown",
+				"ResourceInformation", "TaskInformation", "WhoDoesWhat")
 				.map(key -> Messages.getString("Report.name." + key)).toList(), names);
 			frame.setAlwaysOnTop(true);
 			frame.toFront();
