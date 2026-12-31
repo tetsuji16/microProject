@@ -70,6 +70,7 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.key.uniqueid.UniqueIdException;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.snapshot.Snapshottable;
+import com.microproject.model.task.ImportedBaselinePeriod;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -712,10 +713,23 @@ public class MSPDISerializer {
 			if (expected.put(uid.toString(), zeroWorkSlots) != null)
 				throw new IOException("MPXJ assigned duplicate identities to baseline assignments");
 		}
+		Map<String, List<ImportedBaselinePeriod>> taskPeriods = new HashMap<>();
+		for (Map.Entry<?, ?> transformation : taskLinker.getTransformationMap().entrySet()) {
+			if (transformation.getKey() instanceof NormalTask task && !task.isExternal()
+					&& !task.getImportedBaselinePeriods().isEmpty()
+					&& transformation.getValue() instanceof org.mpxj.Task exported)
+				taskPeriods.put(exported.getUniqueID().toString(), task.getImportedBaselinePeriods());
+		}
+		Map<String, List<ImportedBaselinePeriod>> resourcePeriods = new HashMap<>();
+		exportedResources.forEach((resource, exported) -> {
+			if (!resource.getImportedBaselinePeriods().isEmpty())
+				resourcePeriods.put(exported.getUniqueID().toString(), resource.getImportedBaselinePeriods());
+		});
 		if (expected.isEmpty() && timedWorkAssignments.isEmpty() && baselineWorkRows.isEmpty()
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
 				&& taskBaselineTotalCosts.isEmpty() && taskBaselineWork.isEmpty() && zeroUnassignedTaskWork.isEmpty()
 				&& materialAssignments.isEmpty() && materialResources.isEmpty()
+				&& taskPeriods.isEmpty() && resourcePeriods.isEmpty()
 				&& exactWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()
 				&& !data.getProjectProperties().getEditableActualCosts()
 				&& !hasWorkRates(data)) return xml;
@@ -876,6 +890,9 @@ public class MSPDISerializer {
 		}
 		if (!normalizedTaskWork.equals(taskBaselineWork.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline work");
+		appendOwnerBaselinePeriods(document, namespace, "Tasks", "Task", MpxImportState::taskBaselineWorkType, taskPeriods);
+		appendOwnerBaselinePeriods(document, namespace, "Resources", "Resource",
+			MpxImportState::resourceBaselineWorkType, resourcePeriods);
 		ByteArrayOutputStream result = new ByteArrayOutputStream();
 		javax.xml.transform.TransformerFactory transformerFactory = javax.xml.transform.TransformerFactory.newInstance();
 		transformerFactory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
@@ -1571,6 +1588,37 @@ public class MSPDISerializer {
 			appendTextElement(document, timephased, "Value", value.format(row));
 			baseline.insertBefore(timephased, number);
 		}
+	}
+
+	/** TimephasedData is the last element of both Task and Resource in the schema. */
+	private static void appendOwnerBaselinePeriods(org.w3c.dom.Document document, String namespace,
+			String collection, String element, java.util.function.IntUnaryOperator workType,
+			Map<String, List<ImportedBaselinePeriod>> periodsByUid) throws IOException {
+		if (periodsByUid.isEmpty()) return;
+		Set<String> written = new HashSet<>();
+		for (org.w3c.dom.Element owners : directChildren(document.getDocumentElement(), collection)) {
+			for (org.w3c.dom.Element owner : directChildren(owners, element)) {
+				String uid = MspdiProjectBoundary.childText(owner, "UID", namespace);
+				List<ImportedBaselinePeriod> periods = uid == null ? null : periodsByUid.get(uid);
+				if (periods == null) continue;
+				written.add(uid);
+				for (ImportedBaselinePeriod period : periods) {
+					org.w3c.dom.Element row = document.createElementNS(namespace, "TimephasedData");
+					appendTextElement(document, row, "Type",
+						Integer.toString(workType.applyAsInt(period.slot()) + (period.cost() ? 1 : 0)));
+					appendTextElement(document, row, "UID", uid);
+					appendTextElement(document, row, "Start", formatMspdiWallTime(period.start()));
+					appendTextElement(document, row, "Finish", formatMspdiWallTime(period.finish()));
+					if (period.unit() != null) appendTextElement(document, row, "Unit", period.unit().toString());
+					appendTextElement(document, row, "Value", period.cost()
+						? period.value().movePointRight(2).toPlainString()
+						: durationMillisToMspdi(period.value().longValueExact()));
+					owner.appendChild(row);
+				}
+			}
+		}
+		if (!written.equals(periodsByUid.keySet()))
+			throw new IOException("MSPDI output omitted the owner of imported baseline rows");
 	}
 
 	static void appendTextElement(org.w3c.dom.Document document, org.w3c.dom.Element parent,

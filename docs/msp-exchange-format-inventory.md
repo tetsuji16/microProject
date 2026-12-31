@@ -261,7 +261,8 @@ successful export as a native save. MPO continues to carry native data.
   defines the timephased Type enumeration; for this bounded mapping, work types
   are 4 for slot 0, 16 for slot 1, then +6 per slot, with adjacent cost types.
   Sources accessed 2026-10-13; these compatibility choices are document-derived,
-  not results from a physical MSP run.
+  not results from a physical MSP run. Baseline rows stated under a Task (9, 18 + 6 per slot) or a Resource
+  (7, 20 + 6 per slot) are kept on that owner for MPO and XML saves; they are not shown or added to any total.
 - MSPDI indexed custom fields: `ExtendedAttribute/FieldID` is the identity used
   for local task/resource values; `FieldName` and `Alias` are not persisted by
   the current model. Microsoft distinguishes literal `Value` from lookup

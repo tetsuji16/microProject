@@ -76,6 +76,7 @@ import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.task.ImportedBaselinePeriod;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
@@ -112,6 +113,11 @@ public class MspImporter {
 	private boolean rawScheduleFromOmitted;
 	private record RawManualCost(String name, double amount) {}
 	private Map<Long, RawManualCost> rawManualAssignmentCosts = Map.of();
+	private Map<Long, List<ImportedBaselinePeriod>> rawTaskBaselinePeriods = Map.of();
+	private Map<Long, List<ImportedBaselinePeriod>> rawResourceBaselinePeriods = Map.of();
+	/** Owners with baseline rows of a Type that belongs to another kind of owner. */
+	private Set<Long> misplacedTaskBaselineRows = Set.of();
+	private Set<Long> misplacedResourceBaselineRows = Set.of();
 	private final List<String> importWarnings = new ArrayList<>();
 	private final java.util.Map<Long, com.microproject.exchange.LegacyCcpmAggregatePreview.AssignmentRow> legacyRows = new java.util.HashMap<>();
 	private java.util.Map<Long, Long> legacyOriginalIds = java.util.Map.of();
@@ -264,6 +270,7 @@ public class MspImporter {
 		// before exposing this imported project to a Gantt view.
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
+		installImportedBaselinePeriods();
 		restoreImportedAssignmentScheduleDelays();
 		restoreManualActualCosts(project);
 		// An MPO has its own rates and units, and restores its saved task dates after this import; its timephased
@@ -288,6 +295,37 @@ public class MspImporter {
 		}
 		progress.updateProgress(1f, "Completed");
 		return project;
+	}
+
+	/** Installed after every task baseline, because storing a baseline drops the rows stated for it. */
+	private void installImportedBaselinePeriods() {
+		Set<String> lost = new java.util.LinkedHashSet<>();
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (source.getUniqueID() == null) continue;
+			List<ImportedBaselinePeriod> periods = rawTaskBaselinePeriods.get(source.getUniqueID().longValue());
+			if (misplacedTaskBaselineRows.contains(source.getUniqueID().longValue())) lost.add(source.getName());
+			if (periods == null) continue;
+			if (state.getTask(source) instanceof NormalTask task && !task.isExternal()) task.setImportedBaselinePeriods(periods);
+			else if (statesAnAmount(periods)) lost.add(source.getName()); // such as the project summary task, UID 0
+		}
+		for (org.mpxj.Resource source : mpxProjectFile.getResources()) {
+			if (source.getUniqueID() == null) continue;
+			List<ImportedBaselinePeriod> periods = rawResourceBaselinePeriods.get(source.getUniqueID().longValue());
+			if (misplacedResourceBaselineRows.contains(source.getUniqueID().longValue())) lost.add(source.getName());
+			if (periods == null) continue;
+			if (state.getResource(source) instanceof ResourceImpl resource && resource != ResourceImpl.getUnassignedInstance())
+				resource.setImportedBaselinePeriods(periods);
+			else if (statesAnAmount(periods)) lost.add(source.getName());
+		}
+		if (lost.isEmpty()) return;
+		String warning = MessageFormat.format(Messages.getString("Message.baselinePeriodsNotImported"),
+			lost.stream().map(name -> name == null ? "?" : name).collect(java.util.stream.Collectors.joining(", ")));
+		importWarnings.add(warning);
+		Alert.warn(warning);
+	}
+
+	private static boolean statesAnAmount(List<ImportedBaselinePeriod> periods) {
+		return periods.stream().anyMatch(period -> period.value().signum() != 0);
 	}
 
 	/**
@@ -599,6 +637,10 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselineCost(Map.of());
 		state.setRawMspdiAssignmentBaselines(Map.of());
 		state.setRawMspdiTaskBaselines(Map.of());
+		rawTaskBaselinePeriods = Map.of();
+		rawResourceBaselinePeriods = Map.of();
+		misplacedTaskBaselineRows = Set.of();
+		misplacedResourceBaselineRows = Set.of();
 		state.setRawMspdiResourceRates(Map.of());
 		state.setRawMspdiRateRows(Map.of());
 		state.setRawMpoMaterialRates(Map.of());
@@ -619,6 +661,10 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselineCost(rawData.assignmentBaselineCost());
 		state.setRawMspdiAssignmentBaselines(rawData.assignmentBaselines());
 		state.setRawMspdiTaskBaselines(rawData.taskBaselines());
+		rawTaskBaselinePeriods = rawData.taskBaselinePeriods();
+		rawResourceBaselinePeriods = rawData.resourceBaselinePeriods();
+		misplacedTaskBaselineRows = rawData.misplacedTaskBaselineRows();
+		misplacedResourceBaselineRows = rawData.misplacedResourceBaselineRows();
 		state.setRawMspdiResourceRates(rawData.resourceRates());
 		state.setRawMspdiRateRows(rawData.rateRows());
 		state.setRawMpoMaterialRates(rawData.materialRates());
@@ -678,6 +724,10 @@ public class MspImporter {
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiCostInterval>>> assignmentBaselineCost,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines,
+		Map<Long, List<ImportedBaselinePeriod>> taskBaselinePeriods,
+		Map<Long, List<ImportedBaselinePeriod>> resourceBaselinePeriods,
+		Set<Long> misplacedTaskBaselineRows,
+		Set<Long> misplacedResourceBaselineRows,
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates,
 		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows,
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates,
@@ -701,6 +751,10 @@ public class MspImporter {
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiCostInterval>>> assignmentBaselineCost = new HashMap<>();
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines = new HashMap<>();
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines = new HashMap<>();
+		Map<Long, List<ImportedBaselinePeriod>> taskBaselinePeriods = new HashMap<>();
+		Map<Long, List<ImportedBaselinePeriod>> resourceBaselinePeriods = new HashMap<>();
+		Set<Long> misplacedTaskBaselineRows = new java.util.HashSet<>();
+		Set<Long> misplacedResourceBaselineRows = new java.util.HashSet<>();
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates = new HashMap<>();
 		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows = new HashMap<>();
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates = new HashMap<>();
@@ -718,6 +772,8 @@ public class MspImporter {
 			if (material && materialRates.put(Long.valueOf(rawUid.trim()), readMpoMaterialRates(resource, namespace)) != null)
 				throw new IllegalArgumentException("MPO contains duplicate material resource UIDs");
 			if (!material) rateRows.put(Long.valueOf(rawUid.trim()), readMspdiRateRows(resource, namespace));
+			readOwnerBaselinePeriods(resource, namespace, MpxImportState::resourceBaselineWorkType,
+				Long.parseLong(rawUid.trim()), resourceBaselinePeriods, misplacedResourceBaselineRows);
 			MpxImportState.RawMspdiResourceRates rates = new MpxImportState.RawMspdiResourceRates(
 				parseMspdiResourceRate(xmlChildText(resource, "StandardRate", namespace),
 					xmlChildText(resource, "StandardRateFormat", namespace)),
@@ -735,6 +791,8 @@ public class MspImporter {
 			String rawUid = xmlChildText(task, "UID", namespace);
 			if (rawUid == null) continue;
 			long uid = Long.parseLong(rawUid);
+			readOwnerBaselinePeriods(task, namespace, MpxImportState::taskBaselineWorkType, uid, taskBaselinePeriods,
+				misplacedTaskBaselineRows);
 			Map<Integer, MpxImportState.RawMspdiTaskBaseline> baselines = new HashMap<>();
 			java.util.Set<Integer> seenBaselineSlots = new java.util.HashSet<>();
 			for (org.w3c.dom.Element baseline : xmlDirectChildren(task, "Baseline", namespace)) {
@@ -918,6 +976,8 @@ public class MspImporter {
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
+			Map.copyOf(taskBaselinePeriods), Map.copyOf(resourceBaselinePeriods),
+			Set.copyOf(misplacedTaskBaselineRows), Set.copyOf(misplacedResourceBaselineRows),
 			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments),
 			Set.copyOf(variableRateAssignments), droppedAssignmentFieldIds,
 			MspdiProjectBoundary.childText(document.getDocumentElement(), "ScheduleFromStart", namespace) == null);
@@ -939,23 +999,19 @@ public class MspImporter {
 			for (int slot = 0; slot <= 10; slot++) {
 				boolean isWork = type.intValue() == MpxImportState.assignmentBaselineWorkType(slot);
 				if (!isWork && type.intValue() != MpxImportState.assignmentBaselineCostType(slot)) continue;
-				String unit = xmlChildText(row, "Unit", namespace);
-				if (unit != null && !Set.of("0", "1", "2", "3", "5", "8").contains(unit.trim()))
-					throw new IllegalArgumentException("Assignment baseline row has an invalid unit");
-				long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
-				long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+				long[] bounds = parseBaselineRowBounds(row, namespace);
+				long start = bounds[0];
+				long finish = bounds[1];
 				String rawValue = xmlChildText(row, "Value", namespace);
 				// A milestone states nothing at one instant; there is no period to keep.
-				if (finish == start && (isWork ? Long.valueOf(0L).equals(parseMspdiDuration(rawValue))
-						: parseMspdiCost(rawValue) == 0.0D)) continue;
-				if (finish <= start)
+				if (finish == start) {
+					if ((isWork ? parseBaselineRowWork(rawValue) : parseMspdiCost(rawValue)) == 0) continue;
 					throw new IllegalArgumentException("Assignment baseline row has invalid bounds");
+				}
 				if (isWork) {
-					Long rowWork = parseMspdiDuration(rawValue);
-					if (rowWork == null || rowWork.longValue() < 0L)
-						throw new IllegalArgumentException("Assignment baseline work row has invalid value");
+					long rowWork = parseBaselineRowWork(rawValue);
 					work.computeIfAbsent(slot, key -> new ArrayList<>())
-						.add(new MpxImportState.RawMspdiWorkInterval(type, start, finish, rowWork.longValue()));
+						.add(new MpxImportState.RawMspdiWorkInterval(type, start, finish, rowWork));
 				} else {
 					cost.computeIfAbsent(slot, key -> new ArrayList<>())
 						.add(new MpxImportState.RawMspdiCostInterval(type, start, finish, parseMspdiCost(rawValue)));
@@ -978,6 +1034,62 @@ public class MspImporter {
 			.comparingLong(MpxImportState.RawMspdiCostInterval::start)
 			.thenComparingLong(MpxImportState.RawMspdiCostInterval::finish)
 			.thenComparingDouble(MpxImportState.RawMspdiCostInterval::cost));
+	}
+
+	/** Checks the unit of a baseline row, if it states one, and returns its start and finish, which a milestone can have at one instant. */
+	private static long[] parseBaselineRowBounds(org.w3c.dom.Element row, String namespace) {
+		String unit = xmlChildText(row, "Unit", namespace);
+		if (unit != null && !Set.of("0", "1", "2", "3", "5", "8").contains(unit.trim()))
+			throw new IllegalArgumentException("Baseline row has an invalid unit");
+		long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
+		long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
+		if (finish < start)
+			throw new IllegalArgumentException("Baseline row has invalid bounds");
+		return new long[] { start, finish };
+	}
+
+	private static long parseBaselineRowWork(String value) {
+		Long work = parseMspdiDuration(value);
+		if (work == null || work.longValue() < 0L)
+			throw new IllegalArgumentException("Baseline work row has invalid value");
+		return work.longValue();
+	}
+
+	/** Baseline 0 has the types 4, 5 and 7 to 10; baselines 1 to 10 have six each from 16. */
+	private static boolean isBaselineRowType(int type) {
+		return type == 4 || type == 5 || type >= 7 && type <= 10 || type >= 16 && type <= 75;
+	}
+
+	/** Reads the baseline rows a Task or Resource states about itself. Rows of another owner's types are only noted. */
+	private static void readOwnerBaselinePeriods(org.w3c.dom.Element owner, String namespace,
+			java.util.function.IntUnaryOperator workType, long uid,
+			Map<Long, List<ImportedBaselinePeriod>> result, Set<Long> misplaced) {
+		List<ImportedBaselinePeriod> periods = new ArrayList<>();
+		for (org.w3c.dom.Element row : xmlDirectChildren(owner, "TimephasedData", namespace)) {
+			Integer type = xmlInteger(xmlChildText(row, "Type", namespace));
+			if (type == null || xmlDirectChildren(row, "Value", namespace).isEmpty()) continue;
+			boolean known = false;
+			for (int slot = 0; slot <= 10; slot++) {
+				boolean cost = type.intValue() == workType.applyAsInt(slot) + 1;
+				if (!cost && type.intValue() != workType.applyAsInt(slot)) continue;
+				known = true;
+				long[] bounds = parseBaselineRowBounds(row, namespace);
+				String rawValue = xmlChildText(row, "Value", namespace);
+				java.math.BigDecimal value;
+				if (cost) {
+					parseMspdiCost(rawValue);
+					value = new java.math.BigDecimal(rawValue.trim()).movePointLeft(2);
+				} else {
+					value = java.math.BigDecimal.valueOf(parseBaselineRowWork(rawValue));
+				}
+				String unit = xmlChildText(row, "Unit", namespace);
+				periods.add(new ImportedBaselinePeriod(slot, cost, bounds[0], bounds[1], value,
+					unit == null ? null : Integer.valueOf(unit.trim())));
+			}
+			if (!known && isBaselineRowType(type.intValue())) misplaced.add(uid);
+		}
+		if (!periods.isEmpty() && result.put(uid, List.copyOf(periods)) != null)
+			throw new IllegalArgumentException("MSPDI contains duplicate UIDs with baseline rows");
 	}
 
 	/** The same rows stated in both places count once; different ones leave no way to choose. */

@@ -142,6 +142,16 @@ public class MpxImportState {
 	public static int assignmentBaselineCostType(int slot) {
 		return assignmentBaselineWorkType(slot) + 1;
 	}
+
+	/** MSPDI task baseline work Type values: 9, then 18 + 6 per slot; the cost value follows each. */
+	public static int taskBaselineWorkType(int slot) {
+		return slot == 0 ? 9 : assignmentBaselineWorkType(slot) + 2;
+	}
+
+	/** MSPDI resource baseline work Type values: 7, then 20 + 6 per slot; the cost value follows each. */
+	public static int resourceBaselineWorkType(int slot) {
+		return slot == 0 ? 7 : assignmentBaselineWorkType(slot) + 4;
+	}
 	public record RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
 		Long remainingWork, List<RawMspdiWorkInterval> intervals, boolean explicitUnassignedResource) {
 		public RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,

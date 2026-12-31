@@ -185,6 +185,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	private transient ArrayList<TaskSplitInterval> manualTaskSplitIntervals;
 	private transient ArrayList<TaskSplitInterval> levelingTaskSplitIntervals;
 	private transient ArrayList<TaskSplitInterval> importedTaskSplitIntervals;
+	private transient List<ImportedBaselinePeriod> importedBaselinePeriods;
 	// Retain the endpoint side of an off-time break across in-memory scheduling/Undo.
 	private transient SplitRelocation splitRelocation;
 	/** Session-only: a failed command must not take it back, and a copy starts without it (#4043). */
@@ -626,6 +627,25 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			for (Object value : taskSnapshot.getAssignments())
 				((Assignment) value).clearImportedBaselineValues(slot.intValue());
 		}
+		clearImportedBaselinePeriods(slot.intValue());
+	}
+
+	/** Baseline periods a file stated on this task itself; kept for saving, never added to any value. */
+	public List<ImportedBaselinePeriod> getImportedBaselinePeriods() {
+		return importedBaselinePeriods == null ? List.of() : importedBaselinePeriods;
+	}
+
+	public void setImportedBaselinePeriods(List<ImportedBaselinePeriod> periods) {
+		importedBaselinePeriods = List.copyOf(periods);
+	}
+
+	/** A baseline that is saved again or cleared makes the periods stated for it stale. */
+	private void clearImportedBaselinePeriods(int slot) {
+		setImportedBaselinePeriods(ImportedBaselinePeriod.replaceSlot(getImportedBaselinePeriods(), slot, List.of()));
+		for (Object value : getAssignments())
+			if (((Assignment) value).getResource() instanceof ResourceImpl resource)
+				resource.setImportedBaselinePeriods(
+					ImportedBaselinePeriod.replaceSlot(resource.getImportedBaselinePeriods(), slot, List.of()));
 	}
 
 	/** The authenticated historical schedule has no editable allocation behind its totals. */
@@ -2805,6 +2825,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			n.manualTaskSplitIntervals = manualTaskSplitIntervals == null ? null : new ArrayList<>(manualTaskSplitIntervals);
 			n.levelingTaskSplitIntervals = levelingTaskSplitIntervals == null ? null : new ArrayList<>(levelingTaskSplitIntervals);
 			n.importedTaskSplitIntervals = importedTaskSplitIntervals == null ? null : new ArrayList<>(importedTaskSplitIntervals);
+			n.importedBaselinePeriods = importedBaselinePeriods;
 			n.splitRelocation = null;
 		}
 

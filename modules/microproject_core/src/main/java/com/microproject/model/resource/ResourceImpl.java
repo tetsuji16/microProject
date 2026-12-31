@@ -64,6 +64,7 @@ import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.costing.CostRateTable;
 import com.microproject.model.key.HasKey;
+import com.microproject.model.task.ImportedBaselinePeriod;
 import com.microproject.model.task.AccessControlPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -619,6 +620,15 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource,
 			throw new InternalError();
 		}
 	}
+	/** Baseline periods a file stated on this resource itself; kept for saving, never added to any value. */
+	public List<ImportedBaselinePeriod> getImportedBaselinePeriods() {
+		return importedBaselinePeriods == null ? List.of() : importedBaselinePeriods;
+	}
+
+	public void setImportedBaselinePeriods(List<ImportedBaselinePeriod> periods) {
+		importedBaselinePeriods = List.copyOf(periods);
+	}
+
 	public void cleanClone(){
 		globalResource.cleanClone();
 	}
@@ -889,6 +899,7 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource,
 
 
 
+	private transient List<ImportedBaselinePeriod> importedBaselinePeriods;
 	private transient int role;
 
 	public int getRole() {
