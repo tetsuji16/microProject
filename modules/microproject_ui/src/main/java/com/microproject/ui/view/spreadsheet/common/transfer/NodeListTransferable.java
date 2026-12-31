@@ -76,7 +76,8 @@ public class NodeListTransferable implements Transferable {
     private static final Logger logger = Logger.getLogger(NodeListTransferable.class.getName());
     
     public static final String NODE_LIST_MIME_TYPE=DataFlavor.javaJVMLocalObjectMimeType+";class=java.util.Vector";
-    
+    private static final DataFlavor NODE_LIST_FLAVOR = createNodeListFlavor();
+
     private DataFlavor[] flavors;
     private DataFlavor nodeListDataFlavor;
     private Set<DataFlavor> flavorSet;
@@ -99,11 +100,7 @@ public class NodeListTransferable implements Transferable {
 		this.move=move;
 		this.nodeSelection=nodeSelection;
 		nodeModel=((CommonSpreadSheetModel)spreadSheet.getModel()).getCache().getModel();
-		try {
-			nodeListDataFlavor=new DataFlavor(NODE_LIST_MIME_TYPE);
-		} catch (ClassNotFoundException e) {
-			throw new IllegalStateException("Invalid local node-list data flavor", e);
-		}
+		nodeListDataFlavor=NODE_LIST_FLAVOR;
 		if (nodeSelection){
 				flavors=new DataFlavor[]{
 						nodeListDataFlavor,
@@ -296,8 +293,17 @@ public class NodeListTransferable implements Transferable {
 		return false;
 	}
 
+	/** Only the internal rows flavor: other JVM-local flavors share its MIME type but not its class. */
 	public static boolean isNodeListFlavor(DataFlavor flavor) {
-		return flavor != null && flavor.isMimeTypeEqual(NODE_LIST_MIME_TYPE);
+		return NODE_LIST_FLAVOR.equals(flavor);
+	}
+
+	private static DataFlavor createNodeListFlavor() {
+		try {
+			return new DataFlavor(NODE_LIST_MIME_TYPE);
+		} catch (ClassNotFoundException e) {
+			throw new IllegalStateException("Invalid local node-list data flavor", e);
+		}
 	}
 
 	static final int PASTE_NOT_APPLICABLE = 0;

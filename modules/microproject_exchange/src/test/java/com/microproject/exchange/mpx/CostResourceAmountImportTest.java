@@ -328,8 +328,10 @@ class CostResourceAmountImportTest {
         assertEquals(400D, manualCostWorker(project).getActualCost(null), 0.005D);
     }
 
-    @Test
-    void rejectedManualTaskTotalLeavesRegisteredOwnerAndHistoryUnchanged(@TempDir Path directory) throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = { "total", "6", "06", "+0006", " 6 ", "6.0", "six" })
+    void rejectedManualImportLeavesRegisteredOwnerAndHistoryUnchanged(String problem, @TempDir Path directory)
+            throws Exception {
         Path current = directory.resolve("current.xml");
         java.nio.file.Files.writeString(current, manualActualCostXml()
             .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>")
@@ -354,15 +356,19 @@ class CostResourceAmountImportTest {
             String undo = history.getUndoPresentationName();
 
             Path bad = directory.resolve("contradictory-manual.xml");
-            java.nio.file.Files.writeString(bad, manualActualCostXml()
+            java.nio.file.Files.writeString(bad, "total".equals(problem) ? manualActualCostXml()
                 .replace("<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>17321</ActualCost>",
-                    "<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>99900</ActualCost>"));
+                    "<ActualDuration>PT8H0M0S</ActualDuration><ActualCost>99900</ActualCost>")
+                // Without a finish date the reader drops the row, so only the raw XML still holds it.
+                : manualActualCostXml(problem).replace("<Finish>2026-03-02T17:00:00</Finish><Unit>2</Unit>", "<Unit>2</Unit>"));
             byte[] original = java.nio.file.Files.readAllBytes(bad);
             var importer = new MicrosoftImporter();
             importer.setProjectFactory(ProjectFactory.getInstance());
             importer.setFileName(bad.toString());
             var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, importer::importFile);
             assertTrue(failure.getMessage().contains("ManualCostTask"), failure.getMessage());
+            if (!"total".equals(problem))
+                assertTrue(failure.getMessage().contains("timephased"), failure.getMessage());
             org.junit.jupiter.api.Assertions.assertSame(resource,
                 com.microproject.model.resource.ResourcePool.findResource("ExistingResource"));
             assertTrue(com.microproject.model.resource.ResourcePool.findResource("ManualCostWorker") == null);
@@ -378,6 +384,21 @@ class CostResourceAmountImportTest {
             pool.removeProject(owner);
             factory.retireClosedPool(pool);
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = { "01", "+0002", "016", "-6", "", "  " })
+    void otherTimephasedTypesKeepTheAuthoredManualTotal(String type, @TempDir Path directory) throws Exception {
+        Path xml = directory.resolve("manual.xml");
+        java.nio.file.Files.writeString(xml, manualActualCostXml(type));
+        Project project = openXml(xml);
+        Path mpo = directory.resolve("saved.mpo");
+        var writer = new MpoFileImporter();
+        writer.setProject(project); writer.setFileName(mpo.toString()); writer.exportFile();
+        var reader = new MpoFileImporter();
+        reader.setProjectFactory(ProjectFactory.getInstance()); reader.setFileName(mpo.toString()); reader.importFile();
+        opened.open(reader.getProject());
+        assertEquals(173.21D, manualCostWorker(reader.getProject()).getManualActualCost(), 0.005D);
     }
 
     @Test
@@ -491,6 +512,13 @@ class CostResourceAmountImportTest {
               </Assignment></Assignments>
             </Project>
             """;
+    }
+
+    /** The manual-cost file with one assignment timephased row of the given Type text. */
+    private static String manualActualCostXml(String type) {
+        return manualActualCostXml().replace("</Assignment>", "<TimephasedData><Type>" + type + "</Type><UID>1</UID>"
+            + "<Start>2026-03-02T08:00:00</Start><Finish>2026-03-02T17:00:00</Finish>"
+            + "<Unit>2</Unit><Value>17321</Value></TimephasedData></Assignment>");
     }
 
     private static Assignment manualCostWorker(Project project) {

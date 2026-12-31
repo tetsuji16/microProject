@@ -71,10 +71,8 @@ class InvalidIntersectionFreezeTest {
 
 	@AfterEach
 	void tearDown() {
-		// Restore production behavior and clear the one-shot warning history so
-		// the static guard does not leak across tests.
+		// Restore production behavior.
 		AssignmentCalendarSupport.resetNotifier();
-		AssignmentCalendarSupport.resetWarningHistory();
 	}
 
 	@Test

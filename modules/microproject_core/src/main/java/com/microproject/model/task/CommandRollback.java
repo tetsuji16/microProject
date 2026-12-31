@@ -38,6 +38,9 @@ final class CommandRollback {
 	/** Owners that already advanced their revision in a completed nested command of this transaction. */
 	private final Set<Project> committedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
+	private final Object operation = ProjectMutationState.currentOperation();
+	/** The ended command whose announcements started this one, for example from the event loop of a warning. */
+	private final CommandRollback announcing = CURRENT.get();
 	private int depth;
 	private Throwable unrepairedFailure;
 
@@ -45,14 +48,25 @@ final class CommandRollback {
 
 	/** Joins the rollback of the enclosing command, or starts one. */
 	static CommandRollback open() {
-		CommandRollback rollback = CURRENT.get();
+		CommandRollback rollback = current();
 		if (rollback == null) CURRENT.set(rollback = new CommandRollback());
 		rollback.depth++;
 		return rollback;
 	}
 
 	void close() {
-		if (--depth == 0) CURRENT.remove();
+		if (--depth > 0) return;
+		if (announcing == null) CURRENT.remove();
+		else CURRENT.set(announcing);
+	}
+
+	/**
+	 * The rollback of the command that is still running. A command announces its result, and warns about a failed
+	 * restore, after it ended but before it leaves the stack. An edit made from there is a command of its own (#4031).
+	 */
+	private static CommandRollback current() {
+		CommandRollback rollback = CURRENT.get();
+		return rollback != null && rollback.operation == ProjectMutationState.currentOperation() ? rollback : null;
 	}
 
 	boolean isOutermost() { return depth == 1; }
@@ -107,7 +121,7 @@ final class CommandRollback {
 
 	/** Delays the additional document's dirty/revision update until the enclosing command has succeeded. */
 	static boolean noteProjectedOwner(Project owner) {
-		CommandRollback rollback = CURRENT.get();
+		CommandRollback rollback = current();
 		if (rollback == null) return false;
 		if (rollback.projectedOwners.add(owner) && rollback.hasCaptures())
 			rollback.restores.add(() -> rollback.projectedOwners.remove(owner));
@@ -127,13 +141,13 @@ final class CommandRollback {
 
 	/** Runs the action when the running command fails, before the state from its start is put back. */
 	static void beforeRestore(Runnable action) {
-		CommandRollback rollback = CURRENT.get();
+		CommandRollback rollback = current();
 		if (rollback != null && rollback.hasCaptures()) rollback.restores.add(action);
 	}
 
 	/** Captures a history receipt after the owning scheduler has consumed this command's facts. */
 	static boolean afterSettlement(Project project, Runnable callback) {
-		CommandRollback rollback = CURRENT.get();
+		CommandRollback rollback = current();
 		if (rollback == null || !rollback.hasCaptures()) return false;
 		List<Runnable> callbacks = rollback.settledCallbacks.computeIfAbsent(project, ignored -> new ArrayList<>());
 		callbacks.add(callback);
