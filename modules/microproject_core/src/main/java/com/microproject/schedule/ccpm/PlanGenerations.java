@@ -62,6 +62,18 @@ public record PlanGenerations(Plan active, List<Archive> archived)
 		return state == null ? new PlanGenerations(null, List.of()) : state;
 	}
 
+	/** Captures only actual date fields for activities in the supplied frozen generation. */
+	public static Map<Long, Actual> captureActuals(Project project, Plan plan) {
+		Map<Long, Actual> actuals = new LinkedHashMap<>();
+		for (var entry : tasks(project).entrySet()) {
+			if (plan.activities().containsKey(entry.getKey())) {
+				Task task = entry.getValue();
+				actuals.put(entry.getKey(), new Actual(task.getActualStart(), task.getActualFinish()));
+			}
+		}
+		return Map.copyOf(actuals);
+	}
+
 	public void restore(Project project) {
 		project.removeTransientDocumentState(PlanGenerations.class);
 		if (active != null || !archived.isEmpty())
@@ -103,11 +115,7 @@ public record PlanGenerations(Plan active, List<Archive> archived)
 
 	public Archive snapshot(Project project) {
 		if (active == null) return null;
-		Map<Long, Actual> actuals = new LinkedHashMap<>();
-		tasks(project).forEach((id, task) -> {
-			if (active.activities().containsKey(id))
-				actuals.put(id, new Actual(task.getActualStart(), task.getActualFinish()));
-		});
+		Map<Long, Actual> actuals = captureActuals(project, active);
 		var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
 		if (history == null) return new Archive(active, actuals, List.of(), List.of());
 		var previous = active.priorObservations();
