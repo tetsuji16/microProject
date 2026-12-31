@@ -103,14 +103,7 @@ public class MpxTaskConverter {
 		// critical-path calculations before the imported project is fully assembled.
 		if (mpxTask.getStart() != null)
 			task.setStart(toLong(mpxTask.getStart()));
-		if (mpxTask.getConstraintType() != null) {
-			try {
-				task.setConstraintType(mpxTask.getConstraintType().getValue());
-			} catch (com.microproject.field.FieldParseException e) {
-				// leave default constraint type
-			}
-		}
-		task.setConstraintDate(toLong(mpxTask.getConstraintDate()));
+		importConstraint(mpxTask, task, state);
 		if (mpxTask.getStart() != null)
 			task.getCurrentSchedule().setStart(toLong(mpxTask.getStart()));
 		if (mpxTask.getFinish() != null)
@@ -156,6 +149,30 @@ public class MpxTaskConverter {
 		task.setIgnoreWarnings(Boolean.TRUE.equals(mpxTask.get(org.mpxj.TaskField.IGNORE_WARNINGS)));
 		task.setManuallyScheduled(mpxTask.getTaskMode() == TaskMode.MANUALLY_SCHEDULED);
 
+	}
+
+	private static void importConstraint(org.mpxj.Task source, Task task, MpxImportState state) {
+		var constraint = source.getConstraintType();
+		var date = source.getConstraintDate();
+		if (constraint != null) {
+			try {
+				task.setConstraintType(constraint.getValue()); // validates allowed types for this task
+				// The editing setter treats zero as a request to reset to the project's default.
+				if (constraint == org.mpxj.ConstraintType.AS_SOON_AS_POSSIBLE
+						|| constraint == org.mpxj.ConstraintType.AS_LATE_AS_POSSIBLE) return;
+				// The file states a boundary. Editing a date snaps it to a working start,
+				// which can move an exact finish constraint beyond the authored deadline.
+				boolean mpp = state.getMpxProjectFile() != null
+					&& state.getMpxProjectFile().getProjectProperties().getMppFileType() != null;
+				if ((state.isMspdi() || mpp) && !state.isNativeMpoSnapshot() && date != null) {
+					task.setScheduleConstraint(constraint.getValue(), MpxDates.toModelWallTime(date));
+					return;
+				}
+			} catch (com.microproject.field.FieldParseException e) {
+				// Retain the existing fallback for unsupported summary constraints.
+			}
+		}
+		task.setConstraintDate(toLong(date));
 	}
 
 	/**
