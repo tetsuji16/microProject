@@ -852,6 +852,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 			exceptionDay = otherDef.exceptions[i];
 			CalendarDefinition.addIntersectedException(newDef.dayExceptions, exceptionDay, thisDef);
 		}
+		CalendarDefinition.addIntersectedWorkWeekPeriods(newDef, thisDef, otherDef);
 		newDef.addSentinelsAndMakeArray();
         newDef.week = weekResult;
 
