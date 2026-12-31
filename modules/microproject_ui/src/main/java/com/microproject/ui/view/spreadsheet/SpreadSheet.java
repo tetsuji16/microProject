@@ -927,9 +927,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 			return true;
 		}
-		if (hasNodeListFlavor(transferable)) {
-			return pasteClipboardContents(transferable);
-		}
 		return pasteClipboardContents(transferable);
 	}
 
@@ -980,14 +977,19 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return false;
 	}
 
-	private boolean pasteInsertedClipboardContents(Transferable transferable) {
+	boolean pasteInsertedClipboardContents(Transferable transferable) {
 		if (refuseRetiredPoolMutation()) return false;
 		if (transferable == null) {
 			return false;
 		}
-		if (hasNodeListFlavor(transferable)) {
+		if (NodeListTransferHandler.hasTaskRows(transferable)) {
 			return pasteClipboardContents(transferable, true);
 		}
+		return pasteInsertedClipboardText(transferable);
+	}
+
+	/** Inserts the transferable's text as new rows. */
+	public boolean pasteInsertedClipboardText(Transferable transferable) {
 		var text = getClipboardText(transferable);
 		if (text.isEmpty()) {
 			Alert.error(Messages.getString("Message.invalidInput"));
@@ -1047,15 +1049,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return Optional.empty();
 		}
 		return Optional.empty();
-	}
-
-	private boolean hasNodeListFlavor(Transferable transferable) {
-		for (DataFlavor flavor : transferable.getTransferDataFlavors()) {
-			if (NodeListTransferable.isNodeListFlavor(flavor)) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	public boolean pasteNodesFromClipboard(List<Node> pastedNodes) {
