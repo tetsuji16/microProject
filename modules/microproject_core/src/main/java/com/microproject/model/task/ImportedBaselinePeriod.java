@@ -22,7 +22,7 @@ public record ImportedBaselinePeriod(int slot, boolean cost, long start, long fi
 		Integer unit) {
 	public ImportedBaselinePeriod {
 		Objects.requireNonNull(value, "value");
-		if (slot < 0 || slot > 10 || finish <= start || value.signum() < 0)
+		if (slot < 0 || slot > 10 || finish < start || value.signum() < 0)
 			throw new IllegalArgumentException("Invalid baseline period");
 	}
 

@@ -109,6 +109,15 @@ class MspdiOwnerBaselineRowTest {
 		assertEquals(1, period.slot());
 	}
 
+	/** A milestone with a fixed cost has a row that starts and finishes together. */
+	@Test
+	void rowsAtOneInstantAreKept() throws Exception {
+		Project reopened = reload(importMspdi(xml(row("10", START, START, "2", "725"),
+			row("7", START, START, "2", "PT0H0M0S"), "")));
+		assertEquals(List.of(new Row("Resource", 7, START, START, "2", "PT0H0M0S"),
+			new Row("Task", 10, START, START, "2", "725")), ownerRows(export(reopened)));
+	}
+
 	@Test
 	void rowsOfAnotherOwnerKindAreNotMoved() throws Exception {
 		Project project = importMspdi(xml(rows(RESOURCE_TYPES), rows(TASK_TYPES), ""));
@@ -120,7 +129,7 @@ class MspdiOwnerBaselineRowTest {
 	void invalidRowsAreRefusedAndFilesStayUnchanged(@TempDir Path directory) throws Exception {
 		List<String> invalid = List.of(
 			row("18", null, FINISH, "2", "PT1H0M0S"),
-			row("18", START, START, "2", "PT1H0M0S"),
+			row("18", FINISH, START, "2", "PT1H0M0S"),
 			row("18", START, FINISH, "4", "PT1H0M0S"),
 			row("18", START, FINISH, "2", "-PT1H0M0S"),
 			row("18", START, FINISH, "2", "many"),
@@ -144,7 +153,7 @@ class MspdiOwnerBaselineRowTest {
 				assertArrayEquals(saved, Files.readAllBytes(target), bad);
 			}
 		}
-		for (String bad : List.of(row("20", START, START, "2", "PT1H0M0S"), row("21", START, FINISH, "2", "-1")))
+		for (String bad : List.of(row("20", FINISH, START, "2", "PT1H0M0S"), row("21", START, FINISH, "2", "-1")))
 			assertThrows(Exception.class, () -> importMspdi(xml("", bad, "")), bad);
 	}
 

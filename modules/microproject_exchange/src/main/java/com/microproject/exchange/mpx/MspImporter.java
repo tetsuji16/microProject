@@ -957,6 +957,11 @@ public class MspImporter {
 				long start = bounds[0];
 				long finish = bounds[1];
 				String rawValue = xmlChildText(row, "Value", namespace);
+				// A milestone states nothing at one instant; there is no period to keep.
+				if (finish == start) {
+					if ((isWork ? parseBaselineRowWork(rawValue) : parseMspdiCost(rawValue)) == 0) continue;
+					throw new IllegalArgumentException("Assignment baseline row has invalid bounds");
+				}
 				if (isWork) {
 					long rowWork = parseBaselineRowWork(rawValue);
 					work.computeIfAbsent(slot, key -> new ArrayList<>())
@@ -985,14 +990,14 @@ public class MspImporter {
 			.thenComparingDouble(MpxImportState.RawMspdiCostInterval::cost));
 	}
 
-	/** Checks the unit of a baseline row, if it states one, and returns its start and finish. */
+	/** Checks the unit of a baseline row, if it states one, and returns its start and finish, which a milestone can have at one instant. */
 	private static long[] parseBaselineRowBounds(org.w3c.dom.Element row, String namespace) {
 		String unit = xmlChildText(row, "Unit", namespace);
 		if (unit != null && !Set.of("0", "1", "2", "3", "5", "8").contains(unit.trim()))
 			throw new IllegalArgumentException("Baseline row has an invalid unit");
 		long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
 		long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
-		if (finish <= start)
+		if (finish < start)
 			throw new IllegalArgumentException("Baseline row has invalid bounds");
 		return new long[] { start, finish };
 	}
