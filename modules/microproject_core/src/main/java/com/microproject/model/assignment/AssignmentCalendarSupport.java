@@ -101,7 +101,11 @@ final class AssignmentCalendarSupport {
 	 * {@link #resolve}.
 	 */
 	private static void notifyInvalidIntersection(NormalTask task) {
-		if (task.claimInvalidCalendarWarning()) {
+		boolean first;
+		synchronized (task) { // two passes may resolve the same task
+			first = task.claimInvalidCalendarWarning();
+		}
+		if (first) {
 			notifier.accept(task);
 		}
 	}

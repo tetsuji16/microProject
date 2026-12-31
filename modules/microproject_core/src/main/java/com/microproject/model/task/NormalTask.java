@@ -2812,7 +2812,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	/** Marks this task as warned about an invalid calendar intersection; true only for the first caller. */
-	public synchronized boolean claimInvalidCalendarWarning() {
+	public boolean claimInvalidCalendarWarning() {
 		if (invalidCalendarWarningClaimed) return false;
 		invalidCalendarWarningClaimed = true;
 		return true;
