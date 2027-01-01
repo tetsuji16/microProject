@@ -129,8 +129,9 @@ class ImpactTest(unittest.TestCase):
 	@unittest.skipUnless(os.environ.get("RUN_AFFECTED_GRADLE") == "1", "requires Gradle and JDK 25")
 	def test_sheet_regression_with_gradle(self):
 		with patch.object(affected, "changes", return_value=self.sheet_paths()), patch(
-				"sys.argv", ["affected.py", "--run"]):
+				"sys.argv", ["affected.py", "--ci"]):
 			self.assertEqual(affected.main(), 0)
+		affected.verify_examples()
 		reports = affected.ROOT / "modules/microproject_ui/build/test-results/test"
 		executed = set()
 		for report in reports.glob("TEST-*.xml"):
@@ -139,3 +140,64 @@ class ImpactTest(unittest.TestCase):
 					executed.add(case.attrib["classname"].split(".")[-1])
 		for required in affected.FEATURES["sheet"][2]:
 			self.assertIn(required, executed)
+
+	def test_all_module_contracts(self):
+		affected.check_contracts()
+		with self.assertRaises(ValueError):
+			affected.validate_graph({"a": ({"b"}, ""), "b": ({"a"}, "")})
+		for name in affected.CONTRACTS:
+			changed = {name: ()}
+			plan = affected.ci_plan(changed)
+			self.assertEqual(plan.keys(), affected.CONTRACTS.keys())
+			self.assertFalse(plan[name])
+			for module, spec in affected.SPECS.items():
+				self.assertTrue(affected.covered(plan[module], spec["example"]))
+
+	def test_ci_fallback(self):
+		for paths in [[], ["settings.gradle.kts"], ["scripts/affected.py"]]:
+			selected, _ = affected.select(paths)
+			self.assertEqual(affected.tasks_for(affected.ci_plan(dict.fromkeys(selected, ()))), ["test"])
+		plan = affected.ci_plan(affected.feature_plan(self.sheet_paths()))
+		self.assertIn("*TaskSheet*", plan["ui"])
+		self.assertIn(affected.SPECS["exchange"]["example"], plan["exchange"])
+
+	def test_execution_evidence(self):
+		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):
+			for module, spec in affected.SPECS.items():
+				folder = Path(tmp, "modules", "microproject_" + module, "build/test-results/test")
+				folder.mkdir(parents=True)
+				report = folder / ("TEST-" + spec["example"] + ".xml")
+				report.write_text('<testsuite><testcase classname="' + spec["example"] + '"/></testsuite>')
+			affected.verify_examples()
+			report.write_text('<testsuite><testcase classname="' + spec["example"] + '"><skipped/></testcase></testsuite>')
+			with self.assertRaises(ValueError):
+				affected.verify_examples()
+
+	def test_package_consumers(self):
+		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):
+			def add(module, kind, path, body):
+				path = f"modules/microproject_{module}/src/{kind}/java/com/microproject/{path}.java"
+				file = Path(tmp, path)
+				file.parent.mkdir(parents=True, exist_ok=True)
+				file.write_text(body)
+				return path
+			source = add("ribbon", "main", "commands/CommandId", "class CommandId {}")
+			add("ui", "main", "menu/Action", "class Action { CommandId id; }")
+			add("ui", "test", "integration/MenuTest", "class MenuTest { Action action; }")
+			add("ui", "test", "other/OtherTest", "class OtherTest {}")
+			selected = {"ribbon", "ui"}
+			plan = affected.package_plan([source], selected)
+			self.assertEqual(plan["ui"], {"com.microproject.integration.*"})
+			self.assertFalse(plan["ribbon"])
+			self.assertFalse(affected.package_plan([source, "settings.gradle.kts"], selected))
+			self.assertFalse(affected.package_plan([source + ".deleted"], selected))
+
+	def test_ci_command(self):
+		with patch.object(affected, "changes", return_value=self.sheet_paths()), patch(
+				"sys.argv", ["affected.py", "--ci"]), patch.object(subprocess, "call", return_value=0) as run:
+			self.assertEqual(affected.main(), 0)
+			command = run.call_args.args[0]
+			self.assertIn("build", command)
+			self.assertIn("installDist", command)
+			for module in affected.CONTRACTS:
+				self.assertIn(f":microproject_{module}:test", command)

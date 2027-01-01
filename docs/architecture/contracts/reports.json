@@ -1,0 +1,10 @@
+{
+	"dependencies": [
+		"contrib",
+		"core"
+	],
+	"inputs": "Project data, paper and layout settings",
+	"outputs": "Rendered report pages and table geometry",
+	"forbidden": "Change the source schedule",
+	"example": "com.microproject.reports.render.ReportRenderingTest"
+}

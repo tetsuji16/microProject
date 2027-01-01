@@ -1,0 +1,14 @@
+{
+	"dependencies": [
+		"application",
+		"contrib",
+		"core",
+		"exchange",
+		"reports",
+		"ribbon"
+	],
+	"inputs": "User input and document snapshot",
+	"outputs": "Commands, notifications and Swing views",
+	"forbidden": "Commit partial edits when a cell refuses a batch",
+	"example": "com.microproject.ui.view.spreadsheet.TaskSheetBulkEditRollbackTest"
+}
