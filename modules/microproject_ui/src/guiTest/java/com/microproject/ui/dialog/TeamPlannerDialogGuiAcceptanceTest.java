@@ -113,6 +113,28 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			assertNotNull(canvas);
 			GuiAcceptanceSupport.await(() -> canvas.isShowing() && canvas.getWidth() > 200,
 				"embedded planner did not show");
+			// The ribbon embeds this same planner. Exercise the persistent readout via its real cell,
+			// then verify that masking and unmasking refresh it without another click.
+			SwingUtilities.invokeAndWait(() -> planner.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
+			Point hot = findSlot(canvas, java.text.NumberFormat.getPercentInstance().format(2D));
+			assertNotNull(hot);
+			SwingUtilities.invokeAndWait(() -> canvas.scrollRectToVisible(new Rectangle(hot.x, hot.y, 8, 8)));
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.waitForIdle();
+			Point origin = onScreen(canvas);
+			robot.mouseMove(origin.x + hot.x, origin.y + hot.y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			robot.waitForIdle();
+			var readout = onEdt(() -> capacityReadout(panel));
+			assertNotNull(readout);
+			String beforeMask = onEdt(readout::getText);
+			assertTrue(beforeMask.contains("Shared engineer"), beforeMask);
+			String excess = com.microproject.ui.menu.MenuManager.getMenuString("ResourceGraph.type.OVERALLOCATION");
+			assertTrue(beforeMask.contains(excess + ": 8" + UsabilityStrings.text("ccpm.summary.hour")), beforeMask);
+			Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"), "issue-4067");
+			Files.createDirectories(evidence);
+			ImageIO.write(robot.createScreenCapture(screenBounds(panel)), "png", evidence.resolve("embedded-capacity.png").toFile());
 			var originalLists = onEdt(() -> visibleListLabels(panel));
 			assertTrue(originalLists.contains(unassigned.getName()), originalLists.toString());
 			assertTrue(originalLists.contains(unscheduled.getName()), originalLists.toString());
@@ -125,6 +147,7 @@ class TeamPlannerDialogGuiAcceptanceTest {
 				planner.settingsChanged();
 			});
 			var maskedLists = onEdt(() -> visibleListLabels(panel));
+			assertFalse(onEdt(readout::getText).contains("Shared engineer"));
 			assertTrue(maskedLists.contains(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(owner, unassigned)));
 			assertTrue(maskedLists.contains(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(owner, unscheduled)));
 			assertFalse(maskedLists.stream().anyMatch(label -> label.contains("confidential work")), maskedLists.toString());
@@ -140,6 +163,7 @@ class TeamPlannerDialogGuiAcceptanceTest {
 				planner.settingsChanged();
 			});
 			assertEquals(originalLists, onEdt(() -> visibleListLabels(panel)));
+			assertEquals(beforeMask, onEdt(readout::getText));
 			assertNotNull(findSlot(canvas, "shared-sharer"));
 			assertEquals("Unassigned confidential work", unassigned.getName());
 			assertEquals("Unscheduled confidential work", unscheduled.getName());
@@ -207,7 +231,7 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-shared-overload-source-project.png").toFile());
 
 		SwingUtilities.invokeAndWait(() -> dialog.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
-		Point heat = findSlot(canvas, "200%");
+		Point heat = findSlot(canvas, java.text.NumberFormat.getPercentInstance().format(2D));
 		assertNotNull(heat, "shared project assignments must count in the same daily resource cell");
 		SwingUtilities.invokeAndWait(() -> canvas.scrollRectToVisible(new Rectangle(heat.x, heat.y, 8, 8)));
 		robot.waitForIdle();
@@ -216,6 +240,20 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasVisibleTooltip(UsabilityStrings.text("team.util.over")),
 			"physical hover must identify overload in text rather than only by color");
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-period-heatmap.png").toFile());
+
+		// The cell remains readable after physically dismissing the transient tooltip.
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseMove(bounds.x + 4, bounds.y + 4);
+		robot.waitForIdle();
+		var readout = onEdt(() -> capacityReadout(dialog));
+		assertNotNull(readout);
+		assertTrue(onEdt(readout::isShowing));
+		String hours = UsabilityStrings.text("ccpm.summary.hour");
+		String overload = com.microproject.ui.menu.MenuManager.getMenuString("ResourceGraph.type.OVERALLOCATION");
+		String exceeded = onEdt(readout::getText);
+		assertTrue(exceeded.contains(overload + ": 8" + hours), exceeded);
+		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("daily-capacity-after-click.png").toFile());
 
 		// The open window observes the pool owner, but the schedule event originates in its peer.
 		NormalTask peerTask = (NormalTask) fixture.sharer.getTaskList().stream()
@@ -226,8 +264,22 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
 			String current = canvas.getToolTipText(new MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
 				System.currentTimeMillis(), 0, heat.x, heat.y, 0, false));
-			return current != null && current.contains("100%") && current.contains(UsabilityStrings.text("team.util.at"));
+			return current != null && current.contains(java.text.NumberFormat.getPercentInstance().format(1D)) && current.contains(UsabilityStrings.text("team.util.at"));
 		}), "the same open cell must reflect its sharer's change without local input");
+		String atCapacity = onEdt(readout::getText);
+		assertTrue(atCapacity.contains(UsabilityStrings.text("team.util.at")), atCapacity);
+	}
+
+	private static javax.swing.JTextArea capacityReadout(java.awt.Container parent) {
+		for (var child : parent.getComponents()) {
+			if (child instanceof javax.swing.JTextArea area && "TeamPlannerCapacityReadout".equals(area.getName()))
+				return area;
+			if (child instanceof java.awt.Container nested) {
+				var result = capacityReadout(nested);
+				if (result != null) return result;
+			}
+		}
+		return null;
 	}
 
 	@Test
