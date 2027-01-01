@@ -222,10 +222,10 @@ class ResourceLevelingDialogBoxTest {
 		var service = new CriticalChainService();
 		var settings = settings(criticalChain);
 		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
-		var plan = service.preview(project, null, settings).levelingPlan();
+		var plan = session.preview(null, settings).levelingPlan();
 		assertFalse(session.result.isVisible());
 
-		assertTrue(session.apply(plan, criticalChain, null, settings, () -> true));
+		assertTrue(session.apply(plan, criticalChain, () -> true));
 		service.preview(project, null, settings);
 
 		assertTrue(session.result.isVisible());
@@ -266,13 +266,86 @@ class ResourceLevelingDialogBoxTest {
 		var incomplete = service.preview(project, null, settings).levelingPlan();
 		assertFalse(incomplete.isComplete());
 		session.result.showResult("earlier");
-		assertFalse(session.apply(incomplete, false, null, settings, () -> false));
+		assertFalse(session.apply(incomplete, false, () -> false));
 		assertFalse(session.result.isVisible());
 
-		var disabled = settings(false);
 		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-			() -> session.apply(incomplete, true, null, disabled, () -> true));
+			() -> session.apply(incomplete, true, () -> true));
 		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void ccpmApplyAfterADatedCapacityEditCannotSilentlyCalculateADifferentPlan() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(true);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		var shown = session.preview(null, settings).levelingPlan();
+		assertTrue(shown.hasChanges());
+		// Simulates a shared-pool edit after preview (also possible inside partial-confirmation UI).
+		var second = project.getTaskList().stream().filter(t -> "Second".equals(t.getName())).findFirst().orElseThrow();
+		((com.microproject.model.assignment.Assignment)((NormalTask)second).getAssignments().iterator().next()).forceUnits(0.5D);
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, shown::assertCurrent);
+		long rev = project.getMutationState().revision();
+		long start = second.getStart();
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+			() -> session.apply(shown, true, () -> true));
+		assertEquals(start, second.getStart());
+		assertEquals(rev, project.getMutationState().revision());
+		assertNull(service.findSettings(project));
+		assertNull(service.findBaseline(project));
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void proposalIsBoundToOneDocumentItsSettingsAndOneAcceptanceEvenWithoutLaborResources() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("empty", undo);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		var task = (NormalTask)project.createLocalTaskNode(null).getImpl();
+		task.setName("Empty-pool task");
+		var service = new CriticalChainService();
+		var settings = settings(true);
+		var shown = service.prepareProposal(project, java.util.List.of(), settings);
+		var other = sharedResourceProject(4L * 8L * 3_600_000L);
+		org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+			() -> service.applyProposal(other, shown));
+		assertNull(service.findBaseline(other));
+		task.setPriority(700);
+		org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+			() -> service.applyProposal(project, shown));
+		assertNull(service.findBaseline(project));
+		var fresh = service.prepareProposal(project, null, settings);
+		settings.setBufferFraction(0.12D);
+		assertSame(fresh.analysis().levelingPlan(), service.applyProposal(project, fresh).levelingPlan());
+		var baseline = service.findBaseline(project);
+		assertTrue(baseline.allResources());
+		assertEquals(0.5D, baseline.bufferFraction());
+		org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+			() -> service.applyProposal(project, fresh));
+		assertSame(baseline, service.findBaseline(project));
+	}
+
+	@Test
+	void changingAnAssignmentDuringPartialConfirmationDoesNotApplyOrCreateUndo() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var service = new CriticalChainService();
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		var plan = session.preview(null, settings(true)).levelingPlan();
+		assertFalse(plan.isComplete());
+		var undo = (DataFactoryUndoController)project.getUndoController();
+		undo.discardAllEdits();
+		org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+			() -> session.apply(plan, true, () -> {
+				var resource = project.getResourcePool().getResourceList().iterator().next();
+				((com.microproject.model.resource.ResourceImpl) resource).setMaximumUnits(0.25D);
+				return true;
+			}));
+		assertFalse(undo.canUndo());
+		assertNull(service.findBaseline(project));
 	}
 
 	@Test
@@ -281,7 +354,7 @@ class ResourceLevelingDialogBoxTest {
 		var service = new CriticalChainService();
 		var settings = settings(true);
 		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
-		assertTrue(session.apply(service.preview(project, null, settings).levelingPlan(), true, null, settings, () -> true));
+		assertTrue(session.apply(session.preview(null, settings).levelingPlan(), true, () -> true));
 		var starts = project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList();
 		var previous = ResourceLevelingDialogBox.clearConfirmation;
 		try {

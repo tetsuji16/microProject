@@ -461,7 +461,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		workingSettings.setLevelManuallyScheduledTasks(includeManual.isSelected());
 		CriticalChainService.Analysis analysis;
 		try {
-			analysis = criticalChainService.preview(project, selected, workingSettings);
+			analysis = session.preview(selected, workingSettings);
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
@@ -546,7 +546,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		int conflicts = currentPlan.unresolved().size();
 		try {
-			if (!session.apply(currentPlan, ccpm.isSelected(), resourceScope(resources.getSelectedValuesList()), workingSettings,
+			if (!session.apply(currentPlan, ccpm.isSelected(),
 					() -> PopupDialogSupport.showConfirmDialog(this,
 						MessageFormat.format(UsabilityStrings.text("leveling.partial"), conflicts),
 						UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
@@ -554,6 +554,9 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				return;
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
+			return;
+		} catch (CriticalChainService.StaleProposalException stale) {
+			invalidatePreview();
 			return;
 		}
 		// The scope saved now holds only existing resources.
@@ -673,16 +676,25 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			this.service = service;
 		}
 
+		private CriticalChainService.Proposal proposal;
+		CriticalChainService.Analysis preview(List<Resource> scope, CriticalChainService.Settings settings) {
+			proposal = null;
+			if (!settings.isEnabled()) return service.preview(project, scope, settings);
+			proposal = service.prepareProposal(project, scope, settings);
+			return proposal.analysis();
+		}
+
 		/**
 		 * Applies the previewed leveling plan, or the Critical Chain plan, and reports what it did.
 		 * Returns false, changing nothing, when the user declines to apply only part of the plan.
 		 */
-		boolean apply(ResourceLevelingService.Plan previewed, boolean criticalChain, List<Resource> scope,
-				CriticalChainService.Settings settings, java.util.function.BooleanSupplier confirmPartial) {
+		boolean apply(ResourceLevelingService.Plan previewed, boolean criticalChain, java.util.function.BooleanSupplier confirmPartial) {
 			result.hideResult();
 			if (!previewed.isComplete() && !confirmPartial.getAsBoolean()) return false;
 			if (criticalChain) {
-				CriticalChainService.Analysis analysis = service.apply(project, scope, settings);
+				if (proposal == null || proposal.analysis().levelingPlan() != previewed)
+					throw new IllegalStateException("The displayed CCPM proposal is no longer available");
+				CriticalChainService.Analysis analysis = service.applyProposal(project, proposal);
 				result.showResult(resultText(analysis.levelingPlan(), analysis.projectBufferMillis(), true));
 			} else {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();

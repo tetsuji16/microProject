@@ -82,6 +82,38 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		});
 	}
 
+	/** Secondary regression in the existing dialog-input journey, not a new input mechanism. */
+	@org.junit.jupiter.api.Tag("gui-journey")
+	@Test
+	void staleCcpmApplyShowsRepreviewGuidanceThenAcceptsTheFreshPlan() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		SwingUtilities.invokeAndWait(() -> ((ResourceImpl)resourceNamed(project, "Shared resource"))
+			.setBookingTypeKind(BookingType.Kind.COMMITTED));
+		var dialog = openDialog(project, null, true);
+		var apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+		var preview = findButton(dialog, UsabilityStrings.text("leveling.preview"));
+		var service = new com.microproject.schedule.ccpm.CriticalChainService();
+		var before = taskStarts(project);
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(apply.isEnabled());
+			((com.microproject.model.assignment.Assignment)taskNamed(project, "Conflict B")
+				.getAssignments().iterator().next()).forceUnits(0.5D);
+		});
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> {
+			org.junit.jupiter.api.Assertions.assertFalse(apply.isEnabled());
+			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.analysisStale")));
+			assertNull(service.findBaseline(project));
+			assertEquals(before, taskStarts(project));
+		});
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(project)));
+	}
+
 	@Test
 	void typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
