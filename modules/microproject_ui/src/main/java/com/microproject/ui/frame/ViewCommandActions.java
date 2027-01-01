@@ -172,6 +172,9 @@ final class ViewCommandActions {
 						@Override public void openTask(long taskId) {
 							frame.showTaskInGantt(taskId);
 						}
+						@Override public boolean revealTask(long taskId) {
+							return frame.showTaskInGantt(taskId);
+						}
 						@Override public List<Long> selectedTaskIds() {
 							return frame.selectedTaskUniqueIds();
 						}

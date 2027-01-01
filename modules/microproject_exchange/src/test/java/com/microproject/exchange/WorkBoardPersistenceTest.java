@@ -184,7 +184,7 @@ class WorkBoardPersistenceTest {
 	private static WorkBoardData board(Project project, long first, long second, long person, String text) {
 		return new WorkBoardData(project.getUniqueId(), List.of(), List.of(first, second), List.of(),
 				List.of(new WorkBoardData.TodayList(person, 20_640L, List.of(second, first))),
-				List.of(new WorkBoardData.TaskDetails(first, List.of(),
+				List.of(new WorkBoardData.TaskDetails(first, "", List.of(),
 						List.of(new WorkBoardData.ChecklistItem("check", "item", false)))),
 				List.of(), List.of(new WorkBoardData.Sprint("sprint", "One", MONDAY, MONDAY, List.of(second))),
 				List.of(new WorkBoardData.Actual(second, "sprint", 1L, 0L, false, 0L)),

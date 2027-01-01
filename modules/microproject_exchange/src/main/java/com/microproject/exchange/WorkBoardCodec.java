@@ -243,6 +243,8 @@ public final class WorkBoardCodec {
 		Set<Long> taskDetails = new HashSet<>();
 		List<WorkBoardData.TaskDetails> tasks = new ArrayList<>();
 		for (JsonNode item : array(root, "tasks")) {
+			// Entries written before boards had columns for tasks carry no column.
+			if (item instanceof ObjectNode details && !details.has("columnId")) details.put("columnId", "");
 			requireObject(item, TASK_FIELDS, "work board task details");
 			long taskId = requiredNonZeroLong(item, "taskId");
 			if (!taskDetails.add(Long.valueOf(taskId))) throw new IOException("Duplicate work board task details");
@@ -370,7 +372,7 @@ public final class WorkBoardCodec {
 				data.todayLists().stream().map(list -> new WorkBoardData.TodayList(
 						person.applyAsLong(list.assigneeId()), list.date(), map(list.taskIds(), task))).toList(),
 				data.tasks().stream().map(details -> new WorkBoardData.TaskDetails(
-						task.applyAsLong(details.taskId()), details.labelIds(), details.checklist())).toList(),
+						task.applyAsLong(details.taskId()), details.columnId(), details.labelIds(), details.checklist())).toList(),
 				data.labels(),
 				data.sprints().stream().map(sprint -> new WorkBoardData.Sprint(sprint.id(), sprint.name(),
 						sprint.start(), sprint.finish(), map(sprint.taskIds(), task))).toList(),

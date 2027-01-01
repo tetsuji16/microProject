@@ -1965,6 +1965,7 @@ public class DocumentFrame extends NamedFrame implements
 	/** Selects the task with this unique ID in the Gantt chart or task sheet. */
 	public boolean showTaskInGantt(long taskId) {
 		if (project == null || taskId == 0L) return false;
+		Runnable restore = captureViews();
 		String top = getTopViewId();
 		if (!ACTION_GANTT.equals(top) && !ACTION_TRACKING_GANTT.equals(top) && !ACTION_TASK_SHEET.equals(top)) {
 			if (activateViewCommand(ACTION_GANTT) == DocumentViewHost.ViewActivation.CANCELLED) return false;
@@ -1974,7 +1975,10 @@ public class DocumentFrame extends NamedFrame implements
 			if (candidate.getUniqueId() == taskId) { task = candidate; break; }
 		Node node = findTaskNode(project, task);
 		SpreadSheet sheet = getActiveSpreadSheet();
-		if (node == null || sheet == null || sheet.taskNodeToViewRow(node) < 0) return false;
+		if (node == null || sheet == null || sheet.taskNodeToViewRow(node) < 0) {
+			restore.run();
+			return false;
+		}
 		sheet.restoreTaskRowSelection(List.of(node));
 		if (activeTopView != null) activeTopView.scrollToTask();
 		return true;

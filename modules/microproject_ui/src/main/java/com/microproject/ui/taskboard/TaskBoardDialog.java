@@ -15,6 +15,7 @@ import javax.swing.JPanel;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
 import com.microproject.ui.util.FlatLafDialog;
+import com.microproject.ui.util.PopupDialogSupport;
 
 /** The View tab task board window of one project; the board inside owns all edits. */
 public final class TaskBoardDialog extends FlatLafDialog {
@@ -36,6 +37,7 @@ public final class TaskBoardDialog extends FlatLafDialog {
 		content.add(south, BorderLayout.SOUTH);
 		setContentPane(content);
 		getRootPane().setDefaultButton(close);
+		PopupDialogSupport.bindEscapeToDispose(this);
 		pack();
 		setLocationRelativeTo(owner);
 	}
@@ -46,8 +48,13 @@ public final class TaskBoardDialog extends FlatLafDialog {
 		TaskBoardDialog[] ref = new TaskBoardDialog[1];
 		TaskBoard.Host closingHost = new TaskBoard.Host() {
 			@Override public void openTask(long taskId) {
-				if (ref[0] != null) ref[0].dispose();
-				if (host != null) host.openTask(taskId);
+				revealTask(taskId);
+			}
+
+			@Override public boolean revealTask(long taskId) {
+				boolean shown = host == null || host.revealTask(taskId);
+				if (shown && ref[0] != null) ref[0].dispose();
+				return shown;
 			}
 
 			@Override public List<Long> selectedTaskIds() {

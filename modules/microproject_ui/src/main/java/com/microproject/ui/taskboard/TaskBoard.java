@@ -39,10 +39,14 @@ import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.TransferHandler;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.field.FieldParseException;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.workboard.WorkBoardData;
+import com.microproject.node.Node;
+import com.microproject.node.model.NodeModel;
 
 /**
  * Local task board of one project (issue #4061). Columns are 次に実施, 進行中 and 完了 by
@@ -77,6 +81,12 @@ public final class TaskBoard extends JPanel {
 		default List<Long> selectedTaskIds() {
 			return List.of();
 		}
+
+		/** Opens the task and reports whether its row could be shown. */
+		default boolean revealTask(long taskId) {
+			openTask(taskId);
+			return true;
+		}
 	}
 
 	private final transient Project project;
@@ -84,8 +94,17 @@ public final class TaskBoard extends JPanel {
 	private final JPanel columnsPanel = new JPanel();
 	private final Map<String, JList<String>> cardLists = new LinkedHashMap<>();
 	private final Map<String, DefaultListModel<String>> listModels = new LinkedHashMap<>();
+	private final transient JButton addColumnButton = new JButton(Messages.getString("TaskBoard.addColumn"));
+	private final transient JButton renameColumnButton = new JButton(Messages.getString("TaskBoard.renameColumn"));
+	private final transient JButton settingsButton = new JButton(Messages.getString("TaskBoard.cardSettings"));
 	private final transient JButton undoButton = new JButton(Messages.getString("TaskBoard.undo"));
 	private final transient JButton redoButton = new JButton(Messages.getString("TaskBoard.redo"));
+
+	/** Gives a card list the keyboard focus; replaceable because headless tests have no focus. */
+	transient java.util.function.Consumer<JList<String>> focusRequester = JList::requestFocusInWindow;
+
+	/** Shows a message to the user. */
+	transient java.util.function.Consumer<String> notifier = text -> JOptionPane.showMessageDialog(this, text);
 
 	public TaskBoard(Project project) {
 		this(project, null);
@@ -100,20 +119,40 @@ public final class TaskBoard extends JPanel {
 		add(createToolbar(), BorderLayout.NORTH);
 		columnsPanel.setLayout(new BoxLayout(columnsPanel, BoxLayout.X_AXIS));
 		add(new JScrollPane(columnsPanel), BorderLayout.CENTER);
+		bindShortcut(KeyEvent.VK_Z, "taskBoardUndo", this::undo);
+		bindShortcut(KeyEvent.VK_Y, "taskBoardRedo", this::redo);
 		refresh();
+	}
+
+	/** Undo and redo from anywhere in the board window, except while a text field is being edited. */
+	private void bindShortcut(int key, String name, Runnable action) {
+		getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+				.put(KeyStroke.getKeyStroke(key, java.awt.event.InputEvent.CTRL_DOWN_MASK), name);
+		getActionMap().put(name, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public boolean isEnabled() {
+				java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+				return !project.isReadOnly()
+						&& !(focus instanceof javax.swing.text.JTextComponent text && text.isEditable());
+			}
+
+			@Override public void actionPerformed(java.awt.event.ActionEvent e) {
+				action.run();
+			}
+		});
 	}
 
 	private JComponent createToolbar() {
 		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
 		JLabel title = new JLabel(Messages.getString("TaskBoard.title"));
 		title.setName("taskBoardTitle");
-		JButton addColumn = new JButton(Messages.getString("TaskBoard.addColumn"));
+		JButton addColumn = addColumnButton;
 		addColumn.setName("taskBoardAddColumn");
 		addColumn.addActionListener(e -> promptAddColumn());
-		JButton renameColumn = new JButton(Messages.getString("TaskBoard.renameColumn"));
+		JButton renameColumn = renameColumnButton;
 		renameColumn.setName("taskBoardRenameColumn");
 		renameColumn.addActionListener(e -> promptRenameColumn());
-		JButton settings = new JButton(Messages.getString("TaskBoard.cardSettings"));
+		JButton settings = settingsButton;
 		settings.setName("taskBoardCardSettings");
 		settings.addActionListener(e -> promptCardSettings());
 		undoButton.setName("taskBoardUndo");
@@ -244,22 +283,43 @@ public final class TaskBoard extends JPanel {
 		WorkBoardData data = normalized();
 		List<WorkBoardData.Column> columns = data.columns();
 		String target = columns.stream().anyMatch(column -> column.id().equals(columnId)) ? columnId : columns.getFirst().id();
-		Task created = (Task) project.createLocalTaskNode(null).getImpl();
-		created.setName(trimmed);
-		long taskId = created.getUniqueId();
-		WorkBoardData afterCreate = normalized();
-		if (taskId != 0L) {
-			List<WorkBoardData.TaskDetails> tasks = new ArrayList<>(afterCreate.tasks());
-			tasks.removeIf(details -> details.taskId() == taskId);
-			tasks.add(new WorkBoardData.TaskDetails(taskId, target, List.of(), List.of()));
-			WorkBoardData updated = new WorkBoardData(afterCreate.projectId(), afterCreate.columns(),
-					afterCreate.visibleTaskIds(), afterCreate.cardFields(), afterCreate.todayLists(), tasks,
-					afterCreate.labels(), afterCreate.sprints(), afterCreate.actuals(), afterCreate.goals(),
-					afterCreate.comments(), afterCreate.attachments(), afterCreate.history());
-			apply(updated);
+		var support = project.getUndoController() == null ? null : project.getUndoController().getEditSupport();
+		long taskId = 0L;
+		// The new task and its column are one undo step.
+		if (support != null) support.beginUpdate();
+		try {
+			taskId = createTask(trimmed);
+			if (taskId != 0L) placeCard(taskId, target);
+		} finally {
+			if (support != null) support.endUpdate();
 		}
 		refresh();
 		return taskId;
+	}
+
+	/** Adds a task as a name typed into a new sheet row does, so that it can be undone and the views hear it. */
+	private long createTask(String name) {
+		NodeModel model = project.getTaskModel();
+		Node row = model.newNode((Node) model.getHierarchy().getRoot(), -1, NodeModel.NORMAL);
+		try {
+			Node created = model.replaceImplAndSetFieldValue(row, null, Configuration.getFieldFromId("Field.name"),
+					this, name, null, NodeModel.NORMAL);
+			return ((Task) created.getImpl()).getUniqueId();
+		} catch (FieldParseException refused) {
+			model.remove(row, NodeModel.NORMAL);
+			notifier.accept(refused.getMessage());
+			return 0L;
+		}
+	}
+
+	private void placeCard(long taskId, String columnId) {
+		WorkBoardData data = normalized();
+		List<WorkBoardData.TaskDetails> tasks = new ArrayList<>(data.tasks());
+		tasks.removeIf(details -> details.taskId() == taskId);
+		tasks.add(new WorkBoardData.TaskDetails(taskId, columnId, List.of(), List.of()));
+		apply(new WorkBoardData(data.projectId(), data.columns(), data.visibleTaskIds(), data.cardFields(),
+				data.todayLists(), tasks, data.labels(), data.sprints(), data.actuals(), data.goals(),
+				data.comments(), data.attachments(), data.history()));
 	}
 
 	/** Card settings: selected fields, at most five; unknown or repeated fields are refused. */
@@ -293,7 +353,7 @@ public final class TaskBoard extends JPanel {
 
 	/** Opens the task in the Gantt chart or task sheet: the board and the sheet show the same task. */
 	public void openTask(long taskId) {
-		if (host != null) host.openTask(taskId);
+		if (host != null && !host.revealTask(taskId)) notifier.accept(Messages.getString("TaskBoard.taskHidden"));
 	}
 
 	/** Card text from the selected fields, read live from the task. */
@@ -432,8 +492,12 @@ public final class TaskBoard extends JPanel {
 		for (WorkBoardData.Column column : visibleColumns()) addColumnPanel(column);
 		boolean canUndo = project.getUndoController() != null && project.getUndoController().canUndo();
 		boolean canRedo = project.getUndoController() != null && project.getUndoController().canRedo();
-		undoButton.setEnabled(canUndo);
-		redoButton.setEnabled(canRedo);
+		boolean editable = !project.isReadOnly();
+		addColumnButton.setEnabled(editable);
+		renameColumnButton.setEnabled(editable);
+		settingsButton.setEnabled(editable);
+		undoButton.setEnabled(editable && canUndo);
+		redoButton.setEnabled(editable && canRedo);
 		columnsPanel.revalidate();
 		columnsPanel.repaint();
 	}
@@ -462,7 +526,7 @@ public final class TaskBoard extends JPanel {
 		list.setName("taskBoardCards-" + column.id());
 		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		list.setCellRenderer(new CardRenderer());
-		if (!java.awt.GraphicsEnvironment.isHeadless()) list.setDragEnabled(true);
+		if (!java.awt.GraphicsEnvironment.isHeadless()) list.setDragEnabled(!project.isReadOnly());
 		list.setTransferHandler(new CardTransferHandler(column.id(), ids));
 		bindKeys(list, ids);
 		list.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -476,6 +540,7 @@ public final class TaskBoard extends JPanel {
 		name.setName("taskBoardColumnName-" + column.id());
 		JButton add = new JButton(Messages.getString("TaskBoard.addCard"));
 		add.setName("taskBoardAddCard-" + column.id());
+		add.setEnabled(!project.isReadOnly());
 		add.addActionListener(e -> promptAddCard(column.id()));
 		header.add(name);
 		header.add(add);
@@ -529,6 +594,10 @@ public final class TaskBoard extends JPanel {
 		list.getInputMap(JComponent.WHEN_FOCUSED).put(key, name);
 		list.getActionMap().put(name, new AbstractAction() {
 			private static final long serialVersionUID = 1L;
+			@Override public boolean isEnabled() {
+				return !project.isReadOnly();
+			}
+
 			@Override public void actionPerformed(java.awt.event.ActionEvent e) {
 				int index = list.getSelectedIndex();
 				if (index < 0 || index >= ids.size()) return;
@@ -541,8 +610,13 @@ public final class TaskBoard extends JPanel {
 	private void selectTask(long taskId) {
 		for (Map.Entry<String, JList<String>> entry : cardLists.entrySet()) {
 			if (!entry.getKey().equals(columnOf(taskId))) continue;
-			for (Task task : cardsFor(entry.getKey()))
-				if (task.getUniqueId() == taskId) entry.getValue().setSelectedIndex(cardsFor(entry.getKey()).indexOf(task));
+			List<Task> cards = cardsFor(entry.getKey());
+			for (int index = 0; index < cards.size(); index++) {
+				if (cards.get(index).getUniqueId() != taskId) continue;
+				entry.getValue().setSelectedIndex(index);
+				entry.getValue().ensureIndexIsVisible(index);
+				focusRequester.accept(entry.getValue());
+			}
 		}
 	}
 
@@ -580,7 +654,7 @@ public final class TaskBoard extends JPanel {
 		}
 
 		@Override public boolean canImport(TransferSupport support) {
-			return support.isDataFlavorSupported(DataFlavor.stringFlavor);
+			return !project.isReadOnly() && support.isDataFlavorSupported(DataFlavor.stringFlavor);
 		}
 
 		@Override public boolean importData(TransferSupport support) {
@@ -605,13 +679,26 @@ public final class TaskBoard extends JPanel {
 	private void promptRenameColumn() {
 		List<WorkBoardData.Column> columns = visibleColumns();
 		if (columns.isEmpty()) return;
-		WorkBoardData.Column selected = (WorkBoardData.Column) JOptionPane.showInputDialog(this,
+		Object[] choices = columnChoices();
+		ColumnChoice selected = (ColumnChoice) JOptionPane.showInputDialog(this,
 				Messages.getString("TaskBoard.renameColumn"), Messages.getString("TaskBoard.renameColumn"),
-				JOptionPane.PLAIN_MESSAGE, null, columns.toArray(), columns.getFirst());
+				JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
 		if (selected == null) return;
 		String name = JOptionPane.showInputDialog(this, Messages.getString("TaskBoard.columnName"),
-				selected.name());
-		if (name != null) renameColumn(selected.id(), name);
+				selected.column().name());
+		if (name != null) renameColumn(selected.column().id(), name);
+	}
+
+	/** The entries of the Rename column chooser. */
+	Object[] columnChoices() {
+		return visibleColumns().stream().map(ColumnChoice::new).toArray();
+	}
+
+	/** One chooser entry, shown by name; columns with the same name stay different entries. */
+	private record ColumnChoice(WorkBoardData.Column column) {
+		@Override public String toString() {
+			return column.name();
+		}
 	}
 
 	private void promptAddCard(String columnId) {
@@ -645,10 +732,17 @@ public final class TaskBoard extends JPanel {
 			JOptionPane.showMessageDialog(this, Messages.getString("TaskBoard.tooManyFields"));
 			return;
 		}
+		applyCardSettings(fields, onlySelected.isSelected());
+	}
+
+	/** Applies the accepted card settings dialog. */
+	void applyCardSettings(List<String> fields, boolean onlySelected) {
 		if (!setCardFields(fields)) refresh();
-		List<Long> visible = onlySelected.isSelected() && host != null ? host.selectedTaskIds() : List.of();
-		if (onlySelected.isSelected() && visible.isEmpty()) {
-			JOptionPane.showMessageDialog(this, Messages.getString("TaskBoard.visibleOnly"));
+		// An untouched checkbox keeps the stored filter, whatever is selected now.
+		if (onlySelected != normalized().visibleTaskIds().isEmpty()) return;
+		List<Long> visible = onlySelected && host != null ? host.selectedTaskIds() : List.of();
+		if (onlySelected && visible.isEmpty()) {
+			notifier.accept(Messages.getString("TaskBoard.visibleOnly"));
 			return;
 		}
 		setVisibleTaskIds(visible);
