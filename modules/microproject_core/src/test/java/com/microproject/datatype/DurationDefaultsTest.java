@@ -27,8 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.text.ParsePosition;
+import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
+
+import com.microproject.i18n.Messages;
 
 class DurationDefaultsTest {
 	private static final double EPSILON = 0.000001D;
@@ -114,14 +118,18 @@ class DurationDefaultsTest {
 		double globalDayMillis = Duration.timeUnitFactor(TimeUnit.DAYS);
 
 		long oneSourceDay = Duration.getInstance(1.0D, TimeUnit.DAYS, sixHourDay);
-		assertEquals("1 day", format.format(new Duration(oneSourceDay), sixHourDay));
-		assertEquals("0.75 days", format.format(new Duration(oneSourceDay),
-			new DurationDefaults(480.0D, 2400.0D, 20.0D)));
+		forEachLanguage(words -> {
+			assertEquals(words.day(), format.format(new Duration(oneSourceDay), sixHourDay));
+			assertEquals(words.fractionalDay(), format.format(new Duration(oneSourceDay),
+				new DurationDefaults(480.0D, 2400.0D, 20.0D)));
 
-		String input = "1 day";
-		Duration parsed = (Duration) format.parseObject(input, new ParsePosition(0), sixHourDay);
-		assertEquals(6L * 60L * 60L * 1000L, Duration.millis(parsed.getEncodedMillis()));
-		assertEquals(globalDayMillis, Duration.timeUnitFactor(TimeUnit.DAYS));
+			ParsePosition pos = new ParsePosition(0);
+			Duration parsed = (Duration) format.parseObject(words.day(), pos, sixHourDay);
+			assertEquals(6L * 60L * 60L * 1000L, Duration.millis(parsed.getEncodedMillis()));
+			assertEquals(TimeUnit.DAYS, Duration.getType(parsed.getEncodedMillis()));
+			assertEquals(words.day().length(), pos.getIndex());
+			assertEquals(globalDayMillis, Duration.timeUnitFactor(TimeUnit.DAYS));
+		});
 	}
 
 	@Test
@@ -132,17 +140,43 @@ class DurationDefaultsTest {
 			TimeUnit.DAYS, TimeUnit.HOURS);
 		DurationFormat format = DurationFormat.getProjectInstance();
 
-		Duration oneUnit = (Duration) format.parseObject("2", new ParsePosition(0), durationHoursWorkMinutes);
-		assertEquals(TimeUnit.HOURS, Duration.getType(oneUnit.getEncodedMillis()));
-		assertEquals(2.0D, Duration.getValue(oneUnit.getEncodedMillis(), durationHoursWorkMinutes), EPSILON);
-		assertEquals(7_200_000L, Duration.millis(oneUnit.getEncodedMillis()));
+		forEachLanguage(words -> {
+			Duration oneUnit = (Duration) format.parseObject("2", new ParsePosition(0), durationHoursWorkMinutes);
+			assertEquals(TimeUnit.HOURS, Duration.getType(oneUnit.getEncodedMillis()));
+			assertEquals(2.0D, Duration.getValue(oneUnit.getEncodedMillis(), durationHoursWorkMinutes), EPSILON);
+			assertEquals(7_200_000L, Duration.millis(oneUnit.getEncodedMillis()));
 
-		Duration oneUnitOtherProject = (Duration) format.parseObject("2", new ParsePosition(0), durationDaysWorkHours);
-		assertEquals(TimeUnit.DAYS, Duration.getType(oneUnitOtherProject.getEncodedMillis()));
-		assertEquals(16L * 60L * 60L * 1000L, Duration.millis(oneUnitOtherProject.getEncodedMillis()));
+			Duration oneUnitOtherProject = (Duration) format.parseObject("2", new ParsePosition(0), durationDaysWorkHours);
+			assertEquals(TimeUnit.DAYS, Duration.getType(oneUnitOtherProject.getEncodedMillis()));
+			assertEquals(16L * 60L * 60L * 1000L, Duration.millis(oneUnitOtherProject.getEncodedMillis()));
 
-		Duration work = new Work(60_000L);
-		assertEquals("1 minute", format.format(work, durationHoursWorkMinutes));
-		assertEquals("0.017 hours", format.format(work, durationDaysWorkHours));
+			Duration work = new Work(60_000L);
+			assertEquals(words.minute(), format.format(work, durationHoursWorkMinutes));
+			assertEquals(words.fractionalHours(), format.format(work, durationDaysWorkHours));
+		});
+	}
+
+	// Explicit contract examples, independent of the production formatter and bundle keys.
+	private record Words(Locale locale, String day, String fractionalDay, String minute, String fractionalHours) { }
+	private static final Words EN = new Words(Locale.US, "1 day", "0.75 days", "1 minute", "0.017 hours");
+	private static final Words JA = new Words(Locale.JAPAN, "1 日", "0.75 日", "1 分", "0.017 時間");
+	private static final Words DE = new Words(Locale.GERMANY, "1 Tag", "0,75 Tage", "1 Minute", "0,017 Stunden");
+
+	private static void forEachLanguage(java.util.function.Consumer<Words> check) {
+		Locale previous = Locale.getDefault();
+		Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+		Locale format = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			for (Words words : List.of(EN, JA, DE, EN)) {
+				Locale.setDefault(words.locale());
+				Messages.reset();
+				check.accept(words);
+			}
+		} finally {
+			Locale.setDefault(previous);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			Messages.reset();
+		}
 	}
 }
