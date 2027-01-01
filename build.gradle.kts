@@ -1322,7 +1322,7 @@ project(":microproject_ui") {
 }
 
 val architectureBoundaryTask = tasks.register<VerifyArchitectureBoundariesTask>("verifyArchitectureBoundaries") {
-    dependsOn(":microproject_ui:verifyUiExchangeClasspath")
+    dependsOn(":microproject_ui:verifyUiExchangeClasspath", ":microproject_contracts:compileJava")
     group = "verification"
     description = "Verifies module dependencies, API exposure, and namespace boundaries."
     rootDirectory.set(layout.projectDirectory)
