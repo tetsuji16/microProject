@@ -12,9 +12,9 @@ modules/microproject_application/src/main/java/com/microproject/application/Repo
 modules/microproject_application/src/main/java/com/microproject/application/ReportWorkflow.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_application/src/main/java/com/microproject/application/TemporaryWorkspace.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ccpm/src/main/java/com/microproject/ccpm/BufferMath.java	0	0	RETAIN	detached-ccpm-buffer	#3717
-modules/microproject_contracts/src/main/java/com/microproject/model/gantt/GanttDrawing.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
-modules/microproject_contracts/src/main/java/com/microproject/schedule/ccpm/CriticalChainManagementFields.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
-modules/microproject_contracts/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskCommandResult.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_contracts/src/main/java/com/microproject/model/gantt/GanttDrawing.java	0	0	RETAIN	drawing-value-identities, copy-with-position/format and unchanged dimensions; GanttDrawings/GanttDrawingEdit/GanttDrawingLayer/MpoViewStateJson; ValueContractTest + ValuePropertyTest	-
+modules/microproject_contracts/src/main/java/com/microproject/schedule/ccpm/CriticalChainManagementFields.java	0	0	RETAIN	five initial task columns distinct from optional IDs; CcpmManagementPanel/GanttView; ValueContractTest	-
+modules/microproject_contracts/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskCommandResult.java	0	0	RETAIN	detached command status/reason and immutable selection/affected IDs; TaskCommandGateway/PastePreflight; ValueContractTest	-
 modules/microproject_contrib/src/main/java/com/microproject/contrib/ClassResolverFilter.java	0	0	DECISION_PENDING	script-registration	
 modules/microproject_contrib/src/main/java/com/microproject/contrib/calendar/CalendarRanges.java	0	0	RETAIN	calendar-ranges	#3718
 modules/microproject_contrib/src/main/java/com/microproject/contrib/calendar/CalendarRenderingSupport.java	0	0	RETAIN	shared-calendar-display	

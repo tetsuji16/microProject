@@ -25,7 +25,7 @@ or proof of origin, and zero hits are not a classification.
 |---|---:|---:|---:|
 | application | 12 | 0 | 12 |
 | ccpm | 1 | 0 | 0 |
-| contracts | 3 | 0 | 3 |
+| contracts | 3 | 0 | 0 |
 | contrib | 7 | 1 | 0 |
 | core | 707 | 310 | 694 |
 | exchange | 153 | 24 | 151 |
@@ -34,7 +34,7 @@ or proof of origin, and zero hits are not a classification.
 | ribbon | 10 | 0 | 10 |
 | task_commands | 1 | 0 | 0 |
 | ui | 637 | 188 | 632 |
-| **Total** | **1,545** | **525** | **1,512** |
+| **Total** | **1,545** | **525** | **1,509** |
 
 Verify against both git and the regenerated CSV (a count alone would not
 detect a swapped path or a correct path with another file's metrics):
@@ -73,14 +73,17 @@ for r in rows:
 - `UNREVIEWED`: caller/history/contract not yet reviewed; no disposition is
   inferred from scanner output.
 
-Current ledger: 5 integrated, 10 retain, 0 rewrite, 9 mixed,
-9 decision pending, **1,512 unreviewed**. These describe reviewed operations, not bug counts.
+Current ledger: 5 integrated, 13 retain, 0 rewrite, 9 mixed,
+9 decision pending, **1,509 unreviewed**. These describe reviewed operations, not bug counts.
 A dash in the last column, like an empty value, means no linked issue.
 
 ## Current operation decisions
 
 | Owner/route | Verified operation and decision | Evidence |
 |---|---|---|
+| GanttDrawings / edit / layer / MPO → GanttDrawing | Retain the detached value. Moving or formatting preserves ID, task anchor, and dimensions; neither edits the original. Persistence and actual painting remain owned by their callers. | ValueContractTest; ValuePropertyTest (one property, 300 fixed-seed checks) |
+| TaskCommandGateway / PastePreflight → TaskCommandResult | Keep the detached result and copied selection/affected IDs. User intent validation and mutation stay in the caller. | ValueContractTest |
+| CcpmManagementPanel / GanttView → CriticalChainManagementFields | Keep the five initial column IDs distinct from optional columns, preserving their order. Column visibility, formatting, and rendering are separate UI contracts. | ValueContractTest |
 | CriticalChainService → BufferMath | Detached work inputs drive buffer quantity and color; do not duplicate scheduler state. Retain the computation, not a verdict on the whole CCPM feature. | BufferMathTest |
 | Gantt selection geometry → MilestoneBounds | Dependency and selection endpoints use the same horizontal geometry. Retain the detached bounds; this does not certify hit testing or pixels. | MilestoneBoundsTest |
 | TaskCommandGateway → PastePreflight | The live gateway owns node identity and mutation; a detached preflight returns refusals in defined priority. Retain that separation. | PastePreflightTest |
@@ -92,7 +95,11 @@ A dash in the last column, like an empty value, means no linked issue.
 
 Direct JDK 25 test execution against this source snapshot: 6/6 tests in
 the three detached-owner suites and 24/24 in the other five named suites,
-no skips. No Windows installation, physical input or native application
+no skips. For the contracts module, the [Windows](https://github.com/tetsuji16/microProject/actions/runs/53211967060/artifacts/18430654828)
+and [Ubuntu](https://github.com/tetsuji16/microProject/actions/runs/53211967060/artifacts/18429914421)
+Gradle XML for the same production source confirmed the five value contracts, one
+architecture boundary and one jqwik property (300 tries, 300 checks, seed 4145).
+No Windows installation, physical input or native application
 comparison was run for this inventory update. The remaining changed
 ResourceImpl and SpreadSheetParamsImpl entries retain a pending decision:
 recheck attached resource ownership and print snapshots at their live
