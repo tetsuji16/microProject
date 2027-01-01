@@ -79,6 +79,29 @@ class TaskBoardTest {
 	}
 
 	@Test
+	void unreadableStoredBoardIsNotAnEditableEmptyBoard() throws Exception {
+		WorkBoardCodec.restore(project, "unknown work-board".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		List<String> schedule = plan();
+		long revision = project.getMutationState().revision();
+		edt(() -> {
+			TaskBoard board = new TaskBoard(project);
+			assertFalse(board.canEditBoard());
+			var toolbar = (java.awt.Container) board.getComponents()[0];
+			assertTrue(java.util.Arrays.stream(toolbar.getComponents())
+					.anyMatch(component -> component instanceof javax.swing.JLabel label
+							&& Messages.getString("TaskBoard.unreadable").equals(label.getText())));
+			assertFalse(board.moveCard(101L, TaskBoard.COLUMN_DONE));
+			assertFalse(board.setCardFields(List.of("name")));
+			assertEquals(0L, board.addCard("should not exist", TaskBoard.COLUMN_TODO));
+			assertTrue(project.getWorkBoardData().isEmpty());
+			return null;
+		});
+		assertEquals(schedule, plan());
+		assertEquals(revision, project.getMutationState().revision());
+		assertFalse(project.isGroupDirty());
+	}
+
+	@Test
 	void sheetAndBoardReflectEachOtherAndColumnMovesKeepThePlan() throws Exception {
 		TaskBoard board = edt(() -> new TaskBoard(project));
 		assertEquals(List.of(TaskBoard.COLUMN_TODO, TaskBoard.COLUMN_DOING, TaskBoard.COLUMN_DONE),

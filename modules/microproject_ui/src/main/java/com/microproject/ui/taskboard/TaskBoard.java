@@ -134,7 +134,7 @@ public final class TaskBoard extends JPanel {
 			private static final long serialVersionUID = 1L;
 			@Override public boolean isEnabled() {
 				java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-				return !project.isReadOnly()
+				return canEditBoard()
 						&& !(focus instanceof javax.swing.text.JTextComponent text && text.isEditable());
 			}
 
@@ -146,7 +146,8 @@ public final class TaskBoard extends JPanel {
 
 	private JComponent createToolbar() {
 		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-		JLabel title = new JLabel(Messages.getString("TaskBoard.title"));
+		JLabel title = new JLabel(Messages.getString(com.microproject.model.workboard.WorkBoardAvailability.canEdit(project)
+				? "TaskBoard.title" : "TaskBoard.unreadable"));
 		title.setName("taskBoardTitle");
 		JButton addColumn = addColumnButton;
 		addColumn.setName("taskBoardAddColumn");
@@ -219,7 +220,7 @@ public final class TaskBoard extends JPanel {
 	/** Moves one card to another column. Percent complete and the schedule are not changed. */
 	public boolean moveCard(long taskId, String targetColumnId) {
 		Task task = findTask(taskId);
-		if (task == null || project.isReadOnly()) return false;
+		if (task == null || !canEditBoard()) return false;
 		WorkBoardData data = normalized();
 		if (data.columns().stream().noneMatch(column -> column.id().equals(targetColumnId))) return false;
 		String current = columnOf(taskId);
@@ -253,7 +254,7 @@ public final class TaskBoard extends JPanel {
 	/** Appends a column; returns its ID, or null when the name is blank. */
 	public String addColumn(String name) {
 		String trimmed = trimmedName(name);
-		if (trimmed == null || project.isReadOnly()) return null;
+		if (trimmed == null || !canEditBoard()) return null;
 		WorkBoardData data = normalized();
 		String id = nextColumnId(data.columns());
 		List<WorkBoardData.Column> columns = new ArrayList<>(data.columns());
@@ -264,7 +265,7 @@ public final class TaskBoard extends JPanel {
 	/** Renames a column; blank names and unknown columns are refused. */
 	public boolean renameColumn(String columnId, String name) {
 		String trimmed = trimmedName(name);
-		if (trimmed == null || columnId == null || project.isReadOnly()) return false;
+		if (trimmed == null || columnId == null || !canEditBoard()) return false;
 		WorkBoardData data = normalized();
 		List<WorkBoardData.Column> columns = new ArrayList<>(data.columns().size());
 		boolean changed = false;
@@ -281,7 +282,7 @@ public final class TaskBoard extends JPanel {
 	/** Adds a task card: creates the task in the plan and puts it in the column as one user action. */
 	public long addCard(String title, String columnId) {
 		String trimmed = trimmedName(title);
-		if (trimmed == null || project.isReadOnly()) return 0L;
+		if (trimmed == null || !canEditBoard()) return 0L;
 		WorkBoardData data = normalized();
 		List<WorkBoardData.Column> columns = data.columns();
 		String target = columns.stream().anyMatch(column -> column.id().equals(columnId)) ? columnId : columns.getFirst().id();
@@ -329,7 +330,7 @@ public final class TaskBoard extends JPanel {
 
 	/** Card settings: selected fields, at most five; unknown or repeated fields are refused. */
 	public boolean setCardFields(List<String> fields) {
-		if (fields == null || project.isReadOnly()) return false;
+		if (fields == null || !canEditBoard()) return false;
 		Set<String> unique = new LinkedHashSet<>(fields);
 		if (unique.size() != fields.size() || unique.isEmpty() || unique.size() > MAX_CARD_FIELDS
 				|| !ALL_FIELDS.containsAll(unique)) return false;
@@ -346,7 +347,7 @@ public final class TaskBoard extends JPanel {
 
 	/** Limits the board to the given tasks; an empty list shows every task in the plan. */
 	public boolean setVisibleTaskIds(List<Long> taskIds) {
-		if (taskIds == null || project.isReadOnly()) return false;
+		if (taskIds == null || !canEditBoard()) return false;
 		WorkBoardData data = normalized();
 		List<Long> ids = new ArrayList<>(new LinkedHashSet<>(taskIds));
 		if (ids.equals(data.visibleTaskIds())) return false;
@@ -426,7 +427,12 @@ public final class TaskBoard extends JPanel {
 
 	// ----- undo and storage -----
 
+	boolean canEditBoard() {
+		return !project.isReadOnly() && com.microproject.model.workboard.WorkBoardAvailability.canEdit(project);
+	}
+
 	private boolean apply(WorkBoardData after) {
+		if (!canEditBoard()) return false;
 		WorkBoardData before = project.getWorkBoardData();
 		if (before.equals(after)) return false;
 		project.setWorkBoardData(after);
@@ -517,7 +523,7 @@ public final class TaskBoard extends JPanel {
 		}
 		boolean canUndo = project.getUndoController() != null && project.getUndoController().canUndo();
 		boolean canRedo = project.getUndoController() != null && project.getUndoController().canRedo();
-		boolean editable = !project.isReadOnly();
+		boolean editable = canEditBoard();
 		addColumnButton.setEnabled(editable);
 		renameColumnButton.setEnabled(editable);
 		settingsButton.setEnabled(editable);
@@ -551,7 +557,7 @@ public final class TaskBoard extends JPanel {
 		list.setName("taskBoardCards-" + column.id());
 		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		list.setCellRenderer(new CardRenderer());
-		if (!java.awt.GraphicsEnvironment.isHeadless()) list.setDragEnabled(!project.isReadOnly());
+		if (!java.awt.GraphicsEnvironment.isHeadless()) list.setDragEnabled(canEditBoard());
 		list.setTransferHandler(new CardTransferHandler(column.id(), ids));
 		bindKeys(list, ids);
 		list.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -565,7 +571,7 @@ public final class TaskBoard extends JPanel {
 		name.setName("taskBoardColumnName-" + column.id());
 		JButton add = new JButton(Messages.getString("TaskBoard.addCard"));
 		add.setName("taskBoardAddCard-" + column.id());
-		add.setEnabled(!project.isReadOnly());
+		add.setEnabled(canEditBoard());
 		add.addActionListener(e -> promptAddCard(column.id()));
 		header.add(name);
 		header.add(add);
@@ -620,7 +626,7 @@ public final class TaskBoard extends JPanel {
 		list.getActionMap().put(name, new AbstractAction() {
 			private static final long serialVersionUID = 1L;
 			@Override public boolean isEnabled() {
-				return !project.isReadOnly();
+				return canEditBoard();
 			}
 
 			@Override public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -679,7 +685,7 @@ public final class TaskBoard extends JPanel {
 		}
 
 		@Override public boolean canImport(TransferSupport support) {
-			return !project.isReadOnly() && support.isDataFlavorSupported(DataFlavor.stringFlavor);
+			return canEditBoard() && support.isDataFlavorSupported(DataFlavor.stringFlavor);
 		}
 
 		@Override public boolean importData(TransferSupport support) {

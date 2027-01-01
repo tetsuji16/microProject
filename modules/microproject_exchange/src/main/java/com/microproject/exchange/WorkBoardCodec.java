@@ -332,6 +332,12 @@ public final class WorkBoardCodec {
 	static byte[] capture(Project project, Map<Long, Long> taskIds, Map<Long, Long> resourceIds, byte[] existing)
 			throws IOException {
 		WorkBoardData data = project.findWorkBoardData();
+		if (!com.microproject.model.workboard.WorkBoardAvailability.canEdit(project)) {
+			if (data != null && !data.isEmpty())
+				throw new IOException("Cannot replace unreadable work-board data");
+			if (existing == null) throw new IOException("Cannot preserve unreadable work-board data");
+			return existing.clone();
+		}
 		if (data != null) {
 			WorkBoardData bound = data.withProjectId(project.getUniqueId());
 			if (!bound.isEmpty()) return write(serialized(bound, taskIds, resourceIds));
@@ -346,12 +352,14 @@ public final class WorkBoardCodec {
 	public static void restore(Project project, byte[] bytes) throws IOException {
 		WorkBoardData data = decode(bytes);
 		if (data == null) {
+			com.microproject.model.workboard.WorkBoardAvailability.received(project, bytes != null);
 			project.removeTransientDocumentState(WorkBoardData.class);
 			return;
 		}
 		long expected = project.getUniqueId();
 		if (data.projectId() != expected && (data.projectId() != 0L || expected != 0L))
 			throw new IOException("MPO work board project id does not match content.xml");
+		com.microproject.model.workboard.WorkBoardAvailability.received(project, false);
 		project.removeTransientDocumentState(WorkBoardData.class);
 		project.getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);
 	}

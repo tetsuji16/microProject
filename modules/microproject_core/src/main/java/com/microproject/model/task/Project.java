@@ -1620,6 +1620,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving.
 	 * The data of another project is refused: its task and person IDs mean something else here. */
 	public void setWorkBoardData(WorkBoardData data) {
+		if (data != null && !data.isEmpty()
+				&& !com.microproject.model.workboard.WorkBoardAvailability.canEdit(this))
+			throw new IllegalStateException("Cannot replace unreadable work-board data");
 		WorkBoardData empty = WorkBoardData.empty(getUniqueId());
 		WorkBoardData current = findWorkBoardData();
 		if (data != null && data.projectId() != 0L && !isKnownByUniqueId(data.projectId())

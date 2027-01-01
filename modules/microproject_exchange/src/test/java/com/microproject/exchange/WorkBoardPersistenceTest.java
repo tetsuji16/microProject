@@ -134,9 +134,18 @@ class WorkBoardPersistenceTest {
 			WorkBoardCodecTest.writeArchiveWithEntry(file, broken, body);
 			Project project = open(broken);
 			assertNull(project.findWorkBoardData());
-			task(project, "First");
+			Task first = task(project, "First");
+			project.getTaskModel().setFieldValue(com.microproject.configuration.Configuration.getFieldFromId("Field.name"),
+					project.getTaskModel().search(first), this, "renamed", null, com.microproject.node.model.NodeModel.NORMAL);
+			assertEquals("renamed", first.getName());
+			var replacement = board(project, first.getUniqueId(), first.getUniqueId(), 1L, "replacement");
+			assertThrows(IllegalStateException.class, () -> project.setWorkBoardData(replacement));
 			save(project, broken);
-			assertTrue(java.util.Arrays.equals(body, entry(broken)), "unread bytes stay in the archive");
+			assertTrue(java.util.Arrays.equals(body, entry(broken)), "unread bytes stay in the archive after an ordinary task edit");
+			Path copy = directory.resolve("copy-" + java.util.UUID.randomUUID() + ".mpo");
+			save(project, copy);
+			assertTrue(java.util.Arrays.equals(body, entry(copy)), "Save As also retains the original raw sidecar");
+			assertEquals("renamed", task(open(copy), "renamed").getName());
 		}
 	}
 
