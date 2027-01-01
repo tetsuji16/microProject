@@ -21,6 +21,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
 import com.microproject.i18n.Messages;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.model.task.Project;
 import com.microproject.model.workboard.WorkBoardData;
 import com.microproject.model.workboard.WorkBoardData.Attachment;
@@ -43,9 +44,21 @@ final class TaskDiscussionPanel extends JPanel {
 		super(new BorderLayout(6, 6));
 		this.project = project;
 		this.task = task;
+		if (PrivacyDisplayMode.isMasked(project)) {
+			author = new JComboBox<>();
+			mentions = new JList<>();
+			JLabel hidden = new JLabel(label("masked"));
+			hidden.setName("discussionMasked");
+			add(hidden, BorderLayout.CENTER);
+			return;
+		}
 		var people = TaskDiscussion.people(project).toArray(TaskDiscussion.Person[]::new);
 		author = new JComboBox<>(people);
 		mentions = new JList<>(people);
+		var plain = new javax.swing.DefaultListCellRenderer();
+		plain.putClientProperty("html.disable", Boolean.TRUE);
+		author.setRenderer(plain);
+		mentions.setCellRenderer(plain);
 		mentions.setVisibleRowCount(3);
 		history.setEditable(false);
 		history.setLineWrap(true);

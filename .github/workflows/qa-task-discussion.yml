@@ -6,17 +6,17 @@ permissions:
   contents: read
 jobs:
   check:
-    name: Physical card discussion at 177433c3
+    name: Physical card discussion at d654c738
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 177433c364829f2529374e2bbe8364b81ead8455
+          ref: d654c7382f582365c711f737de21e2f3efe26574
           persist-credentials: false
       - shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -cne '177433c364829f2529374e2bbe8364b81ead8455') { throw 'Candidate checkout mismatch.' }
+          if ((git rev-parse HEAD).Trim() -cne 'd654c7382f582365c711f737de21e2f3efe26574') { throw 'Candidate checkout mismatch.' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -32,12 +32,16 @@ jobs:
         run: |
           .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter com.microproject.ui.ribbon.TaskDiscussionGuiAcceptanceTest.commentOnSelectedCardThenReturnToBoardAndUndo -Locale ja -Scale 1.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter com.microproject.ui.ribbon.TaskDiscussionGuiAcceptanceTest.commentOnSelectedCardThenReturnToBoardAndUndo -Locale en -Scale 1.25
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter com.microproject.ui.ribbon.TaskDiscussionGuiAcceptanceTest.commentOnSelectedCardThenReturnToBoardAndUndo -Locale ja -Scale 1.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pictures = Get-ChildItem 'modules/microproject_ui/build/reports/guiTest-artifacts' -Recurse -Filter 'issue-4070-task-discussion*.png'
-          if (@($pictures | ForEach-Object Name | Sort-Object -Unique).Count -lt 3) { throw 'Expected three screenshots: initial, posted and undo.' }
+          if (@($pictures | ForEach-Object Name | Sort-Object -Unique).Count -lt 9) { throw 'Expected three screenshots per verified locale/scale.' }
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: task-discussion-177433c3
+          name: task-discussion-d654c738
           if-no-files-found: error
           retention-days: 14
           path: |

@@ -162,6 +162,49 @@ class TaskDiscussionTest {
 		});
 	}
 
+	@Test void sharingMasksBoardAndDiscussionWithoutChangingWhatWasSaved() throws Exception {
+		edt(() -> {
+			var p = project();
+			var task = p.getTaskList().getFirst();
+			long id = task.getUniqueId(), author = TaskDiscussion.people(p).getFirst().id();
+			var board = new TaskBoard(p);
+			var data = TaskDiscussion.append(p, id, author, "private discussion", List.of(), "private-path.txt");
+			var secret = new com.microproject.model.workboard.WorkBoardData.Label("l1", "private label", "#00aabb");
+			var column = new com.microproject.model.workboard.WorkBoardData.Column("c1", "private column", true, null);
+			var details = new com.microproject.model.workboard.WorkBoardData.TaskDetails(id, "c1", List.of("l1"), List.of());
+			data = new com.microproject.model.workboard.WorkBoardData(p.getUniqueId(), List.of(column), List.of(),
+					List.of("name", "labels"), List.of(), List.of(details), List.of(secret), List.of(), List.of(),
+					List.of(), data.comments(), data.attachments(), List.of());
+			p.setWorkBoardData(data);
+			var saved = p.getWorkBoardData();
+			var name = task.getName(); long start = task.getStart(), end = task.getEnd();
+			p.setDirty(false);
+			com.microproject.ui.privacy.PrivacyDisplayMode.toggle(p);
+			try {
+				board.refresh();
+				var card = board.cardList("c1").getModel().getElementAt(0);
+				assertFalse(card.contains(name)); assertFalse(card.contains("private label"));
+				assertTrue(card.contains(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(p, task)));
+				assertFalse(component(board, "taskBoardColumnName-c1", javax.swing.JLabel.class).getText().contains("private column"));
+				assertEquals(0, board.columnChoices().length);
+				var hidden = board.discussionFor(id);
+				assertNotNull(component(hidden, "discussionMasked", javax.swing.JLabel.class));
+				assertNull(component(hidden, "discussionAuthor", JComboBox.class));
+				assertNull(component(hidden, "discussionHistory", JTextArea.class));
+				assertNull(component(hidden, "discussionPost", JButton.class));
+				assertThrows(IllegalArgumentException.class, () -> TaskDiscussion.append(p,id,author,"draft",List.of(),null));
+			} finally { com.microproject.ui.privacy.PrivacyDisplayMode.toggle(p); }
+			board.refresh();
+			assertTrue(board.cardText(task).contains(name));
+			assertTrue(board.cardText(task).contains("private label"));
+			assertTrue(component(board,"taskBoardColumnName-c1", javax.swing.JLabel.class).getText().contains("private column"));
+			assertTrue(component(board.discussionFor(id), "discussionHistory", JTextArea.class).getText().contains("private discussion"));
+			assertEquals(saved, p.getWorkBoardData()); assertEquals(name,task.getName());
+			assertEquals(start,task.getStart()); assertEquals(end,task.getEnd()); assertFalse(p.isDirty());
+			return null;
+		});
+	}
+
 	private static <T extends JComponent> T component(Container parent, String name, Class<T> type) {
 		for (Component c : parent.getComponents()) {
 			if (name.equals(c.getName()) && type.isInstance(c)) return type.cast(c);

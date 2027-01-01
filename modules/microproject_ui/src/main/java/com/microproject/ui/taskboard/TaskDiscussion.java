@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.model.task.Project;
 import com.microproject.model.workboard.WorkBoardData;
 import com.microproject.model.workboard.WorkBoardData.Attachment;
@@ -29,7 +30,7 @@ final class TaskDiscussion {
 		if (p.getResourcePool() == null) return List.of();
 		return p.getResourcePool().getResourceList().stream()
 				.filter(r -> r != null && r.getUniqueId() != 0 && r.isLabor())
-				.map(r -> new Person(r.getUniqueId(), r.getName())).toList();
+				.map(r -> new Person(r.getUniqueId(), PrivacyDisplayMode.resourceName(p, r))).toList();
 	}
 
 	/** Re-read the live owner, task and people on commit (a draft is not a model snapshot). */
@@ -37,7 +38,7 @@ final class TaskDiscussion {
 			String relativePath) {
 		if (mentions == null || mentions.size() > WorkBoardData.MAX_RECORDS || text == null
 				|| text.length() > WorkBoardData.MAX_TEXT_CHARS || p.getWorkBoardData().comments().size() >= WorkBoardData.MAX_RECORDS
-				|| p.isReadOnly() || task == 0 || text.isBlank()
+				|| PrivacyDisplayMode.isMasked(p) || p.isReadOnly() || task == 0 || text.isBlank()
 				|| p.getTaskList().stream().noneMatch(t -> t.getUniqueId() == task && !t.isSummary()))
 			throw new IllegalArgumentException();
 		var ids = new HashSet<Long>();
