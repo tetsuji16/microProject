@@ -1617,10 +1617,15 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return findTransientDocumentState(WorkBoardData.class);
 	}
 
-	/** Replaces the project's daily-management data; null removes it. */
+	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving. */
 	public void setWorkBoardData(WorkBoardData data) {
+		WorkBoardData empty = WorkBoardData.empty(getUniqueId());
+		WorkBoardData current = findWorkBoardData();
+		if ((current == null ? empty : current.withProjectId(getUniqueId()))
+				.equals(data == null ? empty : data.withProjectId(getUniqueId()))) return;
 		removeTransientDocumentState(WorkBoardData.class);
 		if (data != null) getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);
+		setGroupDirty(true);
 	}
 
 	public void removeExternal(Task toRemove) {

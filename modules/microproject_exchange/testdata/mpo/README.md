@@ -178,3 +178,9 @@ The earlier calendar calculation put Task 7 and Task 8 on Saturday 2027-01-02
 08:00, with the finish on Monday 2027-01-04 17:00. Opening the file must keep
 these dates. SHA-256:
 `8d691deb23acf2679afa194a1bc836c63b45596a38eebd44e64b60874b72bca3`.
+
+## Work board entry
+
+`work-board-v1.mpo` is an MPOF archive with the optional `microproject/work-board-v1.json`
+entry (#4060): two tasks and one resource whose references use the UIDs of `content.xml`.
+`WorkBoardPersistenceTest.committedFixtureIsReadable` reads it. It holds synthetic data only.
