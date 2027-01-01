@@ -75,6 +75,27 @@ class ImpactTest(unittest.TestCase):
 		self.assertFalse(affected.feature_plan(paths))
 		self.assertIn("exchange", affected.select(paths)[0])
 
+	def test_pr_evidence(self):
+		expected = dict(tree="abc", os="Linux", attempt="2")
+		data = dict(expected, filters={m: [] for m in affected.CONTRACTS}, classes=[["ui", "A"]])
+		plan, executed = affected.validate_plan(data, expected)
+		for key in expected:
+			with self.assertRaises(ValueError):
+				affected.validate_plan(dict(data, **{key: "old"}), expected)
+		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):
+			root = Path(tmp, "modules/microproject_ui/build/test-results/test")
+			root.mkdir(parents=True)
+			xml = root / "TEST-a.xml"
+			xml.write_text('<testsuite><testcase classname="A"/></testsuite>')
+			self.assertEqual(affected.audit(plan, executed), 0)
+			self.assertEqual(affected.audit(plan, set()), 1)
+			with patch.object(affected, "merged_plan", side_effect=ValueError), patch("builtins.print") as log:
+				self.assertEqual(affected.compare("base"), 0)
+				log.assert_any_call("No comparison possible.")
+				self.assertNotIn("Outside selection", str(log.call_args_list))
+			xml.write_text('<testsuite><testcase classname="B"><failure/></testcase></testsuite>')
+			self.assertEqual(affected.audit({"ui": ["A"]}, executed), 1)
+
 	def test_audit(self):
 		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):
 			root = Path(tmp, "modules/microproject_ui/build/test-results/test")
