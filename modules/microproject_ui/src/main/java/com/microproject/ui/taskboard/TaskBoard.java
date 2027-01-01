@@ -41,6 +41,7 @@ import javax.swing.TransferHandler;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.field.FieldParseException;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -376,12 +377,12 @@ public final class TaskBoard extends JPanel {
 
 	private String fieldValue(Task task, String field) {
 		return switch (field) {
-			case "name" -> task.getName() == null ? "" : task.getName();
+			case "name" -> java.util.Objects.toString(PrivacyDisplayMode.taskName(project, task), "");
 			case "start" -> date(task.getStart());
 			case "finish" -> date(task.getEnd());
 			case "percentComplete" -> Math.round(task.getPercentComplete() * 100.0) + "%";
 			case "duration" -> duration(com.microproject.datatype.Duration.millis(task.getDuration()));
-			case "labels" -> labelNames(task.getUniqueId());
+			case "labels" -> PrivacyDisplayMode.isMasked(project) ? "" : labelNames(task.getUniqueId());
 			case "checklist" -> checklistText(task.getUniqueId());
 			default -> "";
 		};
@@ -519,7 +520,7 @@ public final class TaskBoard extends JPanel {
 		boolean canRedo = project.getUndoController() != null && project.getUndoController().canRedo();
 		boolean editable = !project.isReadOnly();
 		addColumnButton.setEnabled(editable);
-		renameColumnButton.setEnabled(editable);
+		renameColumnButton.setEnabled(editable && !PrivacyDisplayMode.isMasked(project));
 		settingsButton.setEnabled(editable);
 		undoButton.setEnabled(editable && canUndo);
 		redoButton.setEnabled(editable && canRedo);
@@ -565,7 +566,12 @@ public final class TaskBoard extends JPanel {
 			}
 		});
 		JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-		JLabel name = new JLabel(column.name() + " (" + model.size() + ")");
+		String visibleName = PrivacyDisplayMode.isMasked(project)
+				? java.text.MessageFormat.format(Messages.getString("TaskBoard.maskedColumn"), columns().indexOf(column) + 1)
+				: column.name();
+		JLabel name = new JLabel();
+		name.putClientProperty("html.disable", Boolean.TRUE);
+		name.setText(visibleName + " (" + model.size() + ")");
 		name.setName("taskBoardColumnName-" + column.id());
 		JButton add = new JButton(Messages.getString("TaskBoard.addCard"));
 		add.setName("taskBoardAddCard-" + column.id());
@@ -584,7 +590,7 @@ public final class TaskBoard extends JPanel {
 			Task task = findTask(taskId);
 			if (task == null) return;
 			JOptionPane.showMessageDialog(this, discussionFor(taskId),
-					Messages.getString("TaskDiscussion.title") + ": " + task.getName(), JOptionPane.PLAIN_MESSAGE);
+					Messages.getString("TaskDiscussion.title") + ": " + PrivacyDisplayMode.taskName(project, task), JOptionPane.PLAIN_MESSAGE);
 		});
 		panel.add(discussion, BorderLayout.SOUTH);
 		panel.add(header, BorderLayout.NORTH);
@@ -720,6 +726,7 @@ public final class TaskBoard extends JPanel {
 	}
 
 	private void promptRenameColumn() {
+		if (PrivacyDisplayMode.isMasked(project)) return;
 		List<WorkBoardData.Column> columns = visibleColumns();
 		if (columns.isEmpty()) return;
 		Object[] choices = columnChoices();
@@ -734,7 +741,7 @@ public final class TaskBoard extends JPanel {
 
 	/** The entries of the Rename column chooser. */
 	Object[] columnChoices() {
-		return visibleColumns().stream().map(ColumnChoice::new).toArray();
+		return PrivacyDisplayMode.isMasked(project) ? new Object[0] : visibleColumns().stream().map(ColumnChoice::new).toArray();
 	}
 
 	/** One chooser entry, shown by name; columns with the same name stay different entries. */
