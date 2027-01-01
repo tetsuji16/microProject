@@ -384,30 +384,6 @@ class RibbonAndToolbarButtonTest {
 	}
 
 	@Test
-	void standardRibbonUsesMsProjectStyleTaskOrder() {
-		assertEquals(
-			List.of(
-				"FileRibbonTask",
-				"TaskRibbonTask",
-				"ResourceRibbonTask",
-				"ReportRibbonTask",
-				"ProjectRibbonTask",
-				"ViewRibbonTask",
-				"HelpRibbonTask",
-				"FormatRibbonTask",
-				"NetworkFormatRibbonTask",
-				"CalendarFormatRibbonTask",
-				"TimelineFormatRibbonTask",
-				"TeamPlannerFormatRibbonTask",
-				"TaskSheetFormatRibbonTask",
-				"TaskUsageFormatRibbonTask",
-				"ResourceSheetFormatRibbonTask",
-				"ResourceUsageFormatRibbonTask",
-				"ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask", "ReportTableDesignRibbonTask"),
-			ribbonTaskIds());
-	}
-
-	@Test
 	void viewRibbonTaskOwnsItsViewButtonsExclusively() {
 		Set<String> viewButtons = ribbonButtonIdsForTask("ViewRibbonTask");
 		Set<String> taskButtons = ribbonButtonIdsForTask("TaskRibbonTask");

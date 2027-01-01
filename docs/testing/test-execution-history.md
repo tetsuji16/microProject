@@ -222,3 +222,11 @@ GUI 704 件で、GUI のうち 38 件に @GuiJourney がある。今回はテス
 画面レビュー、別プロセス、monkey、表示検査と機能枠 3 が成功し、機能枠 1・2・4 が失敗した。
 [12 月 30 日の PR スモーク](https://github.com/tetsuji16/microProject/actions/runs/52755512916)は成功。
 両者は実行対象とコミットが異なる。
+
+### リボンのタブ順 (#773)
+
+タブの順序は `RibbonStructureTest.standardRibbonUsesTheDesktopProjectTabOrder` が担当する。
+`RibbonAndToolbarButtonTest.standardRibbonUsesMsProjectStyleTaskOrder` は同じ
+`MenuDefinitionSupport.ribbonTaskIds()` から得る同じ 19 個の識別子を比較するだけで、ボタンを構築しないため統合した。
+設定で File と Task の順を入れ替えた対照では、統合前の 2 テストがともに失敗し、
+統合後も残す側が失敗する。実際のボタンの構築・操作、幅による表示のテストは対象外で、そのまま残す。
