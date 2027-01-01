@@ -857,7 +857,8 @@ private static int autoId = 0;
 		mpxTask.setEffortDriven(sourceTask.isEffortDriven());
 		mpxTask.setType(MpxjApi.taskType(sourceTask.getSchedulingType()));
 		mpxTask.setConstraintType(ConstraintType.getInstance(sourceTask.getConstraintType()));
-		mpxTask.setConstraintDate(toMpxDate(sourceTask.getConstraintDate()));
+		long constraintDate = sourceTask.getConstraintDate();
+		mpxTask.setConstraintDate(constraintDate == 0L ? null : MpxDates.fromModelWallTime(constraintDate));
 		mpxTask.setPriority(Priority.getInstance(sourceTask.getPriority()));
 		if (sourceTask.getProject().isManualActualCostMode()) {
 			mpxTask.setActualCost(sourceTask.getActualCost(null));

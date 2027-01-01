@@ -5,6 +5,7 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -48,7 +49,7 @@ class MpoMspdiConsolidationGoldenTest {
 			"002110d1d9da8da95128c8ade4ab33f62ab5a02b247bbc4a8d229a820d9a4b88"),
 		// The indentation went with #3348; the test compares the rest with the MSPDI export, which keeps it.
 		Map.entry("mpo:content.xml",
-			"05253bdfbb7a921876a089f9583b72eeb9f51c2aee05edb1b83eb4dd62e704c0"),
+			"12bb32f14a7f0f1283a656568aacc2838c63e0c1c85a3a5f2775b95e8d5693ee"),
 		Map.entry("mpo:meta.xml",
 			"f707a5988d439d14a3dee96a86143f635ac537474fb1b92a57f9041570c4b206"),
 		// The exact assignment values came with #3224.
@@ -83,7 +84,7 @@ class MpoMspdiConsolidationGoldenTest {
 		Map.entry("mpo:settings.xml",
 			"d4cafce40b45ca0550508c61ad15e3441d687d23779448cf83c8f50cc7fae8b4"),
 		Map.entry("mspdi",
-			"cd5d7ebf996a1d846befc41ee1ab2f717b9f9ece4a6297c8e17612a3d03dedb3")));
+			"c676ad350f298471069837fb1fa0bac962301164add12b90dafd26bbe9c68a19")));
 
 	@Test
 	void mpoAndMspdiBytesAreDeterministicAndMatchGolden() throws Exception {
@@ -104,6 +105,7 @@ class MpoMspdiConsolidationGoldenTest {
 
 		assertDurationOwnershipMarker(mpo);
 		assertBaselineCalendarEndpointRemoval(mpo);
+		assertFlexibleConstraintDateOmission(mpo, mspdi);
 		assertEquals(MpoArchives.withoutIndentation(new String(withoutClock(mspdi), StandardCharsets.UTF_8)),
 			new String(withoutClock(entries(mpo).get("content.xml")), StandardCharsets.UTF_8));
 		assertEquals(GOLDEN, actual);
@@ -155,6 +157,29 @@ class MpoMspdiConsolidationGoldenTest {
 		// Reversing exactly the two removed rows reproduces every earlier masked byte.
 		assertEquals("708b270cb6dddae3350084eec9fcf33cad0c71a639abd7bacd9e58143b084340",
 			sha256(withoutClock(prior.getBytes(StandardCharsets.UTF_8))));
+	}
+
+	/** #4108: flexible ASAP has no authored ConstraintDate. Restore exactly the old
+	 * synthetic epoch field to prove no other masked content bytes were changed. */
+	private static void assertFlexibleConstraintDateOmission(byte[] mpo, byte[] mspdi) throws Exception {
+		String compact = new String(withoutClock(entries(mpo).get("content.xml")), StandardCharsets.UTF_8);
+		String indented = new String(withoutClock(mspdi), StandardCharsets.UTF_8);
+		assertFalse(compact.contains("<ConstraintDate>"), "ASAP fixture must not invent a date");
+		assertFalse(indented.contains("<ConstraintDate>"), "ASAP fixture must not invent a date");
+		String compactBefore = "<ConstraintType>0</ConstraintType><CalendarUID>3</CalendarUID>";
+		String compactAfter = "<LevelAssignments>0</LevelAssignments>";
+		String indentedBefore = "<ConstraintType>0</ConstraintType>\n            <CalendarUID>3</CalendarUID>";
+		String indentedAfter = "\n            <LevelAssignments>0</LevelAssignments>";
+		String legacyDate = "<ConstraintDate>1970-01-01T00:00:00</ConstraintDate>";
+		assertEquals(1, compact.split(java.util.regex.Pattern.quote(compactBefore + compactAfter), -1).length - 1);
+		assertEquals(1, indented.split(java.util.regex.Pattern.quote(indentedBefore + indentedAfter), -1).length - 1);
+		String oldCompact = compact.replace(compactBefore + compactAfter, compactBefore + legacyDate + compactAfter);
+		String oldIndented = indented.replace(indentedBefore + indentedAfter,
+			indentedBefore + "\n            " + legacyDate + indentedAfter);
+		assertEquals("05253bdfbb7a921876a089f9583b72eeb9f51c2aee05edb1b83eb4dd62e704c0",
+			sha256(oldCompact.getBytes(StandardCharsets.UTF_8)));
+		assertEquals("cd5d7ebf996a1d846befc41ee1ab2f717b9f9ece4a6297c8e17612a3d03dedb3",
+			sha256(oldIndented.getBytes(StandardCharsets.UTF_8)));
 	}
 
 	private static Map<String, byte[]> entries(byte[] mpo) throws Exception {

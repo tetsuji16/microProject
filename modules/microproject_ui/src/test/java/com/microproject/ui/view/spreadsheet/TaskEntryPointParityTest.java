@@ -103,9 +103,23 @@ class TaskEntryPointParityTest {
 
 	/** Four tasks A, B, C and Hidden; the filter shows A, B, C and the name this test types. */
 	private static Fixture createFixture(View view, String sheetId, String typedName) {
+		return createFixture(view, sheetId, typedName, false);
+	}
+
+	private static Fixture createFixture(View view, String sheetId, String typedName, boolean alignYearlessReference) {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("entry-parity", undo), undo);
 		project.initialize(false, false);
+		if (alignYearlessReference) {
+			// Only the yearless parity cases compare a no-reference entry point with
+			// paste's intentional preceding-row reference. Give their tasks the same
+			// civil year on a normal workday, without changing other fixtures.
+			long start = java.time.LocalDate.of(java.time.LocalDate.now().getYear(), 6, 1)
+				.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
+				.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+		}
 		NormalTask a = createTask(project, "A");
 		NormalTask b = createTask(project, "B");
 		NormalTask c = createTask(project, "C");
@@ -232,7 +246,9 @@ class TaskEntryPointParityTest {
 	/** Types the text into the task shown at view row 1 through one entry point; returns every task's stored values. */
 	private static Outcome enter(Entry entry, View view, String fieldId, String text) throws Exception {
 		var setup = new AtomicReference<Fixture>();
-		run(() -> setup.set(createFixture(view, sheetFor(fieldId), fieldId.equals("Field.name") ? text : "")));
+		boolean alignYearlessReference = ("Field.start".equals(fieldId) || "Field.finish".equals(fieldId))
+			&& com.microproject.util.YearlessDateInputParser.needsReferenceDate(text);
+		run(() -> setup.set(createFixture(view, sheetFor(fieldId), fieldId.equals("Field.name") ? text : "", alignYearlessReference)));
 		Fixture fixture = setup.get();
 		Field field = field(fieldId);
 		var failure = new AtomicReference<Throwable>();

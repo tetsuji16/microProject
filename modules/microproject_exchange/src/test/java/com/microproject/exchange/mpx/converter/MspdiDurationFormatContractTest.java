@@ -184,6 +184,8 @@ class MspdiDurationFormatContractTest {
 				.append("<Start>2030-10-07T08:00:00</Start><Finish>").append(contract.finish())
 				.append("</Finish><Duration>").append(contract.isoDuration()).append("</Duration><DurationFormat>")
 				.append(contract.code()).append("</DurationFormat><ConstraintType>2</ConstraintType>")
+				// Must Start On requires its authored start boundary, even on a manual task.
+				.append("<ConstraintDate>2030-10-07T08:00:00</ConstraintDate>")
 				.append("<Baseline><Number>0</Number><Start>2030-10-07T08:00:00</Start><Finish>")
 				.append(contract.finish()).append("</Finish><Duration>").append(contract.isoDuration())
 				.append("</Duration><DurationFormat>").append(contract.code()).append("</DurationFormat></Baseline></Task>");
