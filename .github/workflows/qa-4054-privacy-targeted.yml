@@ -1,0 +1,51 @@
+name: QA 4054/4223 exact navigation and privacy
+on:
+  push:
+    branches:
+      - qa/4054-privacy-navigation-bf6401b
+permissions:
+  contents: read
+jobs:
+  targeted:
+    name: CCPM physical navigation and privacy (${{ matrix.locale }}, 125%)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bf6401b96147b444efe956434f6f61dcf009a416
+          persist-credentials: false
+      - name: Verify exact product commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne 'bf6401b96147b444efe956434f6f61dcf009a416') { throw 'Incorrect checkout' }
+          git rev-parse HEAD
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Resolve pinned dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Build fresh desktop distribution
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Run target through physical desktop
+        shell: pwsh
+        env:
+          GUI_LOCALE: ${{ matrix.locale }}
+        run: .\.github\scripts\run-gui-acceptance.ps1 -Suite journeys -TestFilter com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.physicalNetworkJumpRevealsFilteredTaskAndRestoresPreviousSelection -Locale $env:GUI_LOCALE -Scale 1.25
+      - name: Upload targeted receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa4054-privacy-${{ matrix.locale }}-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
