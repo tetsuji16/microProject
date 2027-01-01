@@ -537,6 +537,10 @@ public final class TaskBoard extends JPanel {
 		return project.getUndoController() != null && project.getUndoController().canRedo();
 	}
 
+	TaskDiscussionPanel discussionFor(long id) {
+		return new TaskDiscussionPanel(project, id, this::apply);
+	}
+
 	private void addColumnPanel(WorkBoardData.Column column) {
 		JPanel panel = new JPanel(new BorderLayout(0, 4));
 		panel.setName("taskBoardColumn-" + column.id());
@@ -569,6 +573,20 @@ public final class TaskBoard extends JPanel {
 		add.addActionListener(e -> promptAddCard(column.id()));
 		header.add(name);
 		header.add(add);
+		JButton discussion = new JButton(Messages.getString("TaskDiscussion.title"));
+		discussion.setName("taskBoardDiscussion-" + column.id());
+		discussion.setEnabled(false);
+		list.addListSelectionListener(e -> discussion.setEnabled(list.getSelectedIndex() >= 0));
+		discussion.addActionListener(e -> {
+			int selected = list.getSelectedIndex();
+			if (selected < 0 || selected >= ids.size()) return;
+			long taskId = ids.get(selected);
+			Task task = findTask(taskId);
+			if (task == null) return;
+			JOptionPane.showMessageDialog(this, discussionFor(taskId),
+					Messages.getString("TaskDiscussion.title") + ": " + task.getName(), JOptionPane.PLAIN_MESSAGE);
+		});
+		panel.add(discussion, BorderLayout.SOUTH);
 		panel.add(header, BorderLayout.NORTH);
 		JScrollPane scroll = new JScrollPane(list);
 		scroll.setPreferredSize(new Dimension(220, 360));

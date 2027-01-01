@@ -1,0 +1,105 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.ui.ribbon;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.awt.Component;
+import java.awt.Dialog;
+import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.util.Set;
+
+import javax.swing.JButton;
+import javax.swing.JList;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+
+import org.junit.jupiter.api.Test;
+
+import com.microproject.i18n.Messages;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+
+/** Physical route from View through two modal windows. The MPO contract is tested separately. */
+class TaskDiscussionGuiAcceptanceTest {
+	@Test void commentOnSelectedCardThenReturnToBoardAndUndo() throws Exception {
+		try (var f = RibbonCommandGuiFixture.open(2)) {
+			f.activateWindow();
+			Set<Window> original = f.showingWindows();
+			var boardCommand = f.showCommand("RibbonTaskBoard");
+			assertNotNull(boardCommand);
+			f.click(boardCommand);
+			Dialog board = dialog(f, original);
+			var comments = named(f, board, "taskBoardDiscussion-todo", JButton.class);
+			assertFalse(f.isEnabled(comments));
+			select(f, named(f, board, "taskBoardCards-todo", JList.class), 0);
+			assertTrue(f.isEnabled(comments));
+			Set<Window> before = f.showingWindows();
+			f.click(comments);
+			Dialog discussion = dialog(f, before);
+			var history = named(f, discussion, "discussionHistory", JTextArea.class);
+			assertEquals(Messages.getString("TaskDiscussion.empty"), f.onEdt(history::getText));
+			select(f, named(f, discussion, "discussionMentions", JList.class), 1);
+			f.click(named(f, discussion, "discussionText", JTextArea.class));
+			type(f, "ready");
+			f.click(named(f, discussion, "discussionAttachment", JTextField.class));
+			type(f, "absent.pdf");
+			f.click(named(f, discussion, "discussionPost", JButton.class));
+			var transcript = f.onEdt(history::getText);
+			assertTrue(transcript.contains(": ready"), transcript);
+			assertTrue(transcript.contains("@Ribbon acceptance resource 2 (#"), transcript);
+			assertTrue(transcript.contains("absent.pdf [" + Messages.getString("TaskDiscussion.unchecked") + "]"), transcript);
+			f.click(named(f, discussion, "discussionCheck", JButton.class));
+			var missing = "absent.pdf [" + Messages.getString("TaskDiscussion.missing") + "]";
+			GuiAcceptanceSupport.await(() -> {
+				try { return f.onEdt(history::getText).contains(missing); }
+				catch (Exception failure) { throw new AssertionError(failure); }
+			}, "Missing local reference must be shown without opening any file");
+			DialogScreenshotArtifacts.capture(discussion, "issue-4070-task-discussion");
+			f.pressKey(KeyEvent.VK_ESCAPE);
+			assertFalse(f.isShowing(discussion));
+			assertTrue(f.isShowing(board));
+			f.click(named(f, board, "taskBoardUndo", JButton.class));
+			var same = named(f, board, "taskBoardCards-todo", JList.class);
+			assertEquals(0, (int) f.onEdt(same::getSelectedIndex));
+			f.click(named(f, board, "taskBoardDiscussion-todo", JButton.class));
+			Dialog afterUndo = dialog(f, before);
+			assertEquals(Messages.getString("TaskDiscussion.empty"),
+					f.onEdt(named(f, afterUndo, "discussionHistory", JTextArea.class)::getText));
+			f.pressKey(KeyEvent.VK_ESCAPE);
+			f.click(named(f, board, "taskBoardClose", JButton.class));
+		}
+	}
+
+	private static Dialog dialog(RibbonCommandGuiFixture f, Set<Window> before) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			try { return f.newWindow(before) instanceof Dialog; }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "Expected a new foreground dialog");
+		return (Dialog) f.newWindow(before);
+	}
+
+	private static <T extends Component> T named(RibbonCommandGuiFixture f, Window w, String name, Class<T> type)
+			throws Exception {
+		return f.onEdt(() -> UiComponentWalker.flatten(w).stream().filter(c -> c.isShowing() && name.equals(c.getName()))
+				.filter(type::isInstance).map(type::cast).findFirst().orElseThrow(() -> new AssertionError(name)));
+	}
+
+	private static void select(RibbonCommandGuiFixture f, JList<?> list, int index) throws Exception {
+		var cell = f.onEdt(() -> GuiAcceptanceSupport.visibleListCellOnScreen(list, index));
+		f.robot.mouseMove(cell.x + cell.width / 2, cell.y + cell.height / 2);
+		f.robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		f.robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		f.robot.waitForIdle();
+		assertEquals(index, (int) f.onEdt(list::getSelectedIndex));
+	}
+
+	private static void type(RibbonCommandGuiFixture f, String text) {
+		for (char c : text.toCharArray()) f.pressKey(KeyEvent.getExtendedKeyCodeForChar(c));
+	}
+}

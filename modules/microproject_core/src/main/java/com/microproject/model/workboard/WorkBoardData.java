@@ -20,6 +20,10 @@ public record WorkBoardData(long projectId, List<Column> columns, List<Long> vis
 		List<Label> labels, List<Sprint> sprints, List<Actual> actuals, List<Goal> goals,
 		List<Comment> comments, List<Attachment> attachments, List<HistoryEntry> history) {
 
+	/** Native daily-management record limits, shared by editors and the file codec. */
+	public static final int MAX_RECORDS = 100_000;
+	public static final int MAX_TEXT_CHARS = 1_048_576;
+
 	public WorkBoardData {
 		columns = List.copyOf(columns);
 		visibleTaskIds = List.copyOf(visibleTaskIds);

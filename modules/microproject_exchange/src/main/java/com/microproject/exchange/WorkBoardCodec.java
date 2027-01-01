@@ -32,7 +32,6 @@ public final class WorkBoardCodec {
 	public static final String ENTRY = "microproject/work-board-v1.json";
 	private static final int VERSION = 1;
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
-	private static final int MAX_RECORDS = 100_000;
 
 	private static final Set<String> ROOT_FIELDS = Set.of("version", "projectId", "columns",
 			"visibleTaskIds", "cardFields", "todayLists", "tasks", "labels", "sprints", "actuals",
@@ -443,7 +442,7 @@ public final class WorkBoardCodec {
 	private static JsonNode array(JsonNode node, String field) throws IOException {
 		JsonNode result = node.path(field);
 		if (!result.isArray()) throw new IOException("Invalid work board " + field);
-		if (result.size() > MAX_RECORDS) throw new IOException("Work board " + field + " exceeds record limit");
+		if (result.size() > WorkBoardData.MAX_RECORDS) throw new IOException("Work board " + field + " exceeds record limit");
 		return result;
 	}
 
@@ -497,7 +496,7 @@ public final class WorkBoardCodec {
 		JsonNode value = node.get(field);
 		if (value == null || !value.isTextual()) throw new IOException("Invalid work board " + field);
 		String text = value.textValue();
-		if (text.length() > MpoFileImporter.MAX_JSON_STRING_CHARS)
+		if (text.length() > WorkBoardData.MAX_TEXT_CHARS)
 			throw new IOException("Work board " + field + " exceeds string limit");
 		return text;
 	}
@@ -505,7 +504,7 @@ public final class WorkBoardCodec {
 	private static String requiredTextValue(JsonNode value, String name) throws IOException {
 		if (value == null || !value.isTextual() || value.textValue().isEmpty())
 			throw new IOException("Invalid work board " + name);
-		if (value.textValue().length() > MpoFileImporter.MAX_JSON_STRING_CHARS)
+		if (value.textValue().length() > WorkBoardData.MAX_TEXT_CHARS)
 			throw new IOException("Work board " + name + " exceeds string limit");
 		return value.textValue();
 	}
@@ -514,7 +513,7 @@ public final class WorkBoardCodec {
 		JsonNode value = node.get(field);
 		if (value == null || !value.isTextual() || value.textValue().isBlank())
 			throw new IOException("Invalid work board " + field);
-		if (value.textValue().length() > MpoFileImporter.MAX_JSON_STRING_CHARS)
+		if (value.textValue().length() > WorkBoardData.MAX_TEXT_CHARS)
 			throw new IOException("Work board " + field + " exceeds string limit");
 		return value.textValue();
 	}
