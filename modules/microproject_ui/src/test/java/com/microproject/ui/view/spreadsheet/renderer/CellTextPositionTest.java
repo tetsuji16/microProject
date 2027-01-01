@@ -1,8 +1,10 @@
 package com.microproject.ui.view.spreadsheet.renderer;
 
+import static com.microproject.ui.LayoutDiagnostics.describe;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -36,7 +38,7 @@ class CellTextPositionTest {
 			for (String field : FIELDS) {
 				int column = column(sheet, field);
 				Rectangle plain = ink(rendered(sheet, column, false), sheet, column);
-				assertEquals(plain, ink(rendered(sheet, column, true), sheet, column), field);
+				assertEquals(plain, ink(rendered(sheet, column, true), sheet, column), () -> field + describe(sheet));
 			}
 		});
 	}
@@ -53,7 +55,7 @@ class CellTextPositionTest {
 					collapseSelection(editor);
 					Rectangle editing = ink(editor, sheet, column);
 					assertEquals(plain.x, editing.x, 1, field + " left edge");
-					assertEquals(plain.y, editing.y, field + " top edge");
+					assertEquals(plain.y, editing.y, () -> field + " top edge" + describe(editor));
 					assertEquals(plain.x + plain.width, editing.x + editing.width, 1, field + " right edge");
 				} finally {
 					sheet.getCellEditor().cancelCellEditing();
@@ -88,13 +90,22 @@ class CellTextPositionTest {
 		layout(cell);
 		BufferedImage image = new BufferedImage(bounds.width, bounds.height, BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
-		cell.paint(graphics);
-		graphics.dispose();
-		int background = cell.getBackground().getRGB();
+		// Equal contrast keeps antialiased edges comparable on selection and edit backgrounds.
+		Color foreground = cell.getForeground();
+		Color background = cell.getBackground();
+		try {
+			cell.setForeground(Color.BLACK);
+			cell.setBackground(Color.WHITE);
+			cell.paint(graphics);
+		} finally {
+			cell.setForeground(foreground);
+			cell.setBackground(background);
+			graphics.dispose();
+		}
 		Rectangle ink = null;
 		for (int y = 2; y < bounds.height - 2; y++)
 			for (int x = 2; x < bounds.width - 2; x++)
-				if (differs(image.getRGB(x, y), background)) {
+				if (differs(image.getRGB(x, y), Color.WHITE.getRGB())) {
 					if (ink == null) ink = new Rectangle(x, y, 1, 1);
 					else ink.add(new Rectangle(x, y, 1, 1));
 				}
