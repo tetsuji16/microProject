@@ -35,7 +35,7 @@ import java.util.Set;
 import com.microproject.ui.dialog.CalendarViewSettings.TextStyle;
 
 /** Display choices of the Timeline view that the Timeline Format tab edits. */
-public final class TimelineViewSettings implements ViewSettingsState {
+public final class TimelineViewSettings implements ViewSettingsState, com.microproject.ui.view.TimelineVisibilityCommand.Callouts {
 	public enum TextItem { LABEL, DATES }
 
 	public static final int MIN_TEXT_LINES = 1;

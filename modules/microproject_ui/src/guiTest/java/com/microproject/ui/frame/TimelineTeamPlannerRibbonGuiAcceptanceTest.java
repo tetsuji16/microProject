@@ -396,6 +396,16 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			"undo must remove the rendered task without a second click");
 		onEdt(() -> { history.redo(); return null; });
 		assertTrue(Arrays.equals(shown, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))));
+		onEdt(() -> { timeline.selectTasks(java.util.List.of(chosen)); return null; });
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TimelineFormat.contextualTitle"));
+		if (!onEdt(tab::isSelected)) click(robot, screenBounds(tab));
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Timeline Format was not active");
+		clickCommand(robot, "RibbonTimelineCallout");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().isCallout(chosen.getUniqueId())), "callout not shown");
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(() -> timeline.getSettings().isCallout(chosen.getUniqueId())));
+		assertTrue(onEdt(chosen::isDisplayOnTimeline));
 		var mark = GuiAcceptanceSupport.findShowingButtonByText(pane,
 			com.microproject.ui.dialog.UsabilityStrings.text("timeline.selectMilestones"));
 		var clear = GuiAcceptanceSupport.findShowingButtonByText(pane,

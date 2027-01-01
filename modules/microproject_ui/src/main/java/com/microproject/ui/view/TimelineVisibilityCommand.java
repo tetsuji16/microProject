@@ -19,23 +19,53 @@ import com.microproject.model.task.Task;
 public final class TimelineVisibilityCommand {
 	private TimelineVisibilityCommand() { }
 
-	public static boolean apply(Project project, Collection<Task> targets, boolean visible, Runnable refresh) {
-		if (project == null || project.isReadOnly() || project.getUndoController() == null || targets.isEmpty())
-			return false;
+	/** View-owned style, separate from the task-owned, MPO-persisted visibility. */
+	public interface Callouts {
+		boolean isCallout(Long taskId);
+		void setCallout(Long taskId, boolean value);
+	}
 
+	public static boolean apply(Project project, Collection<Task> targets, boolean visible, Runnable refresh) {
+		return apply(project, targets, visible, null, refresh);
+	}
+
+	public static boolean applyCallout(Project project, Collection<Task> targets, boolean callout, Callouts style, Runnable refresh) {
+		return apply(project, targets, callout, java.util.Objects.requireNonNull(style), refresh);
+	}
+
+	private static boolean apply(Project project, Collection<Task> targets, boolean value, Callouts style, Runnable refresh) {
+		if (project == null || project.isReadOnly() || project.getUndoController() == null || targets.isEmpty()) return false;
 		boolean applied = project.runModelMutation(markApplied -> {
-			List<Task> changing = editableTargets(project, targets).stream()
-				.filter(task -> task.isDisplayOnTimeline() != visible).toList();
-			if (changing.isEmpty()) return false;
-			var change = new VisibilityEdit(project, changing, visible, refresh);
+			var changes = editableTargets(project, targets).stream().map(task -> {
+				boolean visible = task.isDisplayOnTimeline();
+				boolean showAfter = style == null ? value : value || visible;
+				boolean beforeStyle = style != null && style.isCallout(task.getUniqueId());
+				return new Item(task, visible, showAfter, beforeStyle, style == null ? beforeStyle : value);
+			}).filter(item -> item.changesVisibility() || item.changesStyle()).toList();
+			if (changes.isEmpty()) return false;
+			var edit = new AppearanceEdit(project, changes, style, refresh);
 			markApplied.run();
-			changing.forEach(task -> task.setDisplayOnTimeline(visible));
-			project.getUndoController().getEditSupport().postEdit(change);
+			edit.write(false);
+			project.getUndoController().getEditSupport().postEdit(edit);
 			return true;
 		});
 		if (applied) refresh.run();
 		return applied;
 	}
+
+	private record Item(Task task, boolean visibleBefore, boolean visibleAfter, boolean styleBefore, boolean styleAfter) {
+		boolean changesVisibility() { return visibleBefore != visibleAfter; }
+		boolean changesStyle() { return styleBefore != styleAfter; }
+		boolean matches(Callouts style, boolean after) {
+			return (!changesVisibility() || task.isDisplayOnTimeline() == (after ? visibleAfter : visibleBefore))
+				&& (!changesStyle() || style.isCallout(task.getUniqueId()) == (after ? styleAfter : styleBefore));
+		}
+		void write(Callouts style, boolean before) {
+			if (changesVisibility()) task.setDisplayOnTimeline(before ? visibleBefore : visibleAfter);
+			if (changesStyle()) style.setCallout(task.getUniqueId(), before ? styleBefore : styleAfter);
+		}
+	}
+
 	/** An identity match against current members, not an old row index or a matching foreign UID. */
 	public static List<Task> editableTargets(Project project, Collection<Task> targets) {
 		if (project == null || project.isReadOnly() || targets.isEmpty()) return List.of();
@@ -46,31 +76,26 @@ public final class TimelineVisibilityCommand {
 			.toList();
 	}
 	/** Validate the whole original set before the history cursor moves; never replay partially. */
-	private static final class VisibilityEdit extends AbstractUndoableEdit implements EditSupport.ReplayPreflight {
+	private static final class AppearanceEdit extends AbstractUndoableEdit implements EditSupport.ReplayPreflight {
 		private static final long serialVersionUID = 1L;
 		private final Project project;
-		private final List<Task> tasks;
-		private final boolean visible;
+		private final List<Item> changes;
+		private final Callouts style;
 		private final Runnable refresh;
 
-		VisibilityEdit(Project project, List<Task> tasks, boolean visible, Runnable refresh) {
+		AppearanceEdit(Project project, List<Item> changes, Callouts style, Runnable refresh) {
 			this.project = project;
-			this.tasks = tasks;
-			this.visible = visible;
+			this.changes = changes;
+			this.style = style;
 			this.refresh = refresh;
 		}
 
 		@Override public boolean permitsReplay(boolean undo) {
-			return editableTargets(project, tasks).size() == tasks.size()
-				&& tasks.stream().allMatch(task -> task.isDisplayOnTimeline() == (undo ? visible : !visible));
+			return editableTargets(project, changes.stream().map(Item::task).toList()).size() == changes.size()
+				&& changes.stream().allMatch(item -> item.matches(style, undo));
 		}
-
-		@Override public void undo() { super.undo(); apply(!visible); }
-		@Override public void redo() { super.redo(); apply(visible); }
-		private void apply(boolean value) {
-			tasks.forEach(task -> task.setDisplayOnTimeline(value));
-			refresh.run();
-		}
+		@Override public void undo() { super.undo(); write(true); refresh.run(); }
+		@Override public void redo() { super.redo(); write(false); refresh.run(); }
+		private void write(boolean before) { changes.forEach(item -> item.write(style, before)); }
 	}
-
 }

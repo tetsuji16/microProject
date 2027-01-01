@@ -60,10 +60,8 @@ import com.microproject.ui.frame.ViewPictureClipboard;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.TimelineVisibilityCommand;
-import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
-import com.microproject.model.task.ReversibleModelChange;
 import com.microproject.model.task.Task;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.help.HelpUtil;
@@ -225,34 +223,10 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	/** Applies callout style and any required timeline visibility as one Undo step. */
 	public void setCallouts(List<Task> targets, boolean callout) {
-		record Before(Task task, boolean callout, boolean displayed) { }
-		if (project.isReadOnly()) return;
-		var changed = targets.stream()
-			.filter(task -> task.getOwningProject() == project && !task.isReadOnly())
-			.distinct()
-			.map(task -> new Before(task, settings.isCallout(task.getUniqueId()), task.isDisplayOnTimeline()))
-			.filter(old -> old.callout() != callout || (callout && !old.displayed()))
-			.toList();
-		if (changed.isEmpty()) return;
-		var change = ReversibleModelChange.changed(
-			() -> {
-				for (Before old : changed) {
-					settings.setCallout(old.task().getUniqueId(), old.callout());
-					old.task().setDisplayOnTimeline(old.displayed());
-				}
-				settingsChanged();
-				selectionListener.run();
-			},
-			() -> {
-				for (Before old : changed) {
-					settings.setCallout(old.task().getUniqueId(), callout);
-					if (callout) old.task().setDisplayOnTimeline(true);
-				}
-				settingsChanged();
-				selectionListener.run();
-			});
-		change.redo();
-		if (project.getUndoController() != null) SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change);
+		TimelineVisibilityCommand.applyCallout(project, targets, callout, settings, () -> {
+			settingsChanged();
+			selectionListener.run();
+		});
 	}
 
 	public boolean canInsertBar() {
