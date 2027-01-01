@@ -230,6 +230,20 @@ class GuiDesktopSessionCoordinatorTest {
 		assertTrue(diagnosticText.contains("monitorStarted="), diagnosticText);
 		assertTrue(diagnosticText.contains("monitorFirstTargetCheckExited="), diagnosticText);
 		assertTrue(diagnosticText.contains("monitorFirstOverlapProbeExited="), diagnosticText);
+		Path processLog;
+		try (var files = Files.list(temporaryDirectory)) {
+			processLog = files.filter(path -> path.getFileName().toString().startsWith("desktop-monitor-process-"))
+				.findFirst().orElseThrow();
+		}
+		String stages = Files.readString(processLog, StandardCharsets.UTF_8);
+		int prior = -1;
+		for (String stage : java.util.List.of("monitorProcessStartedUtc=", "monitorTypeInitializationEnteredUtc=",
+				"monitorTypeInitializationExitedUtc=", "monitorLogOpenEnteredUtc=", "monitorReadyUtc=")) {
+			int index = stages.indexOf(stage);
+			assertTrue(index > prior, stage + " missing or out of order: " + stages);
+			assertFalse(eventText.contains(stage), eventText);
+			prior = index;
+		}
 	}
 
 	@Test
@@ -239,6 +253,26 @@ class GuiDesktopSessionCoordinatorTest {
 		assertTrue(failure.getMessage().contains("did not report ready"), failure.toString());
 		assertFalse(child.isAlive(), "the redirected log is still held by the child");
 		assertEquals("destroy;wait;force;wait;", child.calls.toString());
+	}
+
+	@Test
+	void timedOutStartupRetainsLastProcessStageAndEmptyOutputIsExplicit() throws IOException {
+		var child = new DelayedExitProcess();
+		var processLog = temporaryDirectory.resolve("process.log");
+		Files.writeString(processLog, "monitorProcessStartedUtc=2027-01-01T00:00:00Z\n"
+			+ "monitorTypeInitializationEnteredUtc=2027-01-01T00:00:01Z\n");
+		IOException failure = assertThrows(IOException.class, () -> start(child, Duration.ZERO));
+		assertTrue(failure.getMessage().contains("did not report ready"));
+		assertTrue(Arrays.stream(failure.getSuppressed()).anyMatch(problem ->
+			problem.getMessage().contains("monitorTypeInitializationEnteredUtc=")
+				&& !problem.getMessage().contains("monitorReadyUtc=")));
+		assertFalse(child.isAlive());
+		Files.writeString(processLog, "");
+		var second = new DelayedExitProcess();
+		IOException empty = assertThrows(IOException.class, () -> start(second, Duration.ZERO));
+		assertTrue(Arrays.stream(empty.getSuppressed()).anyMatch(problem ->
+			problem.getMessage().contains("no process-stage marker received")));
+		assertFalse(second.isAlive());
 	}
 
 	@Test
