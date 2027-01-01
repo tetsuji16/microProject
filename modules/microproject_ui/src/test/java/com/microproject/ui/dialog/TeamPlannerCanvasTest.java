@@ -534,6 +534,56 @@ class TeamPlannerCanvasTest {
 		}
 	}
 
+	@Test
+	void sidePanesShowHumanTitlesAndKeepTheirListsAndPlanIntact() throws Exception {
+		var fixture = fixture();
+		Project project = fixture.project();
+		project.recalculate();
+		project.setDirty(false);
+		project.setGroupDirty(false);
+		var beforeTasks = java.util.List.copyOf(project.getTaskList());
+		var beforeResources = java.util.List.copyOf(project.getResourcePool().getResourceList());
+		long start = fixture.task().getStart(), finish = fixture.task().getEnd();
+		long revision = project.getMutationState().revision();
+		var base = java.util.Locale.getDefault();
+		var display = java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY);
+		var format = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
+		try {
+			var expectations = java.util.Map.of(
+				java.util.Locale.US, java.util.List.of("Unassigned tasks", "Unscheduled tasks"),
+				java.util.Locale.JAPAN, java.util.List.of("未割り当てのタスク", "予定未設定のタスク"),
+				java.util.Locale.GERMANY, java.util.List.of("Nicht zugewiesene Vorgänge", "Nicht geplante Vorgänge"));
+			for (var expected : expectations.entrySet()) {
+				java.util.Locale.setDefault(expected.getKey());
+				SwingUtilities.invokeAndWait(() -> {
+					var model = new javax.swing.DefaultListModel<String>();
+					model.addElement(fixture.task().getName());
+					var unassigned = TeamPlannerDialogBox.taskPane("team.unassigned.title", model);
+					var unscheduled = TeamPlannerDialogBox.taskPane("team.unscheduled.title", model);
+					for (var entry : java.util.List.of(unassigned, unscheduled)) {
+						String title = expected.getValue().get(entry == unassigned ? 0 : 1);
+						assertEquals(title, ((javax.swing.border.TitledBorder) entry.getBorder()).getTitle());
+						var list = (javax.swing.JList<?>) ((javax.swing.JScrollPane) entry.getComponent(0)).getViewport().getView();
+						assertEquals(title, list.getAccessibleContext().getAccessibleName());
+						org.junit.jupiter.api.Assertions.assertSame(model, list.getModel());
+						assertEquals(fixture.task().getName(), list.getModel().getElementAt(0));
+					}
+				});
+			}
+		} finally {
+			java.util.Locale.setDefault(base);
+			java.util.Locale.setDefault(java.util.Locale.Category.DISPLAY, display);
+			java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, format);
+		}
+		assertEquals(beforeTasks, project.getTaskList());
+		assertEquals(beforeResources, project.getResourcePool().getResourceList());
+		assertEquals(start, fixture.task().getStart());
+		assertEquals(finish, fixture.task().getEnd());
+		assertEquals(revision, project.getMutationState().revision());
+		assertFalse(project.isDirty());
+		assertFalse(project.isGroupDirty());
+	}
+
 	private static long epoch(String value) {
 		return java.time.Instant.parse(value).toEpochMilli();
 	}

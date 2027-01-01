@@ -113,6 +113,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			assertNotNull(canvas);
 			GuiAcceptanceSupport.await(() -> canvas.isShowing() && canvas.getWidth() > 200,
 				"embedded planner did not show");
+			// The actual titled Swing components must have human labels, not the resource keys.
+			assertSidePaneTitles(panel);
 			// The ribbon embeds this same planner. Exercise the persistent readout via its real cell,
 			// then verify that masking and unmasking refresh it without another click.
 			SwingUtilities.invokeAndWait(() -> planner.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
@@ -174,6 +176,41 @@ class TeamPlannerDialogGuiAcceptanceTest {
 				frame.dispose();
 			});
 		}
+	}
+
+	private static void assertSidePaneTitles(Component root) throws Exception {
+		var language = java.util.Locale.getDefault().getLanguage();
+		var labels = switch (language) {
+			case "ja" -> java.util.List.of("未割り当てのタスク", "予定未設定のタスク");
+			case "de" -> java.util.List.of("Nicht zugewiesene Vorgänge", "Nicht geplante Vorgänge");
+			case "en" -> java.util.List.of("Unassigned tasks", "Unscheduled tasks");
+			default -> null;
+		};
+		onEdt(() -> {
+			for (int i = 0; i < 2; i++) {
+				String key = i == 0 ? "team.unassigned.title" : "team.unscheduled.title";
+				var pane = findNamedPane(root, key);
+				assertNotNull(pane);
+				assertTrue(pane.isShowing());
+				String title = ((javax.swing.border.TitledBorder) pane.getBorder()).getTitle();
+				assertFalse(title.isBlank());
+				assertFalse(title.equals(key));
+				if (labels != null) assertEquals(labels.get(i), title);
+				var list = (javax.swing.JList<?>) ((JScrollPane) pane.getComponent(0)).getViewport().getView();
+				assertEquals(title, list.getAccessibleContext().getAccessibleName());
+			}
+			return null;
+		});
+	}
+
+	private static javax.swing.JPanel findNamedPane(Component component, String name) {
+		if (component instanceof javax.swing.JPanel panel && name.equals(panel.getName())) return panel;
+		if (component instanceof Container container)
+			for (Component child : container.getComponents()) {
+				var found = findNamedPane(child, name);
+				if (found != null) return found;
+			}
+		return null;
 	}
 
 	private static java.util.List<String> visibleListLabels(Component component) {

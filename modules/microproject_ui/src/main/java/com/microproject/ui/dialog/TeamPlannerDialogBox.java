@@ -258,11 +258,13 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		return panel;
 	}
 
-	private JPanel taskPane(String titleKey, DefaultListModel<String> model) {
+	static JPanel taskPane(String titleKey, DefaultListModel<String> model) {
 		JPanel pane = new JPanel(new BorderLayout());
-		pane.setBorder(BorderFactory.createTitledBorder(UsabilityStrings.text(titleKey)));
+		pane.setName(titleKey);
+		String title = UsabilityStrings.text(titleKey);
+		pane.setBorder(BorderFactory.createTitledBorder(title));
 		JList<String> list = new JList<>(model);
-		list.getAccessibleContext().setAccessibleName(UsabilityStrings.text(titleKey));
+		list.getAccessibleContext().setAccessibleName(title);
 		pane.add(new JScrollPane(list), BorderLayout.CENTER);
 		return pane;
 	}
