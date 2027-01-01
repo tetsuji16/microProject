@@ -56,6 +56,14 @@ class UsageActualStartAdmissionTest {
 		task.setName("Usage task"); task.setDuration(16 * HOUR);
 		var resource = pool.createScriptedResource(); resource.setName(material ? "Steel" : "Worker");
 		if (material) resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
+		else {
+			var calendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+			calendar.setName("Wednesday off");
+			var exception = new com.microproject.model.calendar.WorkDay(MON + 2 * DAY, MON + 2 * DAY);
+			exception.getWorkingHours().setNonWorking();
+			calendar.addOrReplaceException(exception);
+			resource.setWorkCalendar(calendar);
+		}
 		if (material) {
 			var worker = pool.createScriptedResource(); worker.setName("Worker");
 			AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, project);
@@ -95,8 +103,10 @@ class UsageActualStartAdmissionTest {
 			assertEquals(units == 0 ? 0L : MON + 8 * HOUR, a.getActualStart());
 			assertEquals(actual, Duration.millis(a.getActualWork(null)));
 			long revision = project.getMutationState().revision();
-			for (long requested : List.of(MON - 3 * DAY + 8 * HOUR, MON + 7 * HOUR, MON + 12 * HOUR + HOUR/2,
-					MON + 17 * HOUR, MON + 5 * DAY + 8 * HOUR)) {
+			var invalidDates = new ArrayList<>(List.of(MON - 3 * DAY + 8 * HOUR, MON + 7 * HOUR,
+				MON + 12 * HOUR + HOUR / 2, MON + 17 * HOUR, MON + 5 * DAY + 8 * HOUR));
+			if (!material) invalidDates.add(MON + 2 * DAY + 10 * HOUR); // project works, resource doesn't
+			for (long requested : invalidDates) {
 				var date = new Date(requested);
 				for (boolean validate : List.of(true, false)) {
 					var failure = assertThrows(RuntimeException.class, () -> {
@@ -110,24 +120,38 @@ class UsageActualStartAdmissionTest {
 					assertFalse(project.needsSaving()); assertFalse(undo.canUndo()); assertFalse(undo.canRedo());
 				}
 			}
-			var nativeFile = new MpoFileImporter();
-			var out = new ByteArrayOutputStream();
-			assertTrue(nativeFile.saveProject(project, out));
-			var reopened = nativeFile.loadProject(new ByteArrayInputStream(out.toByteArray()));
-			try {
-				var reloaded = (NormalTask) reopened.getTaskList().stream().filter(t -> "Usage task".equals(t.getName())).findFirst().orElseThrow();
-				assertEquals(material ? 2 : 1, reloaded.getAssignments().size());
-				var after = reloaded.getAssignments().stream().map(Assignment.class::cast)
-					.filter(rowAssignment -> resource.getName().equals(rowAssignment.getResource().getName())).findFirst().orElseThrow();
-				assertEquals(material ? 2.5D : 1D, after.getUnits());
-				assertEquals(expected, state(after));
-			} finally { reopened.dispose(); }
+			assertReopens(project, resource.getName(), material, expected);
 			// A normal, representable working instant still reaches the actual field writer.
+			model.validateValueAt(new Date(MON + 8 * HOUR), row, column); // zero delay at task origin
 			var valid = new Date(MON + 10 * HOUR);
 			model.validateValueAt(valid, row, column);
 			model.setValueAt(valid, row, column);
 			assertEquals(valid.getTime(), a.getActualStart()); assertTrue(undo.canUndo());
+			model.validateValueAt(valid, row, column); // already-recorded instant
+			assertThrows(RuntimeException.class, () -> model.validateValueAt(new Date(MON + 8 * HOUR), row, column));
+			var accepted = state(a);
+			assertReopens(project, resource.getName(), material, accepted);
+			if (units > 0) {
+				// Recorded undo values are not new user input. Exact Undo restoration is #4118.
+				undo.undo(); assertTrue(undo.canRedo());
+				undo.redo(); assertEquals(accepted, state(a));
+			}
 		} finally { sheet.cleanUp(); cache.close(); reference.close(); project.dispose(); }
+	}
+
+	private static void assertReopens(Project project, String resourceName, boolean material, List<Long> expected) throws Exception {
+		var nativeFile = new MpoFileImporter();
+		var out = new ByteArrayOutputStream();
+		assertTrue(nativeFile.saveProject(project, out));
+		var reopened = nativeFile.loadProject(new ByteArrayInputStream(out.toByteArray()));
+		try {
+			var reloaded = (NormalTask) reopened.getTaskList().stream().filter(t -> "Usage task".equals(t.getName())).findFirst().orElseThrow();
+			assertEquals(material ? 2 : 1, reloaded.getAssignments().size());
+			var after = reloaded.getAssignments().stream().map(Assignment.class::cast)
+				.filter(rowAssignment -> resourceName.equals(rowAssignment.getResource().getName())).findFirst().orElseThrow();
+			assertEquals(material ? 2.5D : 1D, after.getUnits());
+			assertEquals(expected, state(after));
+		} finally { reopened.dispose(); }
 	}
 
 	private static List<Long> state(Assignment a) {

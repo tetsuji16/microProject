@@ -826,10 +826,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			value = FieldConverter.convert(value, internalType, context);
 		if (range != null)
 			range.validate(value, this);
-		validateAssignmentActualStart(target, value);
-	}
 
-	private void validateAssignmentActualStart(Object target, Object value) throws FieldParseException {
 		if ("Field.actualStart".equals(id) && target instanceof com.microproject.model.assignment.Assignment assignment
 				&& value instanceof Long instant && instant != 0L && !assignment.canEnterActualStart(instant))
 			throw new FieldParseException(Messages.getString("Message.assignmentActualStartNotRepresentable"));
@@ -982,8 +979,6 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (range != null) {
 			range.validate(value, this);
 		}
-
-		validateAssignmentActualStart(object, value);
 
 		// A clipboard paste validates every cell with a parse-only context before it
 		// applies any change.  Task-sheet fields must honour that contract too:
