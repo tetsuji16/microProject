@@ -1075,7 +1075,20 @@ public final class ResourceLevelingService {
 			return false;
 		}
 		DatedResourceCapacity capacity = new DatedResourceCapacity(resource);
-		if (capacity.maximumPossibleUnits() <= 0D) return false;
+		// There is no future placement to search. This is an empty plan, not a successful
+		// resolution, if selected assignments still need work within the requested window.
+		if (capacity.maximumPossibleUnits() <= 0D) {
+			for (Object value : resource.getAssignments()) {
+				if (!(value instanceof Assignment a) || !eligible(a.getTask(), a, options)
+						|| selectedTasks != null && !selectedTasks.contains(a.getTask())) continue;
+				long start = Math.max(a.getStart(), options.rangeStart());
+				long end = Math.min(a.getEnd(), options.rangeEnd());
+				if (end <= start || a.getRemainingWork() <= 0L) continue;
+				if ((start == a.getStart() && end == a.getEnd()) || a.remainingWork(start, end) > 0L)
+					unresolved.add(new Conflict(resource, a.getTask(), ConflictReason.NO_LATER_CAPACITY));
+			}
+			return false;
+		}
 		scratch.reset(resource.getAssignments().size(), capacity);
 		List<Assignment> assignments = scratch.assignments;
 		for (Object value : resource.getAssignments()) {

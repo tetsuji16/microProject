@@ -1930,6 +1930,47 @@ class ResourceLevelingServiceTest {
 			.atZone(java.time.ZoneOffset.UTC).toLocalDate()).sorted().toList());
 	}
 
+	@Test
+	void zeroCapacityReportsPositiveWorkWithoutMovingItOrFlaggingUnrelatedTasks() {
+		var f = fixture();
+		var real = task(f.project, "Work that cannot fit", 1L);
+		var unassigned = task(f.project, "No assignment", 1L);
+		var completed = task(f.project, "Done", 1L);
+		var milestone = task(f.project, "No work", 0L);
+		var as = AssignmentService.getInstance();
+		var needed = as.newAssignment(real, f.resource, 1D, 0L, this);
+		as.newAssignment(completed, f.resource, 1D, 0L, this);
+		as.newAssignment(milestone, f.resource, 1D, 0L, this);
+		completed.setPercentComplete(1D);
+		f.resource.setMaximumUnits(0D);
+		f.project.recalculate();
+		var service = new ResourceLevelingService();
+		var options = wholeTaskOptions();
+		long start = real.getStart(), finish = real.getEnd(), work = needed.getWork(null);
+		long rev = f.project.getMutationState().revision();
+		assertTrue(work > 0L);
+		assertEquals(0L, milestone.getRemainingWork()); assertEquals(0L, completed.getRemainingWork());
+		var plan = service.preview(f.project, List.of(f.resource), options);
+		assertFalse(plan.isComplete()); assertFalse(plan.hasChanges());
+		assertEquals(List.of(new ResourceLevelingService.Conflict(f.resource, real,
+			ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY)), plan.unresolved());
+		assertEquals(start, real.getStart()); assertEquals(finish, real.getEnd());
+		assertEquals(work, needed.getWork(null)); assertEquals(rev, f.project.getMutationState().revision());
+		assertTrue(service.previewSelectedTasks(f.project,List.of(f.resource),options,List.of(unassigned)).isComplete());
+		var future = new ResourceLevelingService.Options(options.order(),false,false,
+			finish,Long.MAX_VALUE,false,options.sensitivity(),false,false);
+		assertTrue(service.preview(f.project,List.of(f.resource),future).isComplete());
+		var slice = new ResourceLevelingService.Options(options.order(),false,false,
+			start,start + 3_600_000L,false,options.sensitivity(),false,false);
+		assertFalse(service.preview(f.project,List.of(f.resource),slice).isComplete(),
+			"the first planned working hour remains infeasible");
+		f.resource.setBookingTypeKind(BookingType.Kind.PROPOSED);
+		assertTrue(service.preview(f.project,List.of(f.resource),options).isComplete());
+		f.resource.setBookingTypeKind(BookingType.Kind.COMMITTED);
+		f.resource.setResourceType(ResourceType.Kind.MATERIAL.code());
+		assertTrue(service.preview(f.project,List.of(f.resource),options).isComplete());
+	}
+
 	private Fixture fixture() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("leveling-test", undo);

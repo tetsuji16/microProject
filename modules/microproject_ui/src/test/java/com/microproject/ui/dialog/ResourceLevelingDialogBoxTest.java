@@ -335,6 +335,27 @@ class ResourceLevelingDialogBoxTest {
 			allResources, java.util.List.of(ids));
 	}
 
+	@Test
+	void zeroCapacityWarningsStayVisibleWithoutApplyingThePlan() {
+		var p = sharedResourceProject(4L * 8L * 3_600_000L);
+		var r = (com.microproject.model.resource.ResourceImpl)p.getResourcePool().getResourceList().getFirst();
+		r.setMaximumUnits(0D);
+		var service = new CriticalChainService();
+		var starts=p.getTaskList().stream().map(t -> t.getStart()).toList();
+		var plan = service.preview(p,null,settings(true)).levelingPlan();
+		var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+		panel.setPlan(plan);
+		assertTrue(panel.isVisible()); assertEquals(2,panel.model.getRowCount());
+		for (int i=0;i<2;i++) {
+			assertSame(r,panel.model.conflictAt(i).resource());
+			assertEquals(UsabilityStrings.conflictReason(ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY),
+				panel.model.getValueAt(i,2));
+		}
+		assertFalse(plan.isComplete());
+		assertEquals(starts,p.getTaskList().stream().map(t -> t.getStart()).toList());
+		assertNull(service.findBaseline(p));
+	}
+
 	private static CriticalChainService.Settings settings(boolean criticalChain) {
 		var settings = new CriticalChainService.Settings();
 		settings.setEnabled(criticalChain);
