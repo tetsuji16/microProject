@@ -143,6 +143,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonRemoveSubproject | 選択したサブプロジェクトを削除する | マスターからのリンクのみを安全に削除し、子プロジェクトのファイルおよび独立した文書は変更しない |
 | RibbonSaveBaseline / RibbonClearBaseline | ベースラインを保存／消去 | 保存または確認後の消去結果が表示される |
 | RibbonCCPMSettings | CCPM設定を開く | CCPM設定ダイアログが表示される |
+| RibbonCCPMManagement | CCPM管理を開き、担当のない作業を選んで「今日完了」を押す | 実績終了日に今日の日付が入り、通常のタスク表に戻すと元の列と選択が復元される |
 | RibbonCCPMClear | CCPM計画を消去 | 確認後にCCPM状態が消去される |
 
 ### 表示（ViewRibbonTask）

@@ -35,6 +35,7 @@ import java.util.ListIterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -68,6 +69,12 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     protected String viewName;
     protected ViewConfiguration view;
     protected boolean showProjectSummaryTask = false;
+    private Predicate<Node> ccpmTaskFilter;
+
+    /** Adds one CCPM task-row predicate alongside, without replacing, the user's view filters. */
+    public void setCcpmTaskFilter(Predicate<Node> filter) {
+        ccpmTaskFilter = filter;
+    }
 
     public NodeCacheTransformer(String viewName,ReferenceNodeModelCache refCache,Consumer<Object> transformerClosure){
         this(viewName, refCache, transformerClosure, ViewConfiguration.createLocalView(viewName));
@@ -152,7 +159,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         if (hiddenFilter instanceof BaseFilter && !((BaseFilter)hiddenFilter).isActive()) hiddenFilter=null; //to avoid useless filtering in case of BaseFilter
         NodeFilter userFilter=(transformer.isNoneFilter())?null:transformer.getUserFilter();
         NodeFilter columnFilter=transformer.getColumnFilter();
-        boolean filtering=hiddenFilter!=null||columnFilter!=null||userFilter!=null;
+        boolean filtering=hiddenFilter!=null||columnFilter!=null||userFilter!=null||ccpmTaskFilter!=null;
         Set<GraphicNode> hiddenFilteredSummaries = new HashSet<>();
 
         NodeSorter sorter1=transformer.getHiddenSorter();
@@ -179,6 +186,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         if (!transformer.isShowSummary()) removeSummaries(list);
 
         if (!arranging) {
+            for (GraphicNode node : list) node.setFiltered(false);
             insertProjectSummaryRow(list);
             return;
         }
@@ -199,6 +207,15 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
             if (!gnode.isVoid()){
 	            current=(composition==null)?gnode.getNode():composition.evaluate(gnode.getNode());
 	            alreadyExcluded=false;
+	             if (ccpmTaskFilter != null && !ccpmTaskFilter.test(gnode.getNode())) {
+	                 if (!gnode.isSummary() || !preserveHierarchy) {
+	                     i.remove();
+	                     continue;
+	                 }
+	                 gnode.setFiltered(true);
+	                 hiddenFilteredSummaries.add(gnode);
+	                 alreadyExcluded=true;
+	             }
 	             if (hiddenFilter!=null||columnFilter!=null){
 	                 if(hiddenFilter!=null&&!hiddenFilter.test(current) || columnFilter!=null&&!columnFilter.test(current)){
 	                    if (!gnode.isSummary() || !preserveHierarchy){

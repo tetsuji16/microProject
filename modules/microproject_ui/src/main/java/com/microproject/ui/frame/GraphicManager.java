@@ -1151,7 +1151,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return new ContextualRibbonDescriptor(topViewId, "FormatRibbonTask", "GanttChartFormat.contextualTitle", true);
 		if (ACTION_TRACKING_GANTT.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "FormatRibbonTask", "TrackingGanttFormat.contextualTitle", true);
-		if (ACTION_TASK_SHEET.equals(topViewId))
+		if (ACTION_TASK_SHEET.equals(topViewId) || ACTION_CCPM_MANAGEMENT.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "TaskSheetFormatRibbonTask", "TaskSheetFormat.contextualTitle", true);
 		if (ACTION_NETWORK.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "NetworkFormatRibbonTask", "NetworkFormat.contextualTitle", true);
@@ -1396,6 +1396,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return null;
 		String topViewId = frame.getTopViewId();
 		if (!(ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId) || ACTION_TASK_SHEET.equals(topViewId)
+				|| ACTION_CCPM_MANAGEMENT.equals(topViewId)
 				|| ACTION_TASK_USAGE_DETAIL.equals(topViewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(topViewId)
 				|| ACTION_RESOURCES.equals(topViewId)))
 			return null;
@@ -1609,7 +1610,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame == null || frame.getProject() == null)
 			return false;
 		String topViewId = frame.getTopViewId();
-		return ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId);
+		return ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId)
+			|| ACTION_CCPM_MANAGEMENT.equals(topViewId);
 	}
 
 	/**
@@ -2223,10 +2225,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * @return
 	 */
 	public static SpreadSheetFieldArray getCurrentFieldArray() {
-		return getDocumentFrameInstance().getGanttView().getSpreadSheet().getFieldArrayWithWidths(null);
+		return getDocumentFrameInstance().getGanttView().documentTaskLayout();
 	}
 	public static void setCurrentFieldArray(Object fieldArray) {
-		getDocumentFrameInstance().getGanttView().getSpreadSheet().setFieldArrayWithWidths((SpreadSheetFieldArray)fieldArray);
+		getDocumentFrameInstance().getGanttView().restoreDocumentTaskLayout((SpreadSheetFieldArray)fieldArray);
 	}
 
 	public static UndoController getUndoController(){

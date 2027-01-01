@@ -476,7 +476,7 @@ class RibbonControlContractTest {
 	void viewSwitchButtonsAreToggleSplitButtonsListingTheirFamilyOfViews() {
 		SwingRibbonModel model = model(Map.of());
 		List<String> taskViews = List.of("RibbonGantt", "RibbonTrackingGantt", "RibbonCalendarView", "RibbonNetwork",
-			"RibbonWBS", "RibbonTaskUsageDetail", "RibbonTaskSheet");
+			"RibbonWBS", "RibbonTaskUsageDetail", "RibbonTaskSheet", "RibbonCCPMManagement");
 		List<String> resourceViews = List.of("RibbonResources", "RibbonRBS", "RibbonResourceUsageDetail");
 		// The Gantt Chart drop-down also ends with the View Bar check item (#3139).
 		List<String> ganttChartMenu = new java.util.ArrayList<>(taskViews);

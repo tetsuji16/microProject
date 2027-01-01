@@ -124,6 +124,7 @@ Project,Schedule,Set Baseline,RibbonSaveBaseline,REQUIRED,S17
 Project,Schedule,Clear Baseline,RibbonClearBaseline,REQUIRED,S17
 Project,Proofing,Spelling,RibbonSpelling,REQUIRED,S15
 Project,CCPM,CCPM Settings,RibbonCCPMSettings,EXTENSION,CCPM is a product feature (#453 section 5)
+Project,CCPM,CCPM Management,RibbonCCPMManagement,EXTENSION,CCPM task management (#4051)
 Project,CCPM,CCPM Clear,RibbonCCPMClear,EXTENSION,CCPM is a product feature (#453 section 5)
 Project,Server,Project Online / Project Server publish,RibbonProjectServerPublish,EXCLUDED,Project Server/Online are outside the standalone desktop goal
 Project,Server,Microsoft Planner link,RibbonPlannerLink,EXCLUDED,Microsoft Planner cloud service is outside the standalone desktop goal

@@ -34,6 +34,7 @@ final class ViewCommandActions {
 		manager.actionsMap.addHandler(ACTION_GANTT, new ViewAction(ACTION_GANTT));
 		manager.actionsMap.addHandler(ACTION_TRACKING_GANTT, new ViewAction(ACTION_TRACKING_GANTT));
 		manager.actionsMap.addHandler(ACTION_TASK_SHEET, new ViewAction(ACTION_TASK_SHEET));
+		manager.actionsMap.addHandler(ACTION_CCPM_MANAGEMENT, new ViewAction(ACTION_CCPM_MANAGEMENT));
 		manager.actionsMap.addHandler(ACTION_TASK_USAGE_DETAIL, new ViewAction(ACTION_TASK_USAGE_DETAIL));
 		manager.actionsMap.addHandler(ACTION_RESOURCE_USAGE_DETAIL, new ViewAction(ACTION_RESOURCE_USAGE_DETAIL));
 		manager.actionsMap.addHandler(ACTION_NETWORK, new ViewAction(ACTION_NETWORK));

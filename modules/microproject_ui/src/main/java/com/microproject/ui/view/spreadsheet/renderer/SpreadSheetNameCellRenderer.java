@@ -62,6 +62,15 @@ public class SpreadSheetNameCellRenderer extends DefaultTableCellRenderer  imple
 			if (node != null && table instanceof SpreadSheet sheet && sheet.isOutlineNumbersVisible()
 					&& node.getImpl() instanceof Task && display != null)
 				display = OutlineNumbering.prefix(node, display.toString());
+			if (Boolean.TRUE.equals(table.getClientProperty("ccpm.management")) && display != null
+					&& node != null && node.getImpl() instanceof com.microproject.model.task.NormalTask task
+					&& "Field.name".equals(model.getFieldInColumn(table.convertColumnIndexToModel(column)).getId())) {
+				var snapshot = com.microproject.schedule.ccpm.CriticalChainManagementSnapshot.current(task.getProject());
+				if (task.isSummary() && snapshot != null)
+					display = display + "  ·  " + com.microproject.i18n.Messages.getString("Field.ccpmActionableReason")
+						+ " " + snapshot.attentionCount(task.getUniqueId());
+				else if (!task.isSummary()) display = display + "  ·  " + task.getCcpmManagementStatus();
+			}
 		}
 		NameCellComponent component = NameCellComponent.getComponent(table,display,isSelected,hasFocus,row,column/*,textComponent*/);
 		applyAlignmentOverride(component, table, column);
