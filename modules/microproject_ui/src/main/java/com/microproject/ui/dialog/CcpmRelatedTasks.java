@@ -9,6 +9,7 @@ import com.microproject.model.task.*;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.ui.view.TaskNavigationIdentity;
 
 /** A read-only navigation receipt for one document and one measured analysis. */
 final class CcpmRelatedTasks {
@@ -24,22 +25,7 @@ final class CcpmRelatedTasks {
 		revision = project.getMutationState().revision();
 		var baseline = new CriticalChainService().findBaseline(project);
 		baselineId = baseline == null ? null : baseline.id();
-		tasks = unambiguousTasks(project);
-	}
-
-	private static Map<Long,Task> unambiguousTasks(Project project) {
-		var byId = new LinkedHashMap<Long,Task>();
-		var ambiguous = new HashSet<Long>();
-		var all = Collections.<Task>newSetFromMap(new IdentityHashMap<>());
-		all.addAll(project.getTaskList());
-		for (var it = project.getTaskOutlineIterator(); it.hasNext();) all.add(it.next());
-		for (Task task : all) {
-			long id = task.getUniqueId();
-			if (byId.putIfAbsent(id, task) != null) ambiguous.add(id);
-		}
-		for (long id : ambiguous) byId.remove(id);
-		byId.values().removeIf(task -> task.getOwningProject() != project);
-		return Map.copyOf(byId);
+		tasks = TaskNavigationIdentity.unambiguousTasks(project);
 	}
 
 	boolean current(Project owner) {
@@ -51,9 +37,7 @@ final class CcpmRelatedTasks {
 	}
 	Task resolve(Project owner, Task task) {
 		if (task == null || !current(owner) || tasks.get(task.getUniqueId()) != task) return null;
-		if (unambiguousTasks(project).get(task.getUniqueId()) != task) return null;
-		var node = project.getTaskModel().search(task);
-		return node != null && node.getImpl() == task ? task : null;
+		return TaskNavigationIdentity.resolve(project, task.getUniqueId()) == task ? task : null;
 	}
 
 	record Entry(Task task, String reason) {

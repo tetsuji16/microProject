@@ -53,6 +53,29 @@ class CcpmRelatedNavigationTest {
 	}
 
 	@Test
+	void taskBoardUidJumpRefusesAmbiguousIdentityBeforeChangingSelectionOrView() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("Same", "Same")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.select(fx.task(1));
+				long id = fx.task(0).getUniqueId();
+				assertTrue(fx.frame.showTaskInGantt(id));
+				assertSame(fx.task(0), fx.frame.getTopSpreadSheet().singleSelectedNode().getImpl());
+				fx.select(fx.task(1));
+				fx.task(1).setUniqueId(id);
+				boolean dirty = fx.project.needsSaving();
+				long rev = fx.project.getMutationState().revision();
+				boolean undo = fx.project.getUndoController().canUndo();
+				assertFalse(fx.frame.showTaskInGantt(id));
+				assertSame(fx.task(1), fx.frame.getTopSpreadSheet().singleSelectedNode().getImpl());
+				assertTrue(fx.frame.isStandardGanttViewActive());
+				assertEquals(dirty, fx.project.needsSaving());
+				assertEquals(rev, fx.project.getMutationState().revision());
+				assertEquals(undo, fx.project.getUndoController().canUndo());
+			});
+		}
+	}
+
+	@Test
 	void readOnlyNavigationDoesNotEditScheduleAndRejectsDetachedTask() throws Exception {
 		try (var fx = new HeadlessDocumentFixture("A", "B")) {
 			HeadlessDocumentFixture.onEdt(() -> {
