@@ -1046,14 +1046,21 @@ class TaskCommandGatewayTest {
 		assertEquals(revisionBefore + 1, fixture.project().getMutationState().revision(),
 			"the changed edit advances one revision and the subsequent no-op does not");
 		assertEquals("After", fixture.task().getName());
+		var history = fixture.project().getWorkBoardData().history();
+		assertEquals(1, history.size(), "one real field edit, not the no-op");
+		assertEquals(fixture.task().getUniqueId(), history.getFirst().taskId());
+		assertEquals("Before", history.getFirst().before());
+		assertEquals("After", history.getFirst().after());
 		SwingUtilities.invokeAndWait(() -> fixture.project().getUndoController().undo());
 		assertEquals(revisionBefore + 2, fixture.project().getMutationState().revision(),
 			"Undo must publish one outer revision even when the edit emits nested events");
 		assertEquals("Before", fixture.task().getName(), "no-op must not add a second Undo edit");
+		assertEquals(history, fixture.project().getWorkBoardData().history());
 		SwingUtilities.invokeAndWait(() -> fixture.project().getUndoController().redo());
 		assertEquals(revisionBefore + 3, fixture.project().getMutationState().revision(),
 			"Redo must publish one outer revision even when the edit emits nested events");
 		assertEquals("After", fixture.task().getName());
+		assertEquals(history, fixture.project().getWorkBoardData().history());
 	}
 
 	@Test
