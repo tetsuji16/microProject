@@ -381,14 +381,46 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		onEdt(() -> { history.undo(); return null; });
 		assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
 		var steps = onEdt(() -> history.getUndoNames(100));
-		onEdt(() -> { project.setReadOnly(true); return null; });
+		onEdt(() -> { project.setReadOnly(true); timeline.settingsChanged(); return null; });
 		try {
+			assertFalse(onEdt(clear::isEnabled));
+			assertFalse(onEdt(mark::isEnabled));
 			click(robot, screenBounds(clear));
 			assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
 			assertEquals(steps, onEdt(() -> history.getUndoNames(100)));
+			onEdt(() -> {
+				var snapshot = timelineProperties(timeline);
+				assertFalse(timeline.canInsertBar());
+				assertEquals(-1, timeline.insertBar());
+				assertEquals(snapshot, timelineProperties(timeline));
+				return null;
+			});
 		} finally {
-			onEdt(() -> { project.setReadOnly(false); return null; });
+			onEdt(() -> { project.setReadOnly(false); timeline.settingsChanged(); return null; });
 		}
+		onEdt(() -> {
+			timeline.selectTasks(java.util.List.of());
+			int emptyBar = timeline.insertBar();
+			assertTrue(emptyBar > 0);
+			assertEquals(0, timeline.getSettings().barOf(chosen.getUniqueId()));
+			timeline.selectTasks(java.util.List.of(chosen, milestone));
+			int populatedBar = timeline.insertBar();
+			assertEquals(emptyBar + 1, populatedBar);
+			assertEquals(populatedBar, timeline.getSettings().barOf(chosen.getUniqueId()));
+			assertEquals(populatedBar, timeline.getSettings().barOf(milestone.getUniqueId()));
+			timeline.selectTasks(java.util.List.of());
+			while (timeline.getSettings().canAddBar()) assertTrue(timeline.insertBar() > 0);
+			timeline.selectTasks(java.util.List.of(chosen));
+			assertFalse(timeline.canInsertBar());
+			var action = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE_INSERT_BAR);
+			assertFalse(action.isEnabled(), "the user must not be offered Insert Bar on a full timeline");
+			var snapshot = timelineProperties(timeline);
+			var historyBefore = history.getUndoNames(100);
+			assertEquals(-1, timeline.insertBar(), "a stale command cannot repurpose the last bar");
+			assertEquals(snapshot, timelineProperties(timeline));
+			assertEquals(historyBefore, history.getUndoNames(100));
+			return null;
+		});
 	}
 
 	@Test

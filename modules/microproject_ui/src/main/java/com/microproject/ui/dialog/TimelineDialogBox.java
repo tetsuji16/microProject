@@ -88,6 +88,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private final TimelineViewSettings settings = new TimelineViewSettings();
 	private final TimelineCanvas canvas = new TimelineCanvas();
 	private final JTable chooser;
+	private final JButton selectMilestones = new JButton(UsabilityStrings.text("timeline.selectMilestones"));
+	private final JButton clear = new JButton(UsabilityStrings.text("common.clear"));
 	private final JSlider zoomSlider = new JSlider(100, 400, 100);
 	private Runnable selectionListener = () -> { };
 
@@ -123,17 +125,16 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		split.setResizeWeight(0.28D);
 		add(split, BorderLayout.CENTER);
 		JPanel buttons = new JPanel();
-		JButton selectMilestones = new JButton(UsabilityStrings.text("timeline.selectMilestones"));
 		selectMilestones.addActionListener(event -> {
 			displayTasks(tasks.stream().filter(Task::isMilestone).toList(), true);
 		});
-		JButton clear = new JButton(UsabilityStrings.text("common.clear"));
 		clear.addActionListener(event -> {
 			displayTasks(tasks, false);
 		});
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
 		close.addActionListener(event -> dispose());
+		refreshChooserActions();
 		buttons.add(selectMilestones); buttons.add(clear); buttons.add(close);
 		add(buttons, BorderLayout.SOUTH);
 		DialogSizing.applyInitialSize(this, new Dimension(900, 480), new Dimension(1100, 620), owner);
@@ -169,11 +170,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		loadTasks();
 		((AbstractTableModel) chooser.getModel()).fireTableDataChanged();
 		selectTasks(selected);
+		refreshChooserActions();
 		canvas.refresh();
 	}
 
 	/** Applies the settings after a Format command changed them. */
 	public void settingsChanged() {
+		refreshChooserActions();
 		zoomSlider.setVisible(settings.isShowPanZoom());
 		if (!settings.isShowPanZoom()) zoomSlider.setValue(100);
 		canvas.refresh();
@@ -201,9 +204,16 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 	}
 
+	private void refreshChooserActions() {
+		List<Task> editable = TimelineVisibilityCommand.editableTargets(project, tasks);
+		selectMilestones.setEnabled(editable.stream().anyMatch(task -> task.isMilestone() && !task.isDisplayOnTimeline()));
+		clear.setEnabled(editable.stream().anyMatch(Task::isDisplayOnTimeline));
+	}
+
 	/** Shows or hides the given tasks on the timeline as one undoable edit. */
 	public void displayTasks(List<Task> targets, boolean display) {
 		TimelineVisibilityCommand.apply(project, targets, display, () -> {
+			refreshChooserActions();
 			if (!tasks.isEmpty()) ((AbstractTableModel) chooser.getModel()).fireTableRowsUpdated(0, tasks.size() - 1);
 			canvas.refresh();
 			selectionListener.run();
@@ -242,14 +252,25 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		if (project.getUndoController() != null) SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change);
 	}
 
-	/** Adds an empty timeline bar; the selected tasks move onto it. Returns the new bar's index. */
-	public int insertBar() {
-		int bar = settings.addBar();
+	public boolean canInsertBar() {
+		if (project.isReadOnly() || !settings.canAddBar()) return false;
 		List<Task> selected = getSelectedTasks();
-		for (Task task : selected) settings.setBarOf(task.getUniqueId(), bar);
-		displayTasks(selected, true);
+		return selected.isEmpty() || !TimelineVisibilityCommand.editableTargets(project, selected).isEmpty();
+	}
+
+	/** An empty selection adds an empty bar; a nonempty selection moves only live editable tasks. */
+	public int insertBar() {
+		if (project.isReadOnly() || !settings.canAddBar()) return -1;
+		List<Task> selected = getSelectedTasks();
+		List<Task> editable = TimelineVisibilityCommand.editableTargets(project, selected);
+		if (!selected.isEmpty() && editable.isEmpty()) return -1;
+		int bar = settings.addBar();
+		if (bar < 0) return -1;
+		for (Task task : editable) settings.setBarOf(task.getUniqueId(), bar);
+		displayTasks(editable, true);
 		chooser.repaint();
 		canvas.refresh();
+		selectionListener.run();
 		return bar;
 	}
 

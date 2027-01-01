@@ -65,7 +65,14 @@ class TimelineViewSettingsTest {
 	@Test
 	void barCountIsCappedAtTheSameLimitForCreationAndRestore() {
 		TimelineViewSettings settings = new TimelineViewSettings();
-		for (int i = 0; i < TimelineViewSettings.MAX_BARS + 5; i++) settings.addBar();
+		for (int i = 1; i < TimelineViewSettings.MAX_BARS; i++) {
+			assertTrue(settings.canAddBar());
+			assertEquals(i, settings.addBar());
+		}
+		settings.setBarOf(8L, 2);
+		assertFalse(settings.canAddBar());
+		assertEquals(-1, settings.addBar(), "the existing last bar is not a new bar");
+		assertEquals(2, settings.barOf(8L));
 		assertEquals(TimelineViewSettings.MAX_BARS, settings.getBarCount());
 	}
 }
