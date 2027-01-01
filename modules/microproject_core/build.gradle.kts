@@ -1,4 +1,5 @@
 dependencies {
+    implementation(project(":microproject_ccpm"))
     api(project(":microproject_contracts"))
     implementation(project(":microproject_contrib"))
     // Core sources use these libraries directly; do not rely on contrib's

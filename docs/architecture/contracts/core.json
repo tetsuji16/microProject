@@ -1,7 +1,8 @@
 {
 	"dependencies": [
 		"contracts",
-		"contrib"
+		"contrib",
+		"ccpm"
 	],
 	"inputs": "Tasks, resources, constraints and calendars",
 	"outputs": "Schedule, model changes and undo records",

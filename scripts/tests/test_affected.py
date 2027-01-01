@@ -25,6 +25,12 @@ class ImpactTest(unittest.TestCase):
 		self.assertEqual(affected.select(["modules/microproject_exchange/src/main/A.java"])[0],
 			{"exchange", "ui"})
 
+	def test_ccpm_consumers(self):
+		selected, _ = affected.select(["modules/microproject_ccpm/src/main/java/com/microproject/ccpm/BufferMath.java"])
+		self.assertTrue({"ccpm", "core", "ui"} <= selected)
+		self.assertNotIn("ribbon", selected)
+
+
 	def test_transitive(self):
 		self.assertEqual(affected.select(["modules/microproject_core/src/test/A.java"])[0],
 			{"core", "exchange", "application", "reports", "ui"})
