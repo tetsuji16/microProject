@@ -1,6 +1,9 @@
 # Copyright (c) 2026 microProject
 # SPDX-License-Identifier: MIT
+import io
+import json
 import os
+import zipfile
 import subprocess
 import xml.etree.ElementTree as ET
 import tempfile
@@ -74,6 +77,21 @@ class ImpactTest(unittest.TestCase):
 		paths.append("modules/microproject_core/src/main/java/Shared.java")
 		self.assertFalse(affected.feature_plan(paths))
 		self.assertIn("exchange", affected.select(paths)[0])
+
+	def test_merge_after_branch_deletion(self):
+		pr = dict(number=42, merged_at="today", merge_commit_sha="merged", head=dict(sha="tip", ref="topic"))
+		run = dict(id=7, head_branch="topic", head_sha="tip", pull_requests=[], conclusion="success", run_attempt=2)
+		data = dict(pr="42", head="tip", base="base", tree="tree", os="Linux", run="7", attempt="2",
+			filters={m: [] for m in affected.CONTRACTS}, classes=[["ui", "A"]])
+		archive = io.BytesIO()
+		with zipfile.ZipFile(archive, "w") as output:
+			output.writestr("build/audit/selection.json", json.dumps(data))
+		responses = [json.dumps([pr]), json.dumps({"workflow_runs": [run]}),
+			json.dumps({"artifacts": [{"id": 1}]}), archive.getvalue()]
+		with patch.object(affected, "api", side_effect=responses), patch.object(
+				affected, "revision", side_effect=["merged", "base", "tree"]), patch.object(
+				affected, "os", environ={"RUNNER_OS": "Linux", "MATRIX_OS": "ubuntu-latest"}):
+			self.assertEqual(affected.merged_plan("base")[1], {("ui", "A")})
 
 	def test_pr_evidence(self):
 		expected = dict(tree="abc", os="Linux", attempt="2")

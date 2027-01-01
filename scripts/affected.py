@@ -286,8 +286,10 @@ def merged_plan(before):
 		if p["merged_at"] and p["merge_commit_sha"] == sha]
 	head = pr["head"]["sha"]
 	runs = json.loads(api(f"actions/workflows/build.yml/runs?event=pull_request&head_sha={head}"))
-	run = max((r for r in runs["workflow_runs"] if any(
-		p["number"] == pr["number"] for p in r["pull_requests"])), key=lambda r: r["id"])
+	# GitHub clears pull_requests when the source branch disappears. The archived
+	# PR number and both commit IDs are still mandatory in validate_plan.
+	run = max((r for r in runs["workflow_runs"] if r["head_sha"] == head
+		and r["head_branch"] == pr["head"]["ref"]), key=lambda r: r["id"])
 	if run["conclusion"] != "success":
 		raise ValueError("incomplete build")
 	run_id = run["id"]
