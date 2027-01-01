@@ -128,15 +128,39 @@ class CommandAnnouncementIsolationTest {
 	}
 
 	@Test
+	void aFatalRestoreFailureProtectsBothDocumentsEvenWhenOlderCapturesCannotRun() {
+		var fatal = new OutOfMemoryError("simulated restore failure");
+		var failure = assertThrows(IllegalStateException.class, () -> failing.project().runModelCommand(outer -> {
+			outer.run();
+			failing.rename(failing.first(), "Outer");
+			healthy.rename(healthy.first(), "Inner");
+			failing.project().beforeRestore(() -> { throw fatal; });
+			throw new IllegalStateException("edit failed");
+		}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
+
+		assertEquals(fatal, failure.getSuppressed()[0]);
+		assertEquals("Outer", failing.first().getName());
+		assertEquals("Inner", healthy.first().getName());
+		assertTrue(failing.project().isContentUncertain());
+		assertTrue(healthy.project().isContentUncertain());
+		assertTrue(failing.project().isReadOnly());
+		assertTrue(healthy.project().isReadOnly());
+	}
+
+	@Test
 	void aRefusedBatchFromTheEventLoopOfAWarningIsTakenBackAsAWhole() throws Exception {
 		long revision = healthy.project().getMutationState().revision();
 		Throwable[] refused = new Throwable[1];
 		boolean[] coordinatorHeld = { true };
+		List<String> visibleNames = new ArrayList<>();
+		List<Boolean> readOnly = new ArrayList<>();
 		whileWarning = () -> {
 			coordinatorHeld[0] = ProjectMutationState.isCoordinatorHeldByCurrentThread();
 			SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
 			EventQueue.invokeLater(() -> {
 				try {
+					visibleNames.addAll(failing.names());
+					readOnly.add(failing.project().isReadOnly());
 					healthy.renameBothButRefuseTheSecond();
 				} catch (Throwable failure) {
 					refused[0] = failure;
@@ -154,6 +178,8 @@ class CommandAnnouncementIsolationTest {
 		});
 
 		assertFalse(coordinatorHeld[0]);
+		assertEquals(List.of("First", "Second"), visibleNames);
+		assertEquals(List.of(true), readOnly);
 		assertEquals(1, warnings.size());
 		assertTrue(failing.project().isContentUncertain());
 		assertInstanceOf(IllegalStateException.class, refused[0], "the batch must not report success");
