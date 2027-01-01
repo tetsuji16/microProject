@@ -35,15 +35,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			assertNotNull(boardCommand);
 			f.click(boardCommand);
 			Dialog board = dialog(f, original);
-            var usable = f.onEdt(() -> {
-                var configuration = board.getGraphicsConfiguration();
-                var bounds = new java.awt.Rectangle(configuration.getBounds());
-                var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(configuration);
-                return new java.awt.Rectangle(bounds.x + insets.left, bounds.y + insets.top,
-                        bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom);
-            });
-            var boardBounds = f.onEdt(board::getBounds);
-            assertTrue(usable.contains(boardBounds), () -> "Board exceeds the owner's work area: " + boardBounds + " / " + usable);
+            assertOnScreen(f,board);
 			var comments = named(f, board, "taskBoardDiscussion-todo", JButton.class);
 			assertFalse(f.isEnabled(comments));
 			select(f, named(f, board, "taskBoardCards-todo", JList.class), 0);
@@ -51,6 +43,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			Set<Window> before = f.showingWindows();
 			f.click(comments);
 			Dialog discussion = dialog(f, before);
+            assertOnScreen(f, discussion);
 			var history = named(f, discussion, "discussionHistory", JTextArea.class);
 			assertEquals(Messages.getString("TaskDiscussion.empty"), f.onEdt(history::getText));
 			DialogScreenshotArtifacts.capture(discussion, "issue-4070-task-discussion-before");
@@ -120,6 +113,18 @@ class TaskDiscussionGuiAcceptanceTest {
 			f.click(named(f,restored,"taskBoardClose",JButton.class));
 		}
 	}
+
+    private static void assertOnScreen(RibbonCommandGuiFixture f, Dialog dialog) throws Exception {
+            var usable = f.onEdt(() -> {
+                var configuration = dialog.getGraphicsConfiguration();
+                var bounds = new java.awt.Rectangle(configuration.getBounds());
+                var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+                return new java.awt.Rectangle(bounds.x + insets.left, bounds.y + insets.top,
+                        bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom);
+            });
+            var boardBounds = f.onEdt(dialog::getBounds);
+            assertTrue(usable.contains(boardBounds), () -> "Dialog exceeds its monitor work area: " + boardBounds + " / " + usable);
+    }
 
 	private static Dialog dialog(RibbonCommandGuiFixture f, Set<Window> before) throws Exception {
 		GuiAcceptanceSupport.await(() -> {

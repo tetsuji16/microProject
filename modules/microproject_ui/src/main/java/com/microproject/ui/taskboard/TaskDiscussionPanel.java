@@ -122,7 +122,12 @@ final class TaskDiscussionPanel extends JPanel {
 		JPanel panel = new JPanel(new BorderLayout(6, 0));
 		JLabel caption = new JLabel(label(key));
 		caption.setLabelFor(target);
-		panel.add(caption, BorderLayout.NORTH);
+        // Reserve one compact, consistently aligned caption column rather than a separate row for
+        // every label. At desktop scaling the remaining vertical space belongs to the transcript.
+        int width = java.util.stream.Stream.of("author", "mentions", "text", "file")
+                .mapToInt(k -> caption.getFontMetrics(caption.getFont()).stringWidth(label(k))).max().orElse(0);
+        caption.setPreferredSize(new java.awt.Dimension(width, caption.getPreferredSize().height));
+        panel.add(caption, BorderLayout.LINE_START);
 		panel.add(component, BorderLayout.CENTER);
 		return panel;
 	}

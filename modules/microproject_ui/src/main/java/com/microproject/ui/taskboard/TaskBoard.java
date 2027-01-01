@@ -604,8 +604,7 @@ public final class TaskBoard extends JPanel {
 			long taskId = ids.get(selected);
 			Task task = findTask(taskId);
 			if (task == null) return;
-			JOptionPane.showMessageDialog(this, discussionFor(taskId),
-					Messages.getString("TaskDiscussion.title") + ": " + PrivacyDisplayMode.taskName(project, task), JOptionPane.PLAIN_MESSAGE);
+			showDiscussion(taskId, task);
 		});
 		panel.add(discussion, BorderLayout.SOUTH);
 		panel.add(header, BorderLayout.NORTH);
@@ -617,7 +616,32 @@ public final class TaskBoard extends JPanel {
 		listModels.put(column.id(), model);
 	}
 
-	/** Draws each card on several lines: the selected card fields stay readable. */
+    private void showDiscussion(long taskId, Task task) {
+        var owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+        var title = Messages.getString("TaskDiscussion.title") + ": " + PrivacyDisplayMode.taskName(project, task);
+        var dialog = new com.microproject.ui.util.FlatLafDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setName("taskDiscussionDialog");
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        var content = new JPanel(new BorderLayout(0, 5));
+        content.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        content.add(discussionFor(taskId), BorderLayout.CENTER);
+        var footer = new JPanel(new FlowLayout(FlowLayout.TRAILING));
+        var close = new JButton(Messages.getString("TaskBoard.close"));
+        close.setName("taskDiscussionClose");
+        close.addActionListener(event -> dialog.dispose());
+        footer.add(close);
+        content.add(footer, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        com.microproject.ui.util.PopupDialogSupport.bindEscapeToDispose(dialog);
+        dialog.pack();
+        // Long resource names may increase the ComboBox's own preferred width, not the screen.
+        var preferred = dialog.getSize();
+        preferred.width = Math.min(preferred.width, 760);
+        com.microproject.ui.dialog.DialogSizing.applyInitialSize(dialog, new Dimension(320, 120), preferred, owner);
+        dialog.setVisible(true);
+    }
+
+    /** Draws each card on several lines: the selected card fields stay readable. */
 	private static final class CardRenderer extends JTextArea implements ListCellRenderer<String> {
 		private static final long serialVersionUID = 1L;
 
