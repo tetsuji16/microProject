@@ -199,6 +199,52 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		restoreSelectionByProjectionRowKeys(List.copyOf(restore));
 	}
 
+	/** Temporarily reveal an identity path without changing filter settings or collapse flags. */
+	public void setNavigationPath(List<Node> path) {
+		if (!(getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache viewCache)) return;
+		NodeCacheTransformer transformer = (NodeCacheTransformer) viewCache.getVisibleNodes().getTransformer();
+		transformer.setNavigationPath(path);
+		viewCache.update();
+	}
+
+	/** Snapshot the original selection using projection keys; never restore by a shifted row index. */
+	public Runnable rememberNavigationSelection() {
+		List<ProjectionRowKey> rows = captureSelectedProjectionRowKeys();
+		int[] columns = getSelectedColumns();
+		boolean rowHeader = isRowHeaderSelectionActive();
+		boolean columnHeader = isHeaderColumnSelectionActive();
+		int activeRow = getSelection().getActiveRow();
+		int activeColumn = getSelection().getActiveColumn();
+		var projection = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
+		java.util.function.IntFunction<ProjectionRowKey> keyAt = row -> row < 0 || row >= getRowCount()
+			? null : projection.keyAt(convertRowIndexToModel(row));
+		ProjectionRowKey activeKey = keyAt.apply(activeRow);
+		ProjectionRowKey anchorKey = keyAt.apply(getSelectionModel().getAnchorSelectionIndex());
+		ProjectionRowKey leadKey = keyAt.apply(getSelectionModel().getLeadSelectionIndex());
+		return () -> {
+			restoreSelectionByProjectionRowKeys(rows);
+			getColumnModel().getSelectionModel().clearSelection();
+			for (int column : columns)
+				if (column >= 0 && column < getColumnCount())
+					getColumnModel().getSelectionModel().addSelectionInterval(column, column);
+			setRowHeaderSelectionActive(rowHeader);
+			setHeaderColumnSelectionActive(columnHeader);
+			var current = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
+			java.util.function.ToIntFunction<ProjectionRowKey> rowFor = key -> {
+				int modelRow = key == null ? -1 : current.rowForKey(key);
+				return modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
+			};
+			int row = rowFor.applyAsInt(activeKey);
+			if (row >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
+				getSelection().setActiveCell(row, activeColumn);
+			else getSelection().clearActiveCell();
+			if (getSelectionModel() instanceof javax.swing.DefaultListSelectionModel selectionModel) {
+				selectionModel.setAnchorSelectionIndex(rowFor.applyAsInt(anchorKey));
+				selectionModel.moveLeadSelectionIndex(rowFor.applyAsInt(leadKey));
+			}
+		};
+	}
+
 	public RibbonCommandResult getLastTaskPasteOutcome() {
 		return lastTaskPasteOutcome;
 	}

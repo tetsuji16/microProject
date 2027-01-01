@@ -1912,7 +1912,7 @@ public class DocumentFrame extends NamedFrame implements
 	 */
 	public void selectionChanged(SelectionNodeEvent e) {
 		refreshInformationPane();
-		taskTextFormat.applyFormatPainterToSelection(e);
+		if (!ccpmNavigationSelecting) taskTextFormat.applyFormatPainterToSelection(e);
 		lastSelectionEvent=e;
 		syncTaskStateToggles();
 		statusBar.showSelection(e.getNodes(), activeTopView);
@@ -1960,6 +1960,79 @@ public class DocumentFrame extends NamedFrame implements
 		showTaskInspector(true);
 		if (taskInspectorPanel != null && task != null)
 			taskInspectorPanel.showTask(task);
+	}
+
+	private boolean ccpmNavigationSelecting;
+	private Runnable ccpmNavigationRestore;
+	private String ccpmTaskView = ACTION_GANTT;
+	void rememberCcpmTaskView() {
+		if (activeTopView == ganttView && ganttView != null) ccpmTaskView = getTopViewId();
+	}
+
+	/** A navigation command never commits a draft, uses a foreign document, or changes task data. */
+	public boolean canNavigateCcpm() {
+		SpreadSheet top = getTopSpreadSheet();
+		CommonSpreadSheet bottom = activeBottomView == null ? null : activeBottomView.getSpreadSheet();
+		return ownsSharedViewControls() && project != null && !hasDraft()
+			&& (top == null || !top.isEditing()) && (bottom == null || !bottom.isEditing());
+	}
+
+	public Task selectedCcpmTask() {
+		if (!ownsSharedViewControls() || activeTopView != ganttView || ganttView == null) return null;
+		Node node = getTopSpreadSheet().singleSelectedNode();
+		return node != null && node.getImpl() instanceof Task task && task.getOwningProject() == project ? task : null;
+	}
+
+	public boolean revealCcpmTask(Task task) {
+		if (!canNavigateCcpm() || task == null || task.getOwningProject() != project) return false;
+		Node node = findTaskNode(project, task);
+		if (node == null || node.getImpl() != task) return false;
+		ccpmNavigationSelecting = true;
+		try {
+			if (ccpmNavigationRestore != null) endCcpmNavigation();
+			if (activeTopView != ganttView || ganttView == null) {
+				if (!activateView(ccpmTaskView)) return false;
+			}
+			SpreadSheet sheet = getTopSpreadSheet();
+			if (sheet == null || sheet.isEditing()) return false;
+			Runnable selection = sheet.rememberNavigationSelection();
+			Runnable viewport = ganttView.rememberNavigationViewport();
+			var path = new ArrayList<Node>();
+			var seen = java.util.Collections.<Node>newSetFromMap(new java.util.IdentityHashMap<>());
+			for (Node next = node; next != null && seen.add(next); next = getTaskModel().getParent(next))
+				path.add(next);
+			Runnable restore = () -> {
+				sheet.setNavigationPath(List.of());
+				ganttView.hideNavigationBanner();
+				selection.run();
+				viewport.run();
+			};
+			ccpmNavigationRestore = restore;
+			sheet.setNavigationPath(path);
+			if (sheet.taskNodeToViewRow(node) < 0) {
+				endCcpmNavigation();
+				return false;
+			}
+			sheet.restoreTaskRowSelection(List.of(node));
+			ganttView.showNavigationBanner(() -> {
+				if (canNavigateCcpm()) endCcpmNavigation();
+				else showStatusMessage(UsabilityStrings.text("ccpm.navigation.stale"));
+			});
+			activeTopView.scrollToTask();
+			return true;
+		} finally {
+			ccpmNavigationSelecting = false;
+		}
+	}
+
+	public void endCcpmNavigation() {
+		if (ccpmNavigationRestore == null) return;
+		boolean previous = ccpmNavigationSelecting;
+		ccpmNavigationSelecting = true;
+		Runnable restore = ccpmNavigationRestore;
+		ccpmNavigationRestore = null;
+		try { restore.run(); }
+		finally { ccpmNavigationSelecting = previous; }
 	}
 
 	/** Selects the task with this unique ID in the Gantt chart or task sheet. */

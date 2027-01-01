@@ -219,6 +219,79 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	@com.microproject.ui.testsupport.GuiJourney(com.microproject.ui.testsupport.GuiJourney.InputMechanism.DIALOG_ROW_JUMP)
+	void physicalNetworkJumpRevealsFilteredTaskAndRestoresPreviousSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newProjectWithTasks();
+		var service = new CriticalChainService();
+		var settings = service.settings(project);
+		settings.setEnabled(true);
+		service.apply(project, null, settings);
+		Task original = project.getTaskList().getFirst();
+		Task target = project.getTaskList().getLast();
+		assertTrue(service.analysis(project).criticalTaskIds().contains(target.getUniqueId()));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		observer = new DialogObserver();
+		observer.open(project, robot);
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = frame.getTopSpreadSheet();
+			var cache = (com.microproject.ui.view.model.cache.ViewNodeModelCache) sheet.getCache();
+			var transformer = (com.microproject.ui.view.model.transform.NodeCacheTransformer) cache.getVisibleNodes().getTransformer();
+			transformer.setCcpmTaskFilter(node -> node.getImpl() != target);
+			cache.update();
+			sheet.restoreTaskRowSelection(java.util.List.of(project.getTaskModel().search(original)));
+			assertEquals(-1, sheet.taskNodeToViewRow(project.getTaskModel().search(target)));
+		});
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		boolean undo = project.getUndoController().canUndo();
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> isDockableActive(frame), "network did not open");
+		var view = frame.getCriticalChainNetworkView();
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(view, CriticalChainGraphPanel.class), "graph not rendered");
+		AtomicReference<CriticalChainGraphPanel> graphRef = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			var queue = new ArrayDeque<Component>();
+			queue.add(view);
+			while (!queue.isEmpty()) {
+				var component = queue.removeFirst();
+				if (component instanceof CriticalChainGraphPanel graph) { graphRef.set(graph); break; }
+				if (component instanceof java.awt.Container parent)
+					java.util.Collections.addAll(queue, parent.getComponents());
+			}
+			assertEquals("task:" + original.getUniqueId(), graphRef.get().getSelectedNodeKey());
+		});
+		var graph = graphRef.get();
+		AtomicReference<Point> center = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> center.set(graph.screenPointForNode("task:" + target.getUniqueId())));
+		assertTrue(center.get() != null);
+		robot.mouseMove(center.get().x, center.get().y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> assertEquals("task:" + target.getUniqueId(), graph.getSelectedNodeKey()));
+		click(robot, findButton(view, UsabilityStrings.text("ccpm.navigation.show")));
+		GuiAcceptanceSupport.await(() -> frame.isStandardGanttViewActive(), "related task navigation did not return to Gantt");
+		SwingUtilities.invokeAndWait(() -> assertEquals(java.util.List.of(target.getUniqueId()), frame.selectedTaskUniqueIds()));
+		var restore = findButton(frame, UsabilityStrings.text("ccpm.navigation.restore"));
+		assertTrue(restore != null && restore.isShowing());
+		click(robot, restore);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(java.util.List.of(original.getUniqueId()), frame.selectedTaskUniqueIds());
+			assertEquals(-1, frame.getTopSpreadSheet().taskNodeToViewRow(project.getTaskModel().search(target)));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertEquals(undo, project.getUndoController().canUndo());
+		});
+	}
+
+	@Test
 	void appliedProjectShowsNetworkInTheDocumentAndBufferChartInADialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM dialog coverage.");
 		Project project = newProjectWithTasks();

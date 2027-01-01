@@ -59,6 +59,11 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private boolean enabled;
 	private boolean historyOnly;
 	private UUID selectedObservationId;
+	private UUID currentMeasurementId;
+
+	public boolean selectedCurrentMeasurement() {
+		return currentMeasurementId != null && currentMeasurementId.equals(selectedObservationId);
+	}
 	private String selectedPosition = "";
 	private Consumer<UUID> selectionListener = ignored -> { };
 
@@ -191,6 +196,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	/** Displays only existing observations when the current buffer cannot be measured. */
 	public void showRecordedHistory() {
 		analysis = null;
+		currentMeasurementId = null;
 		historyOnly = true;
 		reloadHistory();
 	}
@@ -209,7 +215,13 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			history.clear();
 		}
 		this.enabled = enabled;
-		if (hasAnalysis) addObservation(pointFor(project, analysis.projectBuffer()));
+		currentMeasurementId = null;
+		if (hasAnalysis) {
+			var point = pointFor(project, analysis.projectBuffer());
+			addObservation(point);
+			if (history.stream().anyMatch(value -> value.observationId().equals(point.observationId())))
+				currentMeasurementId = point.observationId();
+		}
 		if (selectedObservationId != null) select(selectedPoint());
 		else repaint();
 	}

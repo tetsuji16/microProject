@@ -25,7 +25,28 @@ final class CriticalChainImpactPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private final JComboBox<Entry> tasks = new JComboBox<>();
 	private final JLabel summary;
+	private JButton network;
 	private final JButton jump = new JButton(UsabilityStrings.text("ccpm.impact.jump"));
+
+	void selectTask(Task task) {
+		for (int i = 0; i < tasks.getItemCount(); i++)
+			if (tasks.getItemAt(i).task() == task) tasks.setSelectedIndex(i);
+	}
+	void enableNavigation(boolean enabled) {
+		tasks.setEnabled(enabled);
+		jump.setEnabled(enabled && tasks.getItemCount() > 0);
+		if (network != null) network.setEnabled(enabled && tasks.getItemCount() > 0);
+	}
+	void networkAction(Predicate<Task> open) {
+		network = new JButton(UsabilityStrings.text("ccpm.navigation.network"));
+		network.setName("ccpm.navigation.network");
+		network.addActionListener(event -> {
+			if (!(tasks.getSelectedItem() instanceof Entry entry) || !open.test(entry.task()))
+				summary.setText(UsabilityStrings.text("ccpm.impact.hidden"));
+		});
+		add(network, BorderLayout.SOUTH);
+		enableNavigation(true);
+	}
 
 	private record Entry(Task task, String label) {
 		@Override public String toString() { return label; }

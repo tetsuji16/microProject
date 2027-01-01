@@ -5,6 +5,7 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,7 +64,7 @@ class CriticalChainStrokeLeakTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
-	void selectingABoxLeavesTheOtherBoxesAsTheyWere(boolean dark) throws Exception {
+	void selectingABoxHighlightsOnlyItsDirectNeighborsAndRestoresOriginalPixels(boolean dark) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			install(dark);
 			CriticalChainGraphPanel panel = graph();
@@ -74,9 +75,17 @@ class CriticalChainStrokeLeakTest {
 			assertEquals(first.key(), panel.getSelectedNodeKey());
 			BufferedImage after = paint(panel);
 			for (CriticalChainGraphScene.Node node : scene().nodes()) {
-				if (node.key().equals(first.key())) continue;
-				assertArrayEquals(pixels(before, node.bounds()), pixels(after, node.bounds()), node.key());
+				if (node.key().equals(first.key()) || node.key().equals("task:2")) {
+					assertFalse(java.util.Arrays.equals(pixels(before, node.bounds()), pixels(after, node.bounds())), node.key());
+					var b = node.bounds();
+					assertArrayEquals(before.getRGB(b.x()+6,b.y()+6,b.width()-12,b.height()-12,null,0,b.width()-12),
+						after.getRGB(b.x()+6,b.y()+6,b.width()-12,b.height()-12,null,0,b.width()-12), "outline only");
+				} else assertArrayEquals(pixels(before, node.bounds()), pixels(after, node.bounds()), node.key());
 			}
+			panel.selectKey(null);
+			BufferedImage restored = paint(panel);
+			for (var node : scene().nodes())
+				assertArrayEquals(pixels(before, node.bounds()), pixels(restored, node.bounds()), node.key());
 		});
 	}
 
