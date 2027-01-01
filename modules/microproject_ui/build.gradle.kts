@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":microproject_gantt_geometry"))
     implementation(project(":microproject_ribbon"))
     implementation(project(":microproject_contrib"))
     implementation(project(":microproject_core"))

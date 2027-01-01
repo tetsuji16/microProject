@@ -31,6 +31,12 @@ class ImpactTest(unittest.TestCase):
 		self.assertNotIn("ribbon", selected)
 
 
+	def test_gantt_geometry_consumers(self):
+		selected, _ = affected.select(["modules/microproject_gantt_geometry/src/main/java/com/microproject/gantt/geometry/MilestoneBounds.java"])
+		self.assertTrue({"gantt_geometry", "ui", "ui"} <= selected)
+		self.assertNotIn("ribbon", selected)
+
+
 	def test_transitive(self):
 		self.assertEqual(affected.select(["modules/microproject_core/src/test/A.java"])[0],
 			{"core", "exchange", "application", "reports", "ui"})

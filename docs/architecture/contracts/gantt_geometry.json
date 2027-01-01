@@ -1,0 +1,20 @@
+{
+	"dependencies": [],
+	"inputs": "Center, shape height and selection width",
+	"outputs": "Milestone selection and link bounds",
+	"forbidden": "Read Swing state or schedule objects",
+	"example": "com.microproject.gantt.geometry.MilestoneBoundsTest",
+	"rules": [
+		{
+			"id": "gantt_geometry.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_gantt_geometry"
+		},
+		{
+			"id": "gantt_geometry.selectionWidth",
+			"kind": "junit",
+			"target": "com.microproject.gantt.geometry.MilestoneBoundsTest",
+			"method": "selectionWidth"
+		}
+	]
+}
