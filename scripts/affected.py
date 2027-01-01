@@ -49,14 +49,28 @@ FEATURES = {
 
 def feature_plan(paths):
 	names = set()
+	regressions = []
 	for path in paths:
+		match = re.fullmatch(r"modules/microproject_(\w+)/src/(main|test)/java/com/microproject/(.+)\.java", path)
+		if not match:
+			return {}
+		module, kind, relative = match.groups()
 		for name, (owner, _, _, _) in FEATURES.items():
-			module, package = owner.split("/", 1)
-			prefix = f"modules/microproject_{module}/src/main/java/com/microproject/{package}/"
-			if path.startswith(prefix) and path.endswith(".java"):
+			if not f"{module}/{relative}".startswith(owner + "/"):
+				continue
+			if kind == "main":
 				names.add(name)
-				break
+			elif relative.endswith("Test"):
+				regressions.append((name, module, "com.microproject." + relative.replace("/", ".")))
+			else:
+				return {}
+			break
 		else:
+			return {}
+	# Tests must never create a feature scope or silently fall outside its filters.
+	for name, module, classname in regressions:
+		patterns = FEATURES[name][3].get(module)
+		if name not in names or not patterns or not covered(patterns, classname):
 			return {}
 	filters = {}
 	for name in sorted(names):

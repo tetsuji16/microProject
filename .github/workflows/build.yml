@@ -75,6 +75,13 @@ jobs:
           python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json
           python scripts/license_audit.py --check --only modules/microproject_contrib/
 
+      - name: Exercise feature selection when the selector changes
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- scripts/affected.py scripts/tests/test_affected.py; then
+            RUN_AFFECTED_GRADLE=1 python -m unittest scripts.tests.test_affected.ImpactTest.test_sheet_regression_with_gradle -v
+          fi
+
       - name: Build and test with Gradle
         run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}" ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') && '--info' || '' }}
 
