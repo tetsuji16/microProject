@@ -308,6 +308,7 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane is not editing it");
 		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "timeline must own formatting after its click");
+		verifyTimelineChooserEdits(robot, onEdt(manager::getActiveTimelineDialog));
 		var target = onEdt(() -> { var cell = sheet.getCellRect(1, 1, true); var origin = sheet.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell; });
 		click(robot, target);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() == null && manager.getCurrentFrame().isTimelineVisible()),
@@ -338,6 +339,56 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
 		onEdt(() -> { manager.setCurrentFrame(second); return null; });
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
+	}
+
+	/** Run in the already open document: physical controls, repaint after history, and read-only replay. */
+	private void verifyTimelineChooserEdits(Robot robot, TimelineDialogBox timeline) throws Exception {
+		var pane = onEdt(() -> manager.getCurrentFrame().getTimelineView());
+		var chooser = onEdt(() -> find(pane, JTable.class).stream().filter(JTable::isShowing).findFirst().orElseThrow());
+		var chosen = onEdt(() -> timeline.allTasks().getFirst());
+		var milestone = onEdt(() -> timeline.allTasks().stream().filter(t -> t != chosen).findFirst().orElseThrow());
+		var project = onEdt(chosen::getOwningProject);
+		var history = project.getUndoController();
+		onEdt(() -> {
+			milestone.setDuration(0);
+			assertTrue(milestone.isMilestone());
+			assertTrue(timeline.displayedTasks().isEmpty());
+			return null;
+		});
+		var checkbox = onEdt(() -> {
+			int row = chooser.convertRowIndexToView(timeline.allTasks().indexOf(chosen));
+			var cell = chooser.getCellRect(row, 0, true);
+			var origin = chooser.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell;
+		});
+		click(robot, checkbox);
+		GuiAcceptanceSupport.await(() -> onEdt(chosen::isDisplayOnTimeline), "chooser checkbox did not show the task");
+		var shown = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(chosen::isDisplayOnTimeline));
+		assertFalse(Arrays.equals(shown, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))),
+			"undo must remove the rendered task without a second click");
+		onEdt(() -> { history.redo(); return null; });
+		assertTrue(Arrays.equals(shown, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))));
+		var mark = GuiAcceptanceSupport.findShowingButtonByText(pane,
+			com.microproject.ui.dialog.UsabilityStrings.text("timeline.selectMilestones"));
+		var clear = GuiAcceptanceSupport.findShowingButtonByText(pane,
+			com.microproject.ui.dialog.UsabilityStrings.text("common.clear"));
+		click(robot, screenBounds(mark));
+		GuiAcceptanceSupport.await(() -> onEdt(milestone::isDisplayOnTimeline), "bulk chooser did not show the milestone");
+		assertTrue(onEdt(chosen::isDisplayOnTimeline));
+		click(robot, screenBounds(clear));
+		assertTrue(onEdt(() -> timeline.displayedTasks().isEmpty()));
+		onEdt(() -> { history.undo(); return null; });
+		assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
+		var steps = onEdt(() -> history.getUndoNames(100));
+		onEdt(() -> { project.setReadOnly(true); return null; });
+		try {
+			click(robot, screenBounds(clear));
+			assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
+			assertEquals(steps, onEdt(() -> history.getUndoNames(100)));
+		} finally {
+			onEdt(() -> { project.setReadOnly(false); return null; });
+		}
 	}
 
 	@Test

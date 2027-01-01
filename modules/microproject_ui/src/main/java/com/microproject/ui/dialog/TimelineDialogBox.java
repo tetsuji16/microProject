@@ -59,6 +59,7 @@ import com.microproject.util.DateTime;
 import com.microproject.ui.frame.ViewPictureClipboard;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.TaskFontStyle;
+import com.microproject.ui.view.TimelineVisibilityCommand;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
@@ -124,13 +125,11 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		JPanel buttons = new JPanel();
 		JButton selectMilestones = new JButton(UsabilityStrings.text("timeline.selectMilestones"));
 		selectMilestones.addActionListener(event -> {
-			for (Task task : tasks) if (task.isMilestone()) task.setDisplayOnTimeline(true);
-			chooser.repaint(); canvas.refresh();
+			displayTasks(tasks.stream().filter(Task::isMilestone).toList(), true);
 		});
 		JButton clear = new JButton(UsabilityStrings.text("common.clear"));
 		clear.addActionListener(event -> {
-			for (Task task : tasks) task.setDisplayOnTimeline(false);
-			chooser.repaint(); canvas.refresh();
+			displayTasks(tasks, false);
 		});
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
@@ -204,15 +203,11 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	/** Shows or hides the given tasks on the timeline as one undoable edit. */
 	public void displayTasks(List<Task> targets, boolean display) {
-		List<Task> changed = targets.stream().filter(task -> !task.isReadOnly() && task.isDisplayOnTimeline() != display).toList();
-		if (changed.isEmpty()) return;
-		ReversibleModelChange change = ReversibleModelChange.changed(
-			() -> changed.forEach(task -> task.setDisplayOnTimeline(!display)),
-			() -> changed.forEach(task -> task.setDisplayOnTimeline(display)));
-		changed.forEach(task -> task.setDisplayOnTimeline(display));
-		if (project.getUndoController() != null) SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change);
-		chooser.repaint();
-		canvas.refresh();
+		TimelineVisibilityCommand.apply(project, targets, display, () -> {
+			if (!tasks.isEmpty()) ((AbstractTableModel) chooser.getModel()).fireTableRowsUpdated(0, tasks.size() - 1);
+			canvas.refresh();
+			selectionListener.run();
+		});
 	}
 
 	/** Applies callout style and any required timeline visibility as one Undo step. */
@@ -357,9 +352,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			};
 		}
 		@Override public void setValueAt(Object value, int row, int column) {
-			tasks.get(row).setDisplayOnTimeline(Boolean.TRUE.equals(value));
-			fireTableCellUpdated(row, column);
-			canvas.refresh();
+			if (isCellEditable(row, column) && value instanceof Boolean display)
+				displayTasks(List.of(tasks.get(row)), display);
 		}
 	}
 

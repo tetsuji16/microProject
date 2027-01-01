@@ -423,15 +423,8 @@ final class TaskCommandRouter implements MenuActionConstants {
 		EditableTaskTargets targets = resolveViewTaskTargets(command, "add to timeline");
 		if (targets.rejection() != null) return targets.rejection();
 		boolean value = !targets.tasks().stream().allMatch(Task::isDisplayOnTimeline);
-		List<Task> changed = targets.tasks().stream().filter(task -> task.isDisplayOnTimeline() != value).toList();
-		if (changed.isEmpty())
+		if (!com.microproject.ui.view.TimelineVisibilityCommand.apply(frame.project, targets.tasks(), value, this::refreshEmbeddedTimeline))
 			return taskSelectionOutcome(command, RibbonCommandResult.Status.NO_CHANGE, targets.selectedIds());
-		com.microproject.model.task.ReversibleModelChange change = com.microproject.model.task.ReversibleModelChange.changed(
-			() -> { changed.forEach(task -> task.setDisplayOnTimeline(!value)); refreshEmbeddedTimeline(); },
-			() -> { changed.forEach(task -> task.setDisplayOnTimeline(value)); refreshEmbeddedTimeline(); });
-		changed.forEach(task -> task.setDisplayOnTimeline(value));
-		SwingUndoAdapter.post(frame.project.getUndoController().getEditSupport(), change);
-		refreshEmbeddedTimeline();
 		restoreTaskRows(targets.nodes());
 		return taskSelectionOutcome(command, RibbonCommandResult.Status.CHANGED, targets.selectedIds());
 	}
