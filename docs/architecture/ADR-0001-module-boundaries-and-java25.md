@@ -7,13 +7,13 @@
 
 The repository has accumulated documentation that described an earlier
 six-module layout and a Java 21 packaging baseline. The current Gradle build
-uses eight `microproject_*` subprojects, and the root build compiles against the
+uses nine `microproject_*` subprojects, and the root build compiles against the
 Java 25 API level. Documentation drift makes dependency-boundary reviews and
 release troubleshooting unreliable.
 
 ## Decision
 
-`settings.gradle.kts` is the source of truth for the eight production modules:
+`settings.gradle.kts` is the source of truth for the nine production modules:
 
 1. `microproject_contrib`
 2. `microproject_core`
@@ -23,6 +23,9 @@ release troubleshooting unreliable.
 6. `microproject_reports`
 7. `microproject_ribbon`
 8. `microproject_contracts`
+9. `microproject_ccpm`
+
+`microproject_ccpm` uses java.base only. microproject_core consumes it for CCPM buffer measurements.
 
 The contracts module has no production dependencies beyond java.base. Core exposes these value types through its API. Keep existing package names for binary compatibility.
 

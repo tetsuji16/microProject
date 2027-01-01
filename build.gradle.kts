@@ -401,7 +401,8 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
         val expectedProjectDependencies = mapOf<String, Set<String>>(
             "microproject_contrib" to emptySet(),
             "microproject_contracts" to emptySet(),
-            "microproject_core" to setOf("microproject_contrib", "microproject_contracts"),
+            "microproject_ccpm" to emptySet(),
+            "microproject_core" to setOf("microproject_ccpm", "microproject_contrib", "microproject_contracts"),
             "microproject_application" to setOf("microproject_core"),
             "microproject_exchange" to setOf("microproject_contrib", "microproject_core"),
             "microproject_reports" to setOf("microproject_contrib", "microproject_core"),
@@ -448,6 +449,7 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
             // third-party implementation details must not leak to consumers.
             "microproject_contrib" to emptySet(),
             "microproject_contracts" to emptySet(),
+            "microproject_ccpm" to emptySet(),
             "microproject_core" to setOf(":microproject_contracts"),
             "microproject_application" to emptySet(),
             "microproject_exchange" to emptySet(),
@@ -893,6 +895,7 @@ abstract class VerifyNamingConventionsTask : DefaultTask() {
             "microproject_contrib",
             "microproject_core",
             "microproject_contracts",
+            "microproject_ccpm",
             "microproject_application",
             "microproject_ui",
             "microproject_exchange",
@@ -901,7 +904,7 @@ abstract class VerifyNamingConventionsTask : DefaultTask() {
         )
         val configuredModules = modulePaths.get().keys
         require(configuredModules == expectedModules) {
-            "Naming policy requires exactly the eight microproject_* modules. " +
+            "Naming policy requires exactly the configured microproject_* modules. " +
                 "configured=${configuredModules.sorted()}, expected=${expectedModules.sorted()}"
         }
         require(rootProjectName.get() == "microproject") {
@@ -1322,7 +1325,8 @@ project(":microproject_ui") {
 }
 
 val architectureBoundaryTask = tasks.register<VerifyArchitectureBoundariesTask>("verifyArchitectureBoundaries") {
-    dependsOn(":microproject_ui:verifyUiExchangeClasspath", ":microproject_contracts:compileJava")
+    dependsOn(":microproject_ccpm:compileJava", ":microproject_ui:verifyUiExchangeClasspath",
+        ":microproject_contracts:compileJava")
     group = "verification"
     description = "Verifies module dependencies, API exposure, and namespace boundaries."
     rootDirectory.set(layout.projectDirectory)
