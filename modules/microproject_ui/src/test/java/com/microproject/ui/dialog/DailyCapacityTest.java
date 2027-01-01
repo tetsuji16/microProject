@@ -69,6 +69,7 @@ class DailyCapacityTest {
 					canvas.setSize(canvas.getPreferredSize());
 					int x = (int) ((DateTime.dayFloor(MONDAY) - canvas.getTimelineStart()) / 86_400_000L
 						* canvas.getPixelsPerDay()) + 2;
+					int[] reloads={0}; canvas.setReloadListener(()->reloads[0]++);
 					for (int day = 0; day < 3; day++) {
 						var click = new MouseEvent(canvas, MouseEvent.MOUSE_PRESSED, 0, 0,
 							x + day * canvas.getPixelsPerDay(), canvas.getHeight() - 8, 1, false, MouseEvent.BUTTON1);
@@ -84,20 +85,23 @@ class DailyCapacityTest {
 						assertTrue(actual.contains((day < 2 ? excess : spare) + ": " + new int[]{2, 8, 8}[day] + h), actual);
 						assertEquals(List.of(task), canvas.selectedTasks());
 					}
+					assertEquals(0,reloads[0],"Inspecting a heat cell does not reload the schedule or its geometry");
 					// With a long localized label at a narrow viewport the last line remains reachable:
 					// inspect the actual geometry, not the text model alone.
-					status.setSize(260, 46);
-					status.doLayout();
-					status.getViewport().doLayout();
-					status.doLayout();
-					status.getViewport().doLayout();
-					try {
-						var last = text.modelToView2D(text.getText().length()).getBounds();
-						assertTrue(last.y > status.getViewport().getExtentSize().height);
-						status.getVerticalScrollBar().setValue(status.getVerticalScrollBar().getMaximum());
-						assertTrue(status.getViewport().getViewRect().contains(last.getLocation()),
-							() -> status.getViewport().getViewRect() + " does not reach " + last);
-					} catch (javax.swing.text.BadLocationException e) { throw new AssertionError(e); }
+					for (int width : new int[]{260, 275, 284}) {
+						status.setSize(width, 46);
+						status.doLayout();
+						status.getViewport().doLayout();
+						status.doLayout();
+						status.getViewport().doLayout();
+						try {
+							var last = text.modelToView2D(text.getText().length()).getBounds();
+							assertTrue(last.y > status.getViewport().getExtentSize().height);
+							status.getVerticalScrollBar().setValue(status.getVerticalScrollBar().getMaximum());
+							assertTrue(status.getViewport().getViewRect().contains(last),
+								() -> status.getViewport().getViewRect() + " does not reach " + last);
+						} catch (javax.swing.text.BadLocationException e) { throw new AssertionError(e); }
+					}
 					assertEquals(start, task.getStart());
 					assertEquals(end, task.getEnd());
 					assertFalse(undo.canUndo());

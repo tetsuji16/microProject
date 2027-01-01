@@ -183,6 +183,17 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		JScrollPane pane = new JScrollPane(readout, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
 			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 		pane.setBorder(null);
+		pane.getViewport().setLayout(new javax.swing.ViewportLayout() {
+			@Override public void layoutContainer(java.awt.Container container) {
+				super.layoutContainer(container);
+				// Adding a vertical scrollbar changes the wrap width. Measure the text *after*
+				// ViewportLayout assigns that width, not at the previous width used above.
+				var viewport = (JViewport) container;
+				int height = Math.max(viewport.getExtentSize().height, readout.getPreferredSize().height);
+				if (readout.getHeight() != height)
+					viewport.setViewSize(new Dimension(readout.getWidth(), height));
+			}
+		});
 		return pane;
 	}
 
@@ -354,6 +365,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private long timelineStart;
 		private long timelineEnd;
 		private TeamPlannerService.Slot dragged;
+		private boolean inspectingCapacity;
 		private Point dragOrigin;
 		private Point dragPoint;
 
@@ -368,10 +380,12 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			ToolTipManager.sharedInstance().registerComponent(this);
 			MouseAdapter mouse = new MouseAdapter() {
 				public void mousePressed(MouseEvent event) {
+					inspectingCapacity = false;
 					dragged = slotAt(event.getPoint());
 					int capacityRow = heatRowAt(event.getPoint());
 					if (dragged == null && javax.swing.SwingUtilities.isLeftMouseButton(event) && capacityRow > 0) {
 						// Inspecting a period is not a clear-selection or drag command.
+						inspectingCapacity = true;
 						heatRow = capacityRow;
 						heatPeriod = timescaleStart(atX(event.getX()), getTimescale());
 						heatFocusVisited = true;
@@ -400,6 +414,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 
 				public void mouseReleased(MouseEvent event) {
+					if (inspectingCapacity) { inspectingCapacity = false; return; }
 					if (dragged != null) {
 						commitDrag(event.getPoint());
 					}
