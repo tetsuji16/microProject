@@ -111,6 +111,7 @@ RibbonTrackingGantt,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTa
 RibbonTaskSheet,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,TS,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonTimeline,TimelineViewShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ViewRibbonTask/ViewSplitRibbonBand,Timeline check box in Split View,TL,Microsoft Project 2016-2024 https://support.microsoft.com/en-us/accessibility/project/use-a-screen-reader-to-work-with-views-in-project
 RibbonCalendarView,CalendarViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),CV,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonTaskBoard,,BUTTON,DIALOG,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,KB,製品固有コマンド（ローカル拡張、ネイティブ完全一致なし）
 RibbonNetwork,NetworkDiagramGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),NW,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonWBS,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,WB,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonCCPMNetwork,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only: selected product document view,CN,製品固有mnemonic（ネイティブ完全一致未確認）

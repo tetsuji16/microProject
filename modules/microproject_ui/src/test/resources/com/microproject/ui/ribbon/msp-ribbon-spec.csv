@@ -134,6 +134,7 @@ View,Task Views,Tracking Gantt,RibbonTrackingGantt,REQUIRED,S32
 View,Task Views,Task Sheet,RibbonTaskSheet,REQUIRED,S32
 View,Split View,Timeline,RibbonTimeline,REQUIRED,S26
 View,Task Views,Calendar,RibbonCalendarView,REQUIRED,S32
+View,Task Views,Task Board,RibbonTaskBoard,EXTENSION,local task board window for daily management (#4061)
 View,Task Views,Network Diagram,RibbonNetwork,REQUIRED,S32
 View,Task Views,WBS Chart,RibbonWBS,EXTENSION,product WBS chart view; no desktop MSP view
 View,Task Views,CCPM Network,RibbonCCPMNetwork,EXTENSION,CCPM is a product feature (#453 section 5)

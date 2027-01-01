@@ -2723,6 +2723,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonTeamFilter",
 			"RibbonRecalculate");
 		add(map, Strategy.ROUTE_DIALOG,
+			"RibbonTaskBoard",
 			"RibbonCustomFields",
 			"RibbonCustomReport",
 			"RibbonTaskInformation",
