@@ -215,9 +215,14 @@ jobs:
       - name: Check contract mutation resistance and coverage
         if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'pull_request')
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]] || ! git diff --quiet HEAD^1 HEAD -- modules/microproject_contracts gradle/verification-metadata.xml; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] || ! git diff --quiet HEAD^1 HEAD -- modules/microproject_contracts scripts/mutation_summary.py gradle/verification-metadata.xml; then
             bash ./gradlew :microproject_contracts:jacocoTestReport :microproject_contracts:mutationTest --console=plain -PtestTimeZone=UTC
           fi
+
+      - name: Publish contract mutation summary
+        if: always() && hashFiles('modules/microproject_contracts/build/reports/pit/summary.md') != ''
+        shell: bash
+        run: cat modules/microproject_contracts/build/reports/pit/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Gradle test reports
         if: always()

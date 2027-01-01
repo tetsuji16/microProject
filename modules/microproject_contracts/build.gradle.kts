@@ -40,16 +40,48 @@ tasks.jacocoTestReport {
     }
 }
 
-tasks.register<JavaExec>("mutationTest") {
+val pit = tasks.register<JavaExec>("runContractPit") {
+    val catalogue = providers.fileContents(layout.projectDirectory.file("mutations.tsv")).asText.get()
+        .lineSequence().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }.toList()
+    val production = fileTree("src/main/java").matching { include("**/*.java") }.files.map {
+        it.relativeTo(file("src/main/java")).invariantSeparatorsPath.removeSuffix(".java").replace('/', '.')
+    }
+    require(catalogue.map { it.first() }.sorted() == production.sorted()) {
+        "List each contract source exactly once in mutations.tsv"
+    }
+    catalogue.forEach { row ->
+        require(row.size == 3 && row.none { it.isBlank() } && (row[1] == "-") != (row[2] == "-")) {
+            "Specify a test or exclusion reason for ${row.first()}"
+        }
+    }
+    val targets = catalogue.filter { it[1] != "-" }
+    require(targets.isNotEmpty()) { "No mutation targets" }
+    targets.forEach { require(file("src/test/java/" + it[1].replace('.', '/') + ".java").isFile) }
+    val report = layout.buildDirectory.dir("reports/pit").get().asFile
+    doFirst {
+        listOf("mutations.xml", "summary.md", "details.json").forEach {
+            val previous = report.resolve(it)
+            check(!previous.exists() || previous.delete()) { "Cannot clear $previous" }
+        }
+    }
+
     group = "verification"
     description = "Mutate immutable contract values using deterministic Jupiter examples."
     dependsOn(tasks.testClasses)
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     classpath = sourceSets.test.get().runtimeClasspath + mutationTools
     mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
-    args("--targetClasses", "com.microproject.model.gantt.GanttDrawing,com.microproject.ui.view.spreadsheet.command.TaskCommandResult",
-        "--targetTests", "com.microproject.contracts.ValueContractTest",
+    args("--targetClasses", targets.joinToString(",") { it[0] },
+        "--targetTests", targets.map { it[1] }.distinct().joinToString(","),
         "--sourceDirs", file("src/main/java").absolutePath,
         "--reportDir", layout.buildDirectory.dir("reports/pit").get().asFile.absolutePath,
         "--outputFormats", "HTML,XML", "--threads", "2", "--failWhenNoMutations", "true")
+}
+
+tasks.register<Exec>("mutationTest") {
+    group = "verification"
+    description = "Verify and summarize selected contract mutations."
+    dependsOn(pit)
+    commandLine(if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3",
+        rootProject.file("scripts/mutation_summary.py"))
 }
