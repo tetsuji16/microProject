@@ -308,6 +308,8 @@ final class DocumentViewHost implements MenuActionConstants {
 			return activateTopView(frame.getGanttView(), ACTION_TRACKING_GANTT) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		} else if (viewName.equals(ACTION_TASK_SHEET)) {
 			return activateTopView(frame.getGanttView(), ACTION_TASK_SHEET) ? ViewActivation.TOP : ViewActivation.CANCELLED;
+		} else if (viewName.equals(ACTION_CCPM_MANAGEMENT)) {
+			return activateTopView(frame.getGanttView(), ACTION_CCPM_MANAGEMENT) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		} else if (viewName.equals(ACTION_TASK_USAGE_DETAIL))
 			topView = frame.getTaskUsageDetailView();
 		else if (viewName.equals(ACTION_RESOURCE_USAGE_DETAIL))
@@ -395,9 +397,13 @@ final class DocumentViewHost implements MenuActionConstants {
 		if (frame.activeBottomView instanceof TaskFormView && !frame.supportsTaskForm(view) && !mayHideBottomView())
 			return keepTopView(viewName);
 		if (view instanceof GanttView gantt && (ACTION_GANTT.equals(viewName)
-				|| ACTION_TRACKING_GANTT.equals(viewName) || ACTION_TASK_SHEET.equals(viewName))) {
+				|| ACTION_TRACKING_GANTT.equals(viewName) || ACTION_TASK_SHEET.equals(viewName)
+				|| ACTION_CCPM_MANAGEMENT.equals(viewName))) {
+			if (gantt.isCcpmManagement() != ACTION_CCPM_MANAGEMENT.equals(viewName)
+					&& !gantt.finishCcpmCellEdit()) return keepTopView(viewName);
 			gantt.setTracking(ACTION_TRACKING_GANTT.equals(viewName));
-			gantt.setTaskSheet(ACTION_TASK_SHEET.equals(viewName));
+			gantt.setCcpmManagement(ACTION_CCPM_MANAGEMENT.equals(viewName));
+			gantt.setTaskSheet(ACTION_TASK_SHEET.equals(viewName) || ACTION_CCPM_MANAGEMENT.equals(viewName));
 		}
 		// Report is the only top workspace allowed to host the canonical Gantt below it.
 		if (ACTION_REPORT_DETAIL_GANTT.equals(frame.lastBottomButton)

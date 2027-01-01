@@ -184,7 +184,14 @@ public final class TaskSchedule implements Cloneable {
 		return forward ? finish : -start;
 	}
 	public long getWindowBegin() {
-		return forward ? task.getWindowEarlyStart() : -task.getWindowLateFinish();
+		long date = forward ? task.getWindowEarlyStart() : task.getWindowLateFinish();
+		// Authored limits may be outside working hours. Only the feasible working boundary
+		// is adjusted; retain the original constraint for display, save and edit.
+		if (date != 0 && !task.isWbsParent() && !task.isManuallyScheduled() && !task.isMilestone()
+				&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration())
+				&& task.getConstraintTypeKind() == (forward ? ConstraintType.Kind.SNET : ConstraintType.Kind.FNLT))
+			date = task.getEffectiveWorkCalendar().adjustInsideCalendar(date, !forward);
+		return forward ? date : -date;
 	}
 	public long getWindowEnd() {
 		return forward ? task.getWindowEarlyFinish() : -task.getWindowLateStart();

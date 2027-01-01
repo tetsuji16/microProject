@@ -1,0 +1,20 @@
+{
+	"dependencies": [],
+	"inputs": "Detached assignment work and planned and consumed durations",
+	"outputs": "CCPM buffer measurements",
+	"forbidden": "Read mutable project state or UI settings",
+	"example": "com.microproject.ccpm.BufferMathTest",
+	"rules": [
+		{
+			"id": "ccpm.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_ccpm"
+		},
+		{
+			"id": "ccpm.thresholds",
+			"kind": "junit",
+			"target": "com.microproject.ccpm.BufferMathTest",
+			"method": "thresholds"
+		}
+	]
+}

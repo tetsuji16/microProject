@@ -187,7 +187,7 @@ committed.
 
 ## Repository layout
 
-The Gradle build has seven production modules, listed authoritatively in
+The Gradle build has eleven production modules, listed authoritatively in
 [`settings.gradle.kts`](settings.gradle.kts). Module and JAR identifiers use the
 lower-case `microproject` spelling; see the
 [naming policy](docs/architecture/naming-policy.md).
@@ -199,6 +199,10 @@ lower-case `microproject` spelling; see the
 | `modules/microproject_ui` | Swing UI, spreadsheet and Gantt views, menus, startup |
 | `modules/microproject_exchange` | MPO, MPP, XML, XLSX, and other import/export |
 | `modules/microproject_reports` | Reports and templates |
+| `modules/microproject_ccpm` | CCPM buffer measurements |
+| `modules/microproject_gantt_geometry` | Milestone selection and link bounds |
+| `modules/microproject_task_commands` | Task paste eligibility and refusal reasons |
+| `modules/microproject_contracts` | Immutable Gantt drawing, CCPM field IDs and task edit results |
 | `modules/microproject_ribbon` | Reusable Swing ribbon API and extension SPI |
 | `modules/microproject_contrib` | Bundled third-party compatibility code |
 | `packaging` | Icons, licenses, file associations, installer resources |

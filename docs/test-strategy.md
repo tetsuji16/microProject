@@ -15,6 +15,53 @@ This document sets the rule: **test each contract at the lowest layer that can
 observe it.** It refines [GUI quality gate](gui-quality-gate.md); where the
 two disagree on which layer or which run is required, this document wins.
 
+## Selecting a verification scope
+
+Read the owning [module contract](architecture/contracts/) and the input and output in the issue.
+Run `python scripts/affected.py` to inspect the command, then add `--run` to execute it.
+Use `--base HEAD` for worktree changes alone. The default compares with origin/master.
+Use `--modules` to include every test in affected modules and their consumers.
+For a change to a shared API, service registration, reflection or runtime lookup,
+include the relevant consumer examples explicitly and request a full PR run with
+`<!-- full-unit-suite -->` in its body.
+
+| Trigger | Unit coverage |
+|---|---|
+| Recognized feature | Explicit contract examples and feature patterns, including matching regression tests |
+| Other Java production changes | Owning package and packages of transitive users identified by Java names. Unmatched modules run in full |
+| Unclassified files or unavailable history | Full unit suite |
+| Pull request | Selected plan plus mandatory examples from all eight modules. Both Windows and Linux build and check XML evidence |
+| Master push | Full unit suite and comparison against the inferred plan |
+| Nightly at 02:35 JST | Full Linux, Windows and macOS unit builds |
+| Release | Full release build and existing release gates |
+
+The Java index follows names in source files. It can include unrelated classes with the
+same name and cannot establish runtime reachability. An out-of-plan failure on master
+is a prompt to reproduce and widen the corresponding rule. Check the failing test
+against the base before attributing it to the change. Cumulative XML time excludes
+compilation, parallel scheduling and runner startup. A green selected run alone
+does not measure time saved or prove complete coverage.
+
+## Shared values and compiled references
+
+Run `bash gradlew :microproject_contracts:test` for immutable values. The input
+generator uses a recorded seed. Contract tests check identity, copies and
+invalid boundaries. The new module compiles against java.base and imports
+no production libraries. The core API exposes its values to existing consumers.
+
+For narrowed runs, `scripts/affected.py` compiles affected test classes first.
+JDK jdeps traces class references back to additional test packages. This can
+only expand the source plan. Preview uses existing compiled classes when available.
+Unknown analysis errors select all tests. Resources, reflective lookups and
+inline constants still need the source rules and full regression runs.
+
+On Linux, run `bash gradlew :microproject_contracts:jacocoTestReport :microproject_contracts:mutationTest`.
+Nightly builds and changes to the module or dependency verification publish both reports.
+PIT targets the drawing and command result using deterministic Jupiter tests.
+Inspect surviving mutants in the HTML report and add assertions for observable behavior.
+A surviving mutation may also be behaviorally equivalent. The coverage report includes
+the jqwik properties and the architecture check. Keep all these tools off the product classpath.
+
 ## Layers
 
 | Layer | Where | Runs | What belongs here |

@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import com.microproject.gantt.geometry.MilestoneBounds;
+
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
 
@@ -171,13 +173,11 @@ final class GanttSelectionGeometrySupport {
 	}
 
 	static double milestoneSelectionStart(double xCenter, double shapeHeight, double selectionSquare) {
-		double width = Math.max(shapeHeight, selectionSquare);
-		return xCenter - width / 2.0d;
+		return MilestoneBounds.at(xCenter, shapeHeight, selectionSquare).left();
 	}
 
 	static double milestoneSelectionEnd(double xCenter, double shapeHeight, double selectionSquare) {
-		double width = Math.max(shapeHeight, selectionSquare);
-		return xCenter + width / 2.0d;
+		return MilestoneBounds.at(xCenter, shapeHeight, selectionSquare).right();
 	}
 
 	private double barY(GraphicNode node) {

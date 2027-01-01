@@ -30,6 +30,7 @@ import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.TimeZone;
 import java.util.Locale;
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
@@ -61,6 +62,11 @@ public final class YearlessDateInputParser {
 	}
 
 	public static Date parse(String text, DateFormat fallbackFormat, Date referenceDate) throws ParseException {
+		return parse(text, fallbackFormat, referenceDate, Clock.systemDefaultZone());
+	}
+
+	/** Schedule dates are GMT-read civil dates; no-reference input uses the user's local year. */
+	static Date parse(String text, DateFormat fallbackFormat, Date referenceDate, Clock clock) throws ParseException {
 		if (text == null) {
 			return null;
 		}
@@ -75,7 +81,7 @@ public final class YearlessDateInputParser {
 				int month = Integer.parseInt(matcher.group(1));
 				int day = Integer.parseInt(matcher.group(2));
 				String remainder = matcher.group(3);
-				Date reference = referenceDate != null ? referenceDate : new Date();
+				Date reference = referenceDate != null ? referenceDate : new Date(DateTime.midnightToday(clock));
 				return buildDate(reference, month, day, remainder);
 			}
 		}

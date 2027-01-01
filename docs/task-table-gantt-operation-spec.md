@@ -32,12 +32,12 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | F8 による範囲拡張 | 文書に記述なし (Excel 由来の操作) | F8 で拡張、Esc で終了 | `SpreadSheetKeyboardNavigationTest` | 独自 |
 | Ctrl+マイナス (テンキー) | [KB] 選択項目のある行を削除 | 同じ。上段のマイナスも別名で受ける。表 (ETable) が Ctrl+マイナスを列幅の調整として先に受けて選択を消していたため、`SpreadSheet.processKeyBinding` で文書ルートの削除行が有効なときは譲る (#2692) | `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlMinusOnTheNumpadAndTheTopRowDeleteTheSelectedRowAndUndoRestoresIt` (Robot。テンキーと上段の両方、Undo で戻る) | 一致 (別名は独自) |
 | Ctrl+D | [KB] 下方向へ埋める | `ACTION_FILL_DOWN` | `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlDFillsTheFirstSelectedCellDownTheSelection` (Robot。Shift+下で 3 行を選び、先頭の値が全行に入る) | 一致 |
-| Esc | [KB] 入力を取り消す | 編集中はセル編集を取り消す。ガントの分割モードも Esc で解除 | `CommonTableEscapeKeyTest`、`GanttSplitModeExitTest` | 一致 |
+| Esc | [KB] 入力を取り消す | 編集中はセル編集を取り消す。分割モードの解除は下記の独自操作 | `CommonTableEscapeKeyTest`、`GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit`、`StandaloneMpoChooserReplacementTest.visibleGanttEscapeCancelsAnExactEditorThenSplitThenPainter` | 一致 |
 | F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To (検索項目は ID)、Shift+F5 と Ctrl+F = 検索 (検索項目は現在の列) | `TaskTableMicrosoftKeysGuiAcceptanceTest.f5OpensGoToAndShiftF5AndCtrlFOpenFind` (Robot。物理キーでダイアログが開く) | 一致 |
 | Alt+Home / Alt+End / Alt+左 / Alt+右 | [KB] タイムスケールを先頭・末尾・左・右へ | `GanttTimescaleKeys` | `GanttTimescaleKeysTest` | 一致 |
 | Ctrl+Delete | [KB] 選択項目を消去またはリセット | 文書ルートの `ACTION_CLEAR_CONTENTS` に割り当て済み。行は削除せず、選択した範囲の値だけを消す。読み取り専用の列と空にできない列 (期間など) は変えない。1 回の Undo で範囲全体が戻る。「リセット」で戻す値は文書にないため、既定値へは戻さない (#2866 で決定) | `CanonicalProjectWindowGuiAcceptanceTest.robotCtrlDeleteClearsSelectedFieldWithoutDeletingItsTaskAndSupportsUndoRedo` (Robot。Undo/Redo つき)、`SpreadSheetMouseInteractionTest.clearContentsOverARangeKeepsTheReadOnlyColumnAndIsOneUndo` (範囲選択) | 一致 (リセットの値は文書なし) |
 | Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行の最初・最後の項目、最初の行の最初の項目・最後の行の最後の項目、最初・最後の行、1 ページ分だけ拡張 | 基点から移動側の端までの範囲に拡張し、移動側の端をアクティブなセルにする。末尾は空入力行を除く | `SpreadSheetKeyboardNavigationTest` | 一致 (#2867) |
-| 編集中: Shift+Home / Shift+End | [EB] 「選択範囲を文字列の先頭まで拡張します」「選択範囲を文字列の末尾まで拡張します」 | エディタ内でカーソル位置から入力の先頭・末尾まで選択。表の選択、アクティブなセル、編集は変えない | `SpreadSheetKeyboardNavigationTest`、`TaskCellEditSelectionKeysGuiAcceptanceTest` | 一致 (#2873) |
+| 編集中: Shift+Home / Shift+End | [EB] 「選択範囲を文字列の先頭まで拡張します」「選択範囲を文字列の末尾まで拡張します」 | エディタ内でカーソル位置から入力の先頭・末尾まで選択。表の選択、アクティブなセル、編集は変えない | `SpreadSheetKeyboardNavigationTest`、`TaskCellEditSelectionKeysGuiAcceptanceTest` | 参考 (セル内のみ確認。入力バーは未確認、#2873) |
 | 編集中: Shift+左 / Shift+右 | 文書なし (入力バーの節に記述がない) | エディタ内で 1 文字ずつ選択を広げる・縮める (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
 | 編集中: Ctrl+Shift+左 / Ctrl+Shift+右 | 文書なし (OfficeArt テキストの Ctrl+左/右 は別機能) | エディタ内で 1 語ずつ選択を広げる・縮める (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
 | 編集中: Ctrl+Shift+Home / End | 文書なし (入力バーの節には Shift+Home / End だけ) | 1 行の入力では先頭・末尾まで選択。複数行のエディタでは全文の先頭・末尾まで (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
@@ -50,8 +50,10 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | 右クリックのメニュー | 文書なし | 行ごとのメニュー。コマンドはリボンと同じ経路 | `TaskInformationRibbonGuiAcceptanceTest.robotRightClickTaskPopupDeleteUsesSharedRouteAndRoundTripsPersistence` ほか `robotRightClickTaskPopup*` | 文書なし |
 | ダブルクリック | 文書なし | 試験は依存線の編集 (`TaskInformationRibbonGuiAcceptanceTest` の `doubleClick`) | 同左 | 文書なし |
 | ガントのバー・空白・依存線のヒット、ドラッグ | 文書なし | バーのヒット位置は描画位置と一致 (`TaskTableGanttScenarioGuiAcceptanceTest` の `barExtent`)。ドラッグで日付変更 | `GanttBarDateDragGuiAcceptanceTest` | 文書なし |
-| ガントの分割モードを Esc で解除 | 文書なし (分割タスクの文書は 2026-12-22 に見つからず) | Esc で解除 | `GanttSplitModeExitTest` | 独自 |
+| ガントの分割モードを Esc で解除 | [分割の操作](https://support.microsoft.com/en-us/project/split-a-task) に Esc の規定なし | Esc で解除 | `GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit`、`StandaloneMpoChooserReplacementTest.visibleGanttEscapeCancelsAnExactEditorThenSplitThenPainter` | 独自 |
 | 表とガントそれぞれにフォーカスしたときのキー操作 | [KB] 「Select and edit in a sheet view」(表) と「Alt+方向キー」(ガント) | 表のキーは上の各行、ガントは `GanttTimescaleKeys` | `SpreadSheetKeyboardNavigationTest`、`GanttTimescaleKeysTest` | 一致 |
+
+[操作別の検証結果・追加条件・未確認範囲（#4179）](work/issue-4179.md)
 
 ## 結論
 

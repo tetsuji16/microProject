@@ -835,7 +835,7 @@ public class DocumentFrame extends NamedFrame implements
 	public boolean canNavigateToNextOverallocatedTask() {
 		if (project == null || getActiveSpreadSheet() == null) return false;
 		return switch (getTopViewId()) {
-			case ACTION_GANTT, ACTION_TRACKING_GANTT, ACTION_TASK_SHEET, ACTION_NETWORK, ACTION_WBS,
+			case ACTION_GANTT, ACTION_TRACKING_GANTT, ACTION_TASK_SHEET, ACTION_CCPM_MANAGEMENT, ACTION_NETWORK, ACTION_WBS,
 				ACTION_TASK_USAGE, ACTION_TASK_USAGE_DETAIL -> true;
 			default -> false;
 		};
@@ -1960,6 +1960,36 @@ public class DocumentFrame extends NamedFrame implements
 		showTaskInspector(true);
 		if (taskInspectorPanel != null && task != null)
 			taskInspectorPanel.showTask(task);
+	}
+
+	/** Selects the task with this unique ID in the Gantt chart or task sheet. */
+	public boolean showTaskInGantt(long taskId) {
+		if (project == null || taskId == 0L) return false;
+		Runnable restore = captureViews();
+		String top = getTopViewId();
+		if (!ACTION_GANTT.equals(top) && !ACTION_TRACKING_GANTT.equals(top) && !ACTION_TASK_SHEET.equals(top)) {
+			if (activateViewCommand(ACTION_GANTT) == DocumentViewHost.ViewActivation.CANCELLED) return false;
+		}
+		Task task = null;
+		for (Task candidate : project.getTaskList())
+			if (candidate.getUniqueId() == taskId) { task = candidate; break; }
+		Node node = findTaskNode(project, task);
+		SpreadSheet sheet = getActiveSpreadSheet();
+		if (node == null || sheet == null || sheet.taskNodeToViewRow(node) < 0) {
+			restore.run();
+			return false;
+		}
+		sheet.restoreTaskRowSelection(List.of(node));
+		if (activeTopView != null) activeTopView.scrollToTask();
+		return true;
+	}
+
+	/** Unique IDs of the tasks selected in the active view. */
+	public List<Long> selectedTaskUniqueIds() {
+		List<Long> ids = new ArrayList<>();
+		for (Node node : getSelectedTaskNodes(false, false))
+			if (node.getImpl() instanceof Task task) ids.add(Long.valueOf(task.getUniqueId()));
+		return ids;
 	}
 
 	/** Undoable Ignore Warnings change; false when nothing changed or the change was refused. */

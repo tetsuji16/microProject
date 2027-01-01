@@ -3277,4 +3277,29 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		getCurrentSchedule().setFinish(finish);
 	}
 
+	/** Read-only CCPM columns read one already captured project projection. */
+	private com.microproject.schedule.ccpm.CriticalChainManagementSnapshot.Row ccpmRow() {
+		return com.microproject.schedule.ccpm.CriticalChainManagementSnapshot.rowFor(this);
+	}
+
+	public String getCcpmManagementStatus() {
+		return com.microproject.i18n.Messages.getString("CCPM.Status." + ccpmRow().status().name());
+	}
+	public boolean isCcpmCriticalChain() { return ccpmRow().criticalChain(); }
+	public Long getCcpmFixedFinish() { return ccpmRow().fixedFinishMillis(); }
+	public Long getCcpmPlanDifference() { return ccpmRow().signedPlanDifferenceMillis(); }
+	public Long getCcpmBufferDelta() { return ccpmRow().bufferDeltaMillis(); }
+	public Long getCcpmBufferRemaining() { return ccpmRow().bufferRemainingMillis(); }
+	public Double getCcpmBufferPercent() { return ccpmRow().bufferConsumptionPercent(); }
+	public String getCcpmResourcePredecessors() {
+		return String.join(", ", ccpmRow().resourcePredecessorNames());
+	}
+	public String getCcpmCompetingTasks() {
+		return String.join(", ", ccpmRow().competingTaskNames());
+	}
+	public Integer getCcpmResourceConflictCount() { return ccpmRow().resourceConflictCount(); }
+	public Long getCcpmMergeBuffer() { return ccpmRow().mergeBufferMillis(); }
+	public Long getCcpmMergeBufferRemaining() { return ccpmRow().mergeBufferRemainingMillis(); }
+	public String getCcpmActionableReason() { return ccpmRow().actionableReason(); }
+
 }

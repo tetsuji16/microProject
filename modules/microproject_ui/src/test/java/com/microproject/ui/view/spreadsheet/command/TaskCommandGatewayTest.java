@@ -332,6 +332,29 @@ class TaskCommandGatewayTest {
 	}
 
 	@Test
+	void duplicatePasteRootsAreRejectedBeforeLockAndSelectionChanges() throws Exception {
+		Fixture f = createFixture();
+		var session = new RejectingCollaborationSession(f.project());
+		f.project().setCollaborationSession(session);
+		var anchor = f.project().getTaskModel().search(f.task());
+		var projection = f.cache().getVisibleNodes().getProjectionIndex();
+		f.sheet().restoreTaskRowSelection(List.of(anchor));
+		var selection = f.sheet().getSelectedRows();
+		var revision = f.project().getMutationState().revision();
+		var undo = List.copyOf(f.project().getUndoController().getEditNames());
+		var tasks = List.copyOf(f.project().getTaskList());
+		var intent = new TaskPasteIntent(List.of(anchor, anchor), List.of(taskRowFor(projection, f.task())),
+			projection.topologyRevision());
+		assertEquals(new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "invalid-task-paste-batch"),
+			TaskCommandGateway.execute(f.sheet(), intent));
+		assertEquals(0, session.attempts);
+		assertEquals(revision, f.project().getMutationState().revision());
+		assertEquals(undo, f.project().getUndoController().getEditNames());
+		assertEquals(tasks, List.copyOf(f.project().getTaskList()));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(selection, f.sheet().getSelectedRows());
+	}
+
+	@Test
 	void invalidNonTaskPasteDoesNotAdvanceRevision() throws Exception {
 		Fixture f = createFixture();
 		var index = f.cache().getVisibleNodes().getProjectionIndex();
@@ -1597,6 +1620,7 @@ class TaskCommandGatewayTest {
 	}
 
 	private static final class RejectingCollaborationSession extends CollaborationSession {
+		private int attempts;
 		private RejectingCollaborationSession(Project project) {
 			super(project, new java.io.File(System.getProperty("java.io.tmpdir"),
 				"microproject-schedule-lock-test.mpo").getAbsolutePath(), "test-user");
@@ -1604,6 +1628,7 @@ class TaskCommandGatewayTest {
 
 		@Override
 		public Task tryAcquireTasks(Iterable<Task> tasks) {
+			attempts++;
 			return tasks.iterator().next();
 		}
 

@@ -9,6 +9,8 @@ import java.util.Objects;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import com.microproject.task.commands.PastePreflight;
+import com.microproject.task.commands.PastePreflight.Row;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1040,34 +1042,48 @@ public final class TaskCommandGateway {
 				: TaskCommandResult.of(TaskCommandResult.Status.CHANGED));
 	}
 
+	private static java.util.Optional<TaskCommandResult> checkPaste(SpreadSheetModel model, Project project,
+			TaskPasteIntent intent, List<Node> anchors) {
+		var projection = model.getCache().getVisibleNodes().getProjectionIndex();
+		var identities = new IdentityHashMap<Node, Integer>();
+		var roots = new ArrayList<PastePreflight.Root>();
+		for (Node root : intent.copiedRoots()) {
+			int id = identities.computeIfAbsent(root, ignored -> identities.size());
+			roots.add(new PastePreflight.Root(id, root.isVoid() || root.getImpl() instanceof Task));
+		}
+		var rows = new ArrayList<Row>();
+		for (ProjectionRowKey key : intent.selectedRows()) {
+			int index = projection.rowForKey(key);
+			if (index < 0) {
+				rows.add(Row.INVISIBLE);
+				continue;
+			}
+			GraphicNode graphic = projection.nodeAt(index);
+			Node node = graphic == null ? null : graphic.getNode();
+			if (node == null) rows.add(Row.MISSING);
+			else if (!node.isVoid()) rows.add(Row.PRESENT);
+			else rows.add(key instanceof ProjectionRowKey.SyntheticRow ? Row.SYNTHETIC_VOID : Row.VOID);
+			anchors.add(node);
+		}
+		return PastePreflight.refusal(project.isReadOnly(), intent.projectionRevision(),
+			projection.topologyRevision(), roots, rows);
+	}
+
 	private static TaskCommandResult executePasteInProject(SpreadSheet sheet, TaskPasteIntent intent,
 		SpreadSheetModel sheetModel, Project project, MutationProgress progress) {
-		if (project.isReadOnly())
-			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
-
-		RevisionedProjectionIndex projection = sheetModel.getCache().getVisibleNodes().getProjectionIndex();
-		if (projection.topologyRevision() != intent.projectionRevision())
-			return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "projection-revision-changed");
-
-		Set<Node> uniqueRoots = Collections.newSetFromMap(new IdentityHashMap<>());
-		for (Node root : intent.copiedRoots()) {
-			if (!uniqueRoots.add(root) || (!root.isVoid() && !(root.getImpl() instanceof Task)))
-				return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "invalid-task-paste-batch");
-		}
-
 		List<Node> selectedNodes = new ArrayList<>(intent.selectedRows().size());
-		for (ProjectionRowKey rowKey : intent.selectedRows()) {
-			int row = projection.rowForKey(rowKey);
-			if (row < 0)
-				return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "paste-anchor-not-visible");
-			GraphicNode graphicNode = projection.nodeAt(row);
-			Node node = graphicNode == null ? null : graphicNode.getNode();
-			if (node == null || node.isVoid() && !(rowKey instanceof ProjectionRowKey.SyntheticRow))
-				return new TaskCommandResult(TaskCommandResult.Status.MISSING_TASK, "paste-anchor-not-editable");
-			selectedNodes.add(node);
-		}
+		var refusal = checkPaste(sheetModel, project, intent, selectedNodes);
+		if (refusal.isPresent()) return refusal.get();
 		if (!selectedNodes.isEmpty() && !CollaborationHelper.tryLockNodes(null, selectedNodes, sheet, "paste"))
 			return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
+		// Collaboration can enter a nested event loop. Apply only to the identities we locked.
+		List<Node> current = new ArrayList<>(selectedNodes.size());
+		refusal = checkPaste(sheetModel, project, intent, current);
+		if (refusal.isPresent()) return refusal.get();
+		for (int i = 0; i < selectedNodes.size(); i++) {
+			if (selectedNodes.get(i) != current.get(i))
+				return new TaskCommandResult(TaskCommandResult.Status.STALE_PROJECTION, "projection-revision-changed");
+		}
 		List<Long> selectedTaskIds = intent.selectedRows().stream()
 			.filter(ProjectionRowKey.TaskRow.class::isInstance)
 			.map(ProjectionRowKey.TaskRow.class::cast)

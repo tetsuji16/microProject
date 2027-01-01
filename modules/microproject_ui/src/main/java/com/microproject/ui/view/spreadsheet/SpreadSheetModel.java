@@ -151,6 +151,19 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	}
 
 	public Object getValueAt(int row, int col) {
+		if (col > 0 && col < getColumnCount() && row >= 0 && row < getRowCount()) {
+			var field = getFieldInColumn(col);
+			if (field != null && ("Field.ccpmCompetingTasks".equals(field.getId())
+					|| "Field.ccpmResourcePredecessors".equals(field.getId()))) {
+				var node = getNodeForDisplayRow(row);
+				if (node != null && node.getImpl() instanceof com.microproject.model.task.Task task
+						&& com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(task.getProject())) {
+					var data = com.microproject.schedule.ccpm.CriticalChainManagementSnapshot.rowFor(task);
+					var ids = "Field.ccpmCompetingTasks".equals(field.getId()) ? data.competingTaskIds() : data.resourcePredecessorIds();
+					return ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+				}
+			}
+		}
 		return SpreadSheetUtils.getValueAt(row,col,getRowMultiple(),cache,colModel,fieldContext);
 	}
 

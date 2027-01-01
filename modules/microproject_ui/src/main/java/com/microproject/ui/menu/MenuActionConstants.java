@@ -98,6 +98,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_RECENT_REPORTS          = "RecentReports";
 	public static final String ACTION_TIMELINE                = "Timeline";
 	public static final String ACTION_CALENDAR_VIEW           = "CalendarView";
+	public static final String ACTION_TASK_BOARD              = "TaskBoard";
 
 	public static final String ACTION_ZOOM_IN                 = "ZoomIn";
 	public static final String ACTION_ZOOM_OUT                = "ZoomOut";
@@ -310,6 +311,7 @@ public interface MenuActionConstants {
 	/** Canonical command id for retracting one selected CCPM buffer observation. */
 	public static final String ACTION_CCPM_BUFFER_OBSERVATION_RETRACT = "CCPM_BUFFER_OBSERVATION_RETRACT";
 	public static final String ACTION_CCPM_NETWORK            = "CCPMNetwork";
+	public static final String ACTION_CCPM_MANAGEMENT         = "CCPMManagement";
 	public static final String ACTION_TOGGLE_CRITICAL_CHAIN   = "ToggleCriticalChain";
 	public static final String ACTION_TOGGLE_CCPM_BUFFERS     = "ToggleCcpmBuffers";
 	public static final String ACTION_TRACKING                = "Tracking";

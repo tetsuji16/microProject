@@ -48,6 +48,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Optional;
@@ -131,6 +132,8 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.schedule.ccpm.CriticalChainManagementSnapshot;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.dialog.ColumnDialog;
 import com.microproject.undo.UndoController;
@@ -167,6 +170,34 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	private transient IntConsumer headerClickHandler;
 	private transient RibbonCommandResult lastTaskPasteOutcome;
 	private transient boolean deferTaskPasteOutcomePublication;
+	private CcpmTaskFilterMode ccpmTaskFilterMode = CcpmTaskFilterMode.ALL;
+	private transient List<ProjectionRowKey> ccpmTaskFilterSelectionKeys = List.of();
+
+	public CcpmTaskFilterMode getCcpmTaskFilterMode() {
+		return ccpmTaskFilterMode;
+	}
+
+	/** Applies a CCPM-only task predicate while preserving the user's configured view filters. */
+	public void setCcpmTaskFilterMode(CcpmTaskFilterMode mode, CriticalChainManagementSnapshot snapshot) {
+		if (mode == null) throw new IllegalArgumentException("CCPM task filter mode is required");
+		if (mode != CcpmTaskFilterMode.ALL && snapshot == null)
+			throw new IllegalArgumentException("CCPM task filter requires a current management snapshot");
+		List<ProjectionRowKey> selected = captureSelectedProjectionRowKeys();
+		LinkedHashSet<ProjectionRowKey> restore = new LinkedHashSet<>();
+		if (ccpmTaskFilterMode != CcpmTaskFilterMode.ALL) restore.addAll(ccpmTaskFilterSelectionKeys);
+		restore.addAll(selected);
+		ccpmTaskFilterMode = mode;
+		if (mode == CcpmTaskFilterMode.ALL) {
+			ccpmTaskFilterSelectionKeys = List.of();
+		} else {
+			ccpmTaskFilterSelectionKeys = List.copyOf(restore);
+		}
+		if (!(getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache viewCache)) return;
+		NodeCacheTransformer transformer = (NodeCacheTransformer) viewCache.getVisibleNodes().getTransformer();
+		transformer.setCcpmTaskFilter(CcpmTaskRowFilter.forMode(mode, snapshot));
+		viewCache.update();
+		restoreSelectionByProjectionRowKeys(List.copyOf(restore));
+	}
 
 	public RibbonCommandResult getLastTaskPasteOutcome() {
 		return lastTaskPasteOutcome;
@@ -2543,6 +2574,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	private void applyColumnLayoutChange(SpreadSheetFieldArray before, SpreadSheetFieldArray after,
 			int preferredColumn, String presentationName, ScopedCellWrap scope) {
+		if (Boolean.TRUE.equals(getClientProperty("ccpm.management")) && scope == null) {
+			setFieldArrayWithWidths(after);
+			refreshCellWrap();
+			selectColumnAfterColumnChange(Math.min(preferredColumn, getColumnCount() - 1));
+			return;
+		}
 		Project project = getLayoutProject();
 		if (scope != null) scope.apply(true);
 		if (project != null) {
@@ -2603,6 +2640,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				&& java.util.Objects.equals(before.getWidths(), after.getWidths())
 				&& java.util.Objects.equals(before.getManualWidths(), after.getManualWidths()))
 			return;
+		if (Boolean.TRUE.equals(getClientProperty("ccpm.management"))) return;
 		project.setFieldArray(after);
 		project.setDirty(true);
 	}

@@ -114,7 +114,7 @@ public final class SharedResourcePoolService {
 	}
 
 	private static boolean matchesStoredPool(Project owner, Project poolProject) {
-		return poolProject.getUniqueId() > 0 && owner.getSharedResourcePoolProjectId() == poolProject.getUniqueId()
+		return poolProject.isKnownByUniqueId(owner.getSharedResourcePoolProjectId())
 			&& FilePathUtils.sameFileIdentity(owner.getSharedResourcePoolFile(), poolProject.getFileName());
 	}
 
@@ -196,6 +196,8 @@ public final class SharedResourcePoolService {
 				peer.setResourcePool(target);
 				target.addProject(peer);
 				peer.setSharedResourcePoolUnresolved(false);
+				// Only a reopened pool moves peers. Its next save records the UID it uses now.
+				if (matchesStoredPool(peer, poolProject)) peer.setSharedResourcePoolProjectId(poolProject.getUniqueId());
 			}
 			source.removeProject(sharer);
 		}
@@ -214,12 +216,11 @@ public final class SharedResourcePoolService {
 	 */
 	private static void retireReopenedPoolReservations(Project reopened, ResourcePool pool) {
 		String file = reopened.getFileName();
-		if (reopened.getUniqueId() <= 0) return;
 		for (Resource resource : pool.getResourceList()) {
 			for (Object value : new ArrayList<>(resource.getAssignments())) {
 				if (!(value instanceof Assignment reservation)) continue;
 				var key = reservation.getRetainedPoolReservationIdentity();
-				if (key == null || key.projectUid() != reopened.getUniqueId()
+				if (key == null || !reopened.isKnownByUniqueId(key.projectUid())
 						|| !FilePathUtils.sameFileIdentity(file, key.canonicalFile())) continue;
 				resource.removeAssignment(reservation);
 				// PoolState restores the outline on failure. Publish only the committed outline update.

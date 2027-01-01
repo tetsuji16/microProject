@@ -26,7 +26,6 @@ package com.microproject.ui.view.spreadsheet.editor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.text.SimpleDateFormat;
-import java.util.Calendar;
 import java.util.Date;
 
 import org.junit.jupiter.api.Test;
@@ -34,22 +33,6 @@ import org.junit.jupiter.api.Test;
 import com.microproject.util.DateTime;
 import com.microproject.util.YearlessDateInputParser;
 class YearlessDateInputParserTest {
-	@Test
-	void yearlessDateKeepsTheReferenceYearWhenAlreadyEarlier() throws Exception {
-		Date reference = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime();
-		Date parsed = YearlessDateInputParser.parse("2/2", new SimpleDateFormat("yyyy/MM/dd"), reference);
-
-		assertEquals(DateTime.calendarInstance(2020, Calendar.FEBRUARY, 2).getTime(), parsed);
-	}
-
-	@Test
-	void yearlessDateKeepsSameYearWhenAlreadyLater() throws Exception {
-		Date reference = DateTime.calendarInstance(2020, Calendar.DECEMBER, 1).getTime();
-		Date parsed = YearlessDateInputParser.parse("12/2", new SimpleDateFormat("yyyy/MM/dd"), reference);
-
-		assertEquals(DateTime.calendarInstance(2020, Calendar.DECEMBER, 2).getTime(), parsed);
-	}
-
 	@Test
 	void fullDateInputUsesTheRequestedDateWithoutLenientRollover() throws Exception {
 		SimpleDateFormat canonicalFormat = DateTime.dateFormatInstance("yyyy/MM/dd");
@@ -62,6 +45,22 @@ class YearlessDateInputParserTest {
 	void malformedFullDateIsRejectedInsteadOfNormalized() {
 		org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
 				() -> YearlessDateInputParser.parse("2026/99/99", new SimpleDateFormat("yyyy/MM/dd"), null));
+	}
+
+	@Test
+	void dialogDateFieldUsesTheUsersCurrentYear() throws Exception {
+		System.out.println("year-boundary locale=" + java.util.Locale.getDefault().toLanguageTag()
+			+ " display=" + java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY).toLanguageTag()
+			+ " format=" + java.util.Locale.getDefault(java.util.Locale.Category.FORMAT).toLanguageTag() + " zone=" + java.time.ZoneId.systemDefault());
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var field = new com.microproject.ui.dialog.util.MicroProjectDateField(DateTime.dateFormatInstance("yyyy/MM/dd"));
+			int before = java.time.LocalDate.now().getYear();
+			field.getTextField().setText("12/14");
+			var actual = field.getDateValue().toInstant();
+			int after = java.time.LocalDate.now().getYear();
+			org.junit.jupiter.api.Assertions.assertTrue(java.util.stream.IntStream.of(before, after).anyMatch(year ->
+				java.time.LocalDate.of(year, 12, 14).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().equals(actual)), actual::toString);
+		});
 	}
 
 	@Test

@@ -5,6 +5,11 @@
  ******************************************************************************/
 package com.microproject.schedule.ccpm;
 
+import static com.microproject.ccpm.BufferMath.scaled;
+
+import com.microproject.ccpm.BufferMath;
+import com.microproject.ccpm.BufferMath.BufferAssignment;
+import com.microproject.ccpm.BufferMath.ResourceBufferInput;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -750,26 +755,10 @@ public final class CriticalChainService {
 	}
 
 	/** Working time of one assignment, so nights, weekends and another assignment's progress never count (#3351). */
-	private record BufferAssignment(long work, long actualWork) { }
-	private record ResourceBufferInput(long id, List<BufferAssignment> assignments) {
-		ResourceBufferInput { assignments = List.copyOf(assignments); }
-	}
-
 	private static Map<Long, Buffer> resourceBuffers(List<ResourceBufferInput> resources, double fraction) {
 		Map<Long, Buffer> result = LinkedHashMap.newLinkedHashMap(resources.size());
-		for (ResourceBufferInput resource : resources) {
-			if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-			long planned = 0L;
-			long consumed = 0L;
-			for (BufferAssignment assignment : resource.assignments()) {
-				if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-				planned = Math.addExact(planned, assignment.work());
-				consumed = Math.addExact(consumed, Math.min(assignment.work(), assignment.actualWork()));
-			}
-			long plannedBuffer = scaled(planned, fraction);
-			long consumedBuffer = Math.min(plannedBuffer, scaled(consumed, fraction));
-			result.put(Long.valueOf(resource.id()), buffer(plannedBuffer, consumedBuffer, BufferKind.RESOURCE));
-		}
+		BufferMath.resourceBuffers(resources, fraction).forEach((id, value) ->
+			result.put(id, toBuffer(value, BufferKind.RESOURCE)));
 		return result;
 	}
 
@@ -958,12 +947,12 @@ public final class CriticalChainService {
 	private static Buffer buffer(long planned, long consumed) { return buffer(planned, consumed, BufferKind.PROJECT); }
 
 	private static Buffer buffer(long planned, long consumed, BufferKind kind) {
-		long safePlanned = Math.max(0L, planned);
-		long safeConsumed = Math.max(0L, consumed);
-		long remaining = Math.max(0L, safePlanned - safeConsumed);
-		double ratio = safePlanned == 0L ? (safeConsumed == 0L ? 0D : 1D) : Math.min(1D, (double) safeConsumed / safePlanned);
-		BufferStatus status = ratio < 1D / 3D ? BufferStatus.GREEN : ratio < 2D / 3D ? BufferStatus.AMBER : BufferStatus.RED;
-		return new Buffer(safePlanned, safeConsumed, remaining, ratio, status, kind);
+		return toBuffer(BufferMath.buffer(planned, consumed), kind);
+	}
+
+	private static Buffer toBuffer(BufferMath.Measurement value, BufferKind kind) {
+		return new Buffer(value.planned(), value.consumed(), value.remaining(), value.ratio(),
+			BufferStatus.valueOf(value.status().name()), kind);
 	}
 
 	private static Map<Long, Long> taskStarts(Project project, Collection<Long> ids) {
@@ -974,9 +963,5 @@ public final class CriticalChainService {
 		}
 		for (Long id : ids) { Task task = tasksById.get(id); if (task != null) result.put(id, Long.valueOf(task.getStart())); }
 		return result;
-	}
-
-	private static long scaled(long duration, double fraction) {
-		return Math.round(duration * fraction);
 	}
 }

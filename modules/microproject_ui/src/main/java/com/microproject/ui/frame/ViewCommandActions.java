@@ -27,12 +27,14 @@ final class ViewCommandActions {
 		manager.actionsMap.addHandler(ACTION_DELEGATE_TASKS, new DelegateTasksAction());
 		manager.actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
+		manager.actionsMap.addHandler(ACTION_TASK_BOARD, new TaskBoardAction());
 		manager.actionsMap.addHandler(ACTION_CUSTOM_REPORT, new CustomReportAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
 		manager.actionsMap.addHandler(ACTION_TOGGLE_PRIVACY_MASK, new TogglePrivacyMaskAction());
 		manager.actionsMap.addHandler(ACTION_GANTT, new ViewAction(ACTION_GANTT));
 		manager.actionsMap.addHandler(ACTION_TRACKING_GANTT, new ViewAction(ACTION_TRACKING_GANTT));
 		manager.actionsMap.addHandler(ACTION_TASK_SHEET, new ViewAction(ACTION_TASK_SHEET));
+		manager.actionsMap.addHandler(ACTION_CCPM_MANAGEMENT, new ViewAction(ACTION_CCPM_MANAGEMENT));
 		manager.actionsMap.addHandler(ACTION_TASK_USAGE_DETAIL, new ViewAction(ACTION_TASK_USAGE_DETAIL));
 		manager.actionsMap.addHandler(ACTION_RESOURCE_USAGE_DETAIL, new ViewAction(ACTION_RESOURCE_USAGE_DETAIL));
 		manager.actionsMap.addHandler(ACTION_NETWORK, new ViewAction(ACTION_NETWORK));
@@ -155,6 +157,29 @@ final class ViewCommandActions {
 		}
 		public final String getViewName() {
 			return viewName;
+		}
+	}
+
+	/** View tab Task Board: opens the project's task board window; cards open the same task in the Gantt chart. */
+	private final class TaskBoardAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive() || manager.getCurrentFrame() == null) return;
+			DocumentFrame frame = manager.getCurrentFrame();
+			if (frame.getProject() == null) return;
+			com.microproject.ui.taskboard.TaskBoardDialog.show(manager.getFrame(), frame.getProject(),
+					new com.microproject.ui.taskboard.TaskBoard.Host() {
+						@Override public void openTask(long taskId) {
+							frame.showTaskInGantt(taskId);
+						}
+						@Override public boolean revealTask(long taskId) {
+							return frame.showTaskInGantt(taskId);
+						}
+						@Override public List<Long> selectedTaskIds() {
+							return frame.selectedTaskUniqueIds();
+						}
+					});
 		}
 	}
 

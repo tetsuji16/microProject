@@ -1,0 +1,20 @@
+{
+	"dependencies": [],
+	"inputs": "Library arguments and calendar values",
+	"outputs": "Library results with explicit GMT semantics",
+	"forbidden": "Read project state or UI preferences",
+	"example": "com.microproject.contrib.calendar.CalendarInstanceTest",
+	"rules": [
+		{
+			"id": "contrib.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_contrib"
+		},
+		{
+			"id": "contrib.calendarInstanceUsesGmtRegardlessOfDefaultTimeZone",
+			"kind": "junit",
+			"target": "com.microproject.contrib.calendar.CalendarInstanceTest",
+			"method": "calendarInstanceUsesGmtRegardlessOfDefaultTimeZone"
+		}
+	]
+}

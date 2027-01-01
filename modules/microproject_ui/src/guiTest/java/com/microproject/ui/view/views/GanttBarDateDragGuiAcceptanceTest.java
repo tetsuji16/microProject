@@ -1966,9 +1966,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long originalDuration = fixture.predecessor.getDurationMillis();
 		List<com.microproject.model.task.TaskSplitInterval> originalSplits = fixture.predecessor.getTaskSplitIntervals();
 		List<String> originalTaskIntervals = taskIntervals(fixture.predecessor);
-		// The persisted anchor is Wednesday midnight. Three standard workdays
-		// finish Friday at 17:00, with Thursday's 08:00–17:00 shift in between.
-		assertEquals(taskStart, originalStart, "the requested Wednesday start must be retained");
+		// Midnight is the SNET lower bound. Work begins at the first standard shift.
+		assertEquals(taskStart, fixture.predecessor.getConstraintDate());
+		assertEquals(java.time.Instant.parse("2026-06-10T08:00:00Z").toEpochMilli(), originalStart);
 		assertEquals(java.time.Instant.parse("2026-06-12T17:00:00Z").toEpochMilli(), originalEnd);
 		assertTrue(originalSplits.isEmpty(), "the three-day task must start unsplit");
 		long splitAt = originalStart + (originalEnd - originalStart) / 3L;

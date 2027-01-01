@@ -26,6 +26,7 @@ package com.microproject.ui.view.spreadsheet;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -60,6 +61,7 @@ import com.microproject.node.NodeFactory;
 import com.microproject.node.model.NodeModel;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.ui.view.views.SearchContext;
 import com.microproject.undo.AllOrNothingEdit;
 import com.microproject.undo.DataFactoryUndoController;
@@ -163,7 +165,7 @@ class TaskSheetBulkEditRollbackTest {
 	}
 
 	/** #3361: the text of every cell can be read, but clearing Complete on finished work is refused. */
-	@ParameterizedTest
+	@ParameterizedTest(name = "aPasteThatOneCellRefusesChangesNothing[{index}] {arguments}")
 	@CsvSource({"0,false", "1,false", "2,false", "3,false", "0,true", "2,true"})
 	void aPasteThatOneCellRefusesChangesNothing(int completedIndex, boolean menuPaste) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -287,6 +289,36 @@ class TaskSheetBulkEditRollbackTest {
 	}
 
 	@Test
+	void theSheetRendersTheRestoredNameWhileTheRecoveryWarningIsOpen() throws Exception {
+		Project project = createSimpleProject(new DataFactoryUndoController());
+		SpreadSheet sheet = createSheet(project, "recovery-warning", List.of("Field.id", "Field.name"));
+		NormalTask first = tasks(project).getFirst();
+		int row = rowOf(sheet, first);
+		int name = column(sheet, "Field.name");
+		List<String> rendered = new ArrayList<>();
+		try (Alerts alerts = new Alerts()) {
+			alerts.duringError = () -> {
+				var cell = (NameCellComponent) sheet.prepareRenderer(sheet.getCellRenderer(row, name), row, name);
+				rendered.add(cell.getText());
+			};
+			edt(() -> {
+				var failure = assertThrows(IllegalStateException.class, () -> project.runModelCommand(edit -> {
+					edit.run();
+					first.setName("Pending");
+					assertEquals("Pending", first.getName());
+					project.beforeRestore(() -> { throw new IllegalStateException("restore failed"); });
+					throw new IllegalStateException("edit failed");
+				}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
+				assertEquals("edit failed", failure.getMessage());
+			});
+			assertEquals(List.of(Messages.format("Message.contentUncertain", project.getName())), alerts.errors);
+			assertEquals(List.of("A"), rendered);
+		} finally {
+			project.dispose();
+		}
+	}
+
+	@Test
 	void aRefusedPasteOverAnInsertedProjectKeepsTheUndoOfThatProject() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController(), childUndo = new DataFactoryUndoController();
 		Project master = createProjectWithWorker(undo, "bulk-rollback-master");
@@ -304,6 +336,8 @@ class TaskSheetBulkEditRollbackTest {
 			List.of("Field.id", "Field.name", "Field.percentComplete", "Field.complete"));
 		undo.clear();
 		childUndo.clear();
+		makeClean(master);
+		makeClean(child);
 		int[] rows = { rowOf(sheet, inserted.get(0)), rowOf(sheet, inserted.get(1)) };
 		try (Alerts alerts = new Alerts()) {
 			edt(() -> {
@@ -312,6 +346,9 @@ class TaskSheetBulkEditRollbackTest {
 			});
 			assertEquals(List.of(Messages.getString("Message.clearCompleteNeedsProgress")), alerts.errors);
 		}
+		assertClean(master);
+		assertClean(child);
+		assertFalse(childUndo.canUndo());
 		assertEquals(0D, inserted.get(0).getPercentComplete());
 		SpreadSheet childSheet = createSheet(child, "bulk-rollback-child-sheet", List.of("Field.id", "Field.name"));
 		edt(() -> childSheet.setValueAt("New row", 0, column(childSheet, "Field.name")));
@@ -632,6 +669,7 @@ class TaskSheetBulkEditRollbackTest {
 
 	private static final class Alerts implements AutoCloseable {
 		final List<String> errors = new ArrayList<>();
+		Runnable duringError = () -> { };
 		private final boolean previousClientSide;
 		private final AlertPresenter previousPresenter;
 
@@ -647,6 +685,7 @@ class TaskSheetBulkEditRollbackTest {
 				@Override
 				public void error(Object message, Object parent) {
 					errors.add(String.valueOf(message));
+					duringError.run();
 				}
 
 				@Override

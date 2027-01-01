@@ -1,0 +1,24 @@
+{
+	"dependencies": [
+		"contracts",
+		"contrib",
+		"ccpm"
+	],
+	"inputs": "Tasks, resources, constraints and calendars",
+	"outputs": "Schedule, model changes and undo records",
+	"forbidden": "Modify Swing widgets or read archives",
+	"example": "com.microproject.schedule.ccpm.CriticalChainServiceTest",
+	"rules": [
+		{
+			"id": "core.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_core"
+		},
+		{
+			"id": "core.appliedBuffersStandAtTheChainAndMatchTheAnalysisWithoutChangingTheProject",
+			"kind": "junit",
+			"target": "com.microproject.schedule.ccpm.CriticalChainServiceTest",
+			"method": "appliedBuffersStandAtTheChainAndMatchTheAnalysisWithoutChangingTheProject"
+		}
+	]
+}

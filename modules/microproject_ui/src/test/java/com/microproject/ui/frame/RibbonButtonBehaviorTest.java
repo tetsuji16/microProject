@@ -1932,6 +1932,7 @@ class RibbonButtonBehaviorTest {
 		assertView(harness, "RibbonGantt", MenuActionConstants.ACTION_GANTT);
 		assertView(harness, "RibbonTrackingGantt", MenuActionConstants.ACTION_TRACKING_GANTT);
 		assertView(harness, "RibbonTaskSheet", MenuActionConstants.ACTION_TASK_SHEET);
+		assertView(harness, "RibbonCCPMManagement", MenuActionConstants.ACTION_CCPM_MANAGEMENT);
 		assertView(harness, "RibbonNetwork", MenuActionConstants.ACTION_NETWORK);
 		assertView(harness, "RibbonWBS", MenuActionConstants.ACTION_WBS);
 		assertView(harness, "RibbonResources", MenuActionConstants.ACTION_RESOURCES);
@@ -2722,6 +2723,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonTeamFilter",
 			"RibbonRecalculate");
 		add(map, Strategy.ROUTE_DIALOG,
+			"RibbonTaskBoard",
 			"RibbonCustomFields",
 			"RibbonCustomReport",
 			"RibbonTaskInformation",
@@ -2751,6 +2753,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonGantt",
 			"RibbonTrackingGantt",
 			"RibbonTaskSheet",
+			"RibbonCCPMManagement",
 			"RibbonNetwork",
 			"RibbonWBS",
 			"RibbonResources",

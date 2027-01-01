@@ -566,8 +566,7 @@ public class MPXConverter {
 			mpxAssignment.setCostRateTableIndex(assignment.getCostRateIndex());
 
 		// Only dated rows state the days that actual work added to the calendar of the assignment (#4046).
-		boolean dated = assignment.getWorkContour().isPersonal()
-			|| assignment.isLabor() && assignment.hasActualWorkCalendar() && Duration.millis(assignment.getWork(null)) > 0L;
+		boolean dated = exportsDatedWork(assignment);
 		mpxAssignment.setWorkContour(MpxjApi.workContour(dated ? ContourTypes.Kind.CONTOURED.code()
 			: assignment.getWorkContourType()));
 		if (dated)
@@ -575,6 +574,13 @@ public class MPXConverter {
 		writeAssignmentBaselines(assignment, mpxAssignment, defaults);
 
 
+	}
+
+	/** Dated work rows and their output normalization share this exact ownership contract. */
+	static boolean exportsDatedWork(Assignment assignment) {
+		return assignment.getWorkContour().isPersonal()
+			|| assignment.isLabor() && assignment.hasActualWorkCalendar()
+				&& Duration.millis(assignment.getWork(null)) > 0L;
 	}
 
 	/** Work above includes the overtime; without these elements a reader takes all of it as regular work (#3360). */
@@ -857,7 +863,8 @@ private static int autoId = 0;
 		mpxTask.setEffortDriven(sourceTask.isEffortDriven());
 		mpxTask.setType(MpxjApi.taskType(sourceTask.getSchedulingType()));
 		mpxTask.setConstraintType(ConstraintType.getInstance(sourceTask.getConstraintType()));
-		mpxTask.setConstraintDate(toMpxDate(sourceTask.getConstraintDate()));
+		long constraintDate = sourceTask.getConstraintDate();
+		mpxTask.setConstraintDate(constraintDate == 0L ? null : MpxDates.fromModelWallTime(constraintDate));
 		mpxTask.setPriority(Priority.getInstance(sourceTask.getPriority()));
 		if (sourceTask.getProject().isManualActualCostMode()) {
 			mpxTask.setActualCost(sourceTask.getActualCost(null));
