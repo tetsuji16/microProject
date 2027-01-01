@@ -12,7 +12,7 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.event.KeyEvent;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -93,6 +93,8 @@ public final class TaskBoard extends JPanel {
 	private final transient Host host;
 	private final JPanel columnsPanel = new JPanel();
 	private final Map<String, JList<String>> cardLists = new LinkedHashMap<>();
+	/** The tasks behind the entries of each card list, as last shown. */
+	private final transient Map<String, List<Long>> shownTaskIds = new LinkedHashMap<>();
 	private final Map<String, DefaultListModel<String>> listModels = new LinkedHashMap<>();
 	private final transient JButton addColumnButton = new JButton(Messages.getString("TaskBoard.addColumn"));
 	private final transient JButton renameColumnButton = new JButton(Messages.getString("TaskBoard.renameColumn"));
@@ -239,7 +241,7 @@ public final class TaskBoard extends JPanel {
 	/** Keyboard move: -1 is the previous column, +1 is the next column. */
 	public boolean moveCardByKey(long taskId, int direction) {
 		if (direction != -1 && direction != 1) return false;
-		List<WorkBoardData.Column> columns = columns();
+		List<WorkBoardData.Column> columns = visibleColumns();
 		int index = -1;
 		for (int i = 0; i < columns.size(); i++)
 			if (columns.get(i).id().equals(columnOf(taskId))) index = i;
@@ -317,7 +319,10 @@ public final class TaskBoard extends JPanel {
 		List<WorkBoardData.TaskDetails> tasks = new ArrayList<>(data.tasks());
 		tasks.removeIf(details -> details.taskId() == taskId);
 		tasks.add(new WorkBoardData.TaskDetails(taskId, columnId, List.of(), List.of()));
-		apply(new WorkBoardData(data.projectId(), data.columns(), data.visibleTaskIds(), data.cardFields(),
+		List<Long> visible = new ArrayList<>(data.visibleTaskIds());
+		// An empty list shows every task; a filter must not hide the card just added.
+		if (!visible.isEmpty() && !visible.contains(Long.valueOf(taskId))) visible.add(Long.valueOf(taskId));
+		apply(new WorkBoardData(data.projectId(), data.columns(), visible, data.cardFields(),
 				data.todayLists(), tasks, data.labels(), data.sprints(), data.actuals(), data.goals(),
 				data.comments(), data.attachments(), data.history()));
 	}
@@ -375,7 +380,7 @@ public final class TaskBoard extends JPanel {
 			case "start" -> date(task.getStart());
 			case "finish" -> date(task.getEnd());
 			case "percentComplete" -> Math.round(task.getPercentComplete() * 100.0) + "%";
-			case "duration" -> task.getDuration() <= 0 ? "" : duration(task.getDuration());
+			case "duration" -> duration(com.microproject.datatype.Duration.millis(task.getDuration()));
 			case "labels" -> labelNames(task.getUniqueId());
 			case "checklist" -> checklistText(task.getUniqueId());
 			default -> "";
@@ -408,10 +413,12 @@ public final class TaskBoard extends JPanel {
 
 	private static String date(long millis) {
 		if (millis <= 0) return "";
-		return DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+		// Schedule values are wall-clock times stored as GMT.
+		return DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC));
 	}
 
 	private static String duration(long millis) {
+		if (millis <= 0) return "";
 		long minutes = Math.round(millis / 60_000.0);
 		if (minutes < 60) return minutes + "m";
 		return (minutes / 60) + "h " + (minutes % 60) + "m";
@@ -486,10 +493,28 @@ public final class TaskBoard extends JPanel {
 
 	/** Rebuilds the columns and cards from the project's current data, task names and progress. */
 	public void refresh() {
+		long selected = 0L;
+		boolean focused = false;
+		for (var shown : cardLists.entrySet()) {
+			int index = shown.getValue().getSelectedIndex();
+			if (index < 0) continue;
+			selected = shownTaskIds.get(shown.getKey()).get(index);
+			focused = shown.getValue().isFocusOwner();
+			if (focused) break;
+		}
+		shownTaskIds.clear();
 		columnsPanel.removeAll();
 		cardLists.clear();
 		listModels.clear();
-		for (WorkBoardData.Column column : visibleColumns()) addColumnPanel(column);
+		for (WorkBoardData.Column column : visibleColumns()) {
+			addColumnPanel(column);
+			List<Long> ids = cardsFor(column.id()).stream().map(Task::getUniqueId).toList();
+			shownTaskIds.put(column.id(), ids);
+			JList<String> list = cardLists.get(column.id());
+			if (selected == 0L || !ids.contains(selected)) continue;
+			list.setSelectedIndex(ids.indexOf(selected));
+			if (focused) focusRequester.accept(list);
+		}
 		boolean canUndo = project.getUndoController() != null && project.getUndoController().canUndo();
 		boolean canRedo = project.getUndoController() != null && project.getUndoController().canRedo();
 		boolean editable = !project.isReadOnly();
@@ -737,14 +762,22 @@ public final class TaskBoard extends JPanel {
 
 	/** Applies the accepted card settings dialog. */
 	void applyCardSettings(List<String> fields, boolean onlySelected) {
-		if (!setCardFields(fields)) refresh();
-		// An untouched checkbox keeps the stored filter, whatever is selected now.
-		if (onlySelected != normalized().visibleTaskIds().isEmpty()) return;
-		List<Long> visible = onlySelected && host != null ? host.selectedTaskIds() : List.of();
-		if (onlySelected && visible.isEmpty()) {
-			notifier.accept(Messages.getString("TaskBoard.visibleOnly"));
-			return;
+		var support = project.getUndoController() == null ? null : project.getUndoController().getEditSupport();
+		// One OK is one undo step.
+		if (support != null) support.beginUpdate();
+		try {
+			if (!setCardFields(fields)) refresh();
+			// An untouched checkbox keeps the stored filter, whatever is selected now.
+			if (onlySelected != normalized().visibleTaskIds().isEmpty()) return;
+			List<Long> visible = onlySelected && host != null ? host.selectedTaskIds() : List.of();
+			if (onlySelected && visible.isEmpty()) {
+				notifier.accept(Messages.getString("TaskBoard.visibleOnly"));
+				return;
+			}
+			setVisibleTaskIds(visible);
+		} finally {
+			if (support != null) support.endUpdate();
 		}
-		setVisibleTaskIds(visible);
+		refresh();
 	}
 }

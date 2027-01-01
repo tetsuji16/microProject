@@ -170,6 +170,84 @@ class TaskBoardReviewTest {
 		assertEquals(TaskBoard.COLUMN_DOING, board.columnOf(101L));
 	}
 
+	@Test
+	void keyboardMoveSkipsAHiddenColumn() throws Exception {
+		TaskBoard board = edt(() -> new TaskBoard(project));
+		var data = board.columns();
+		var columns = data.stream().map(column -> new com.microproject.model.workboard.WorkBoardData.Column(
+				column.id(), column.name(), !column.id().equals(TaskBoard.COLUMN_DOING), null)).toList();
+		edt(() -> {
+			project.setWorkBoardData(new com.microproject.model.workboard.WorkBoardData(project.getUniqueId(), columns,
+					List.of(), List.of("name"), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+					List.of(), List.of(), List.of()));
+			board.refresh();
+			return board.moveCardByKey(101L, 1);
+		});
+		assertEquals(List.of(101L), board.cardsFor(columns.get(2).id()).stream().map(t -> t.getUniqueId()).toList());
+	}
+
+	@Test
+	void aNewCardIsShownWhileAFilterIsOn() throws Exception {
+		TaskBoard board = edt(() -> new TaskBoard(project));
+		edt(() -> board.setVisibleTaskIds(List.of(101L)));
+		edt(() -> board.addCard("new card", TaskBoard.COLUMN_TODO));
+		assertTrue(board.cardsFor(TaskBoard.COLUMN_TODO).stream().anyMatch(task -> "new card".equals(task.getName())));
+	}
+
+	@Test
+	void cardsShowTheScheduleDateAndAnEstimatedDuration() throws Exception {
+		TaskBoard board = edt(() -> new TaskBoard(project));
+		NormalTask task = (NormalTask) board.cardsFor(TaskBoard.COLUMN_TODO).getFirst();
+		var zone = java.util.TimeZone.getDefault();
+		try {
+			for (String id : List.of("GMT", "Asia/Tokyo", "America/Los_Angeles")) {
+				java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(id));
+				edt(() -> board.setCardFields(List.of("name", "start", "finish", "duration")));
+				String expected = Instant.ofEpochMilli(task.getEnd()).toString().substring(0, 10);
+				assertTrue(board.cardText(task).endsWith(durationLine(board, task)), board.cardText(task));
+				assertTrue(board.cardText(task).contains(expected), id + ": " + board.cardText(task));
+			}
+		} finally {
+			java.util.TimeZone.setDefault(zone);
+		}
+	}
+
+	/** The duration line must not depend on the flag that marks the duration as estimated. */
+	private static String durationLine(TaskBoard board, NormalTask task) {
+		long stored = task.getDuration();
+		assertTrue(com.microproject.datatype.Duration.millis(stored) != stored, "the fixture needs a flagged duration");
+		String line = board.cardText(task).lines().toList().getLast();
+		String digits = line.replaceAll("[^0-9]", "");
+		assertTrue(digits.length() <= 4, line);
+		return line;
+	}
+
+	@Test
+	void undoKeepsTheSelectedCard() throws Exception {
+		TaskBoard board = edt(() -> new TaskBoard(project));
+		edt(() -> board.moveCard(101L, TaskBoard.COLUMN_DOING));
+		edt(() -> {
+			board.refresh();
+			board.cardList(TaskBoard.COLUMN_DOING).setSelectedIndex(0);
+			return board.undo();
+		});
+		assertEquals(0, board.cardList(TaskBoard.COLUMN_TODO).getSelectedIndex());
+	}
+
+	@Test
+	void cardSettingsAreOneUndoStep() throws Exception {
+		TaskBoard board = edt(() -> new TaskBoard(project, new TaskBoard.Host() {
+			@Override public void openTask(long taskId) { }
+			@Override public List<Long> selectedTaskIds() { return List.of(102L); }
+		}));
+		List<String> before = board.cardFields();
+		edt(() -> { board.applyCardSettings(List.of("name", "duration"), true); return null; });
+		assertEquals(List.of(102L), project.getWorkBoardData().visibleTaskIds());
+		edt(board::undo);
+		assertEquals(before, board.cardFields());
+		assertTrue(project.findWorkBoardData() == null || project.findWorkBoardData().visibleTaskIds().isEmpty());
+	}
+
 	private static void shortcut(TaskBoard board, int key) {
 		Object name = board.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
 				.get(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK));
