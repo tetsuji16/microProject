@@ -35,6 +35,15 @@ class TaskDiscussionGuiAcceptanceTest {
 			assertNotNull(boardCommand);
 			f.click(boardCommand);
 			Dialog board = dialog(f, original);
+            var usable = f.onEdt(() -> {
+                var configuration = board.getGraphicsConfiguration();
+                var bounds = new java.awt.Rectangle(configuration.getBounds());
+                var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+                return new java.awt.Rectangle(bounds.x + insets.left, bounds.y + insets.top,
+                        bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom);
+            });
+            var boardBounds = f.onEdt(board::getBounds);
+            assertTrue(usable.contains(boardBounds), () -> "Board exceeds the owner's work area: " + boardBounds + " / " + usable);
 			var comments = named(f, board, "taskBoardDiscussion-todo", JButton.class);
 			assertFalse(f.isEnabled(comments));
 			select(f, named(f, board, "taskBoardCards-todo", JList.class), 0);

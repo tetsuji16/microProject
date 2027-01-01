@@ -92,7 +92,22 @@ public final class TaskBoard extends JPanel {
 
 	private final transient Project project;
 	private final transient Host host;
-	private final JPanel columnsPanel = new JPanel();
+	private final JPanel columnsPanel = new ColumnStrip();
+    /** The strip scrolls horizontally; each list owns its own vertical scrolling.
+     * Keep card actions inside the viewport rather than below a 360px-tall preferred list. */
+    private static final class ColumnStrip extends JPanel implements javax.swing.Scrollable {
+        private static final long serialVersionUID = 1L;
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public boolean getScrollableTracksViewportWidth() { return false; }
+        @Override public boolean getScrollableTracksViewportHeight() { return true; }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            return Math.max(1, getFontMetrics(getFont()).getHeight());
+        }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            int extent = orientation == javax.swing.SwingConstants.HORIZONTAL ? r.width : r.height;
+            return Math.max(1, extent - getScrollableUnitIncrement(r, orientation, direction));
+        }
+    }
 	private final Map<String, JList<String>> cardLists = new LinkedHashMap<>();
 	/** The tasks behind the entries of each card list, as last shown. */
 	private final transient Map<String, List<Long>> shownTaskIds = new LinkedHashMap<>();
