@@ -1049,14 +1049,8 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	private static void runOnEdt(Runnable operation) {
-		try {
-			SwingUtilities.invokeAndWait(operation);
-		} catch (InterruptedException exception) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("Interrupted while reading project state on the EDT", exception);
-		} catch (java.lang.reflect.InvocationTargetException exception) {
-			throw new IllegalStateException("Project state inspection failed on the EDT", exception.getCause());
-		}
+		// Route snapshots are taken both by the Robot thread and inside a compound EDT assertion.
+		SwingUiDispatcher.runAndWait(operation);
 	}
 
 	private static ResourceLevelingDialogBox openDialog(Project project) throws Exception {
