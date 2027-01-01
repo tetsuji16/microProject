@@ -114,7 +114,7 @@ public final class SharedResourcePoolService {
 	}
 
 	private static boolean matchesStoredPool(Project owner, Project poolProject) {
-		return poolProject.getUniqueId() > 0 && owner.getSharedResourcePoolProjectId() == poolProject.getUniqueId()
+		return poolProject.getUniqueId() != 0L && owner.getSharedResourcePoolProjectId() == poolProject.getUniqueId()
 			&& FilePathUtils.sameFileIdentity(owner.getSharedResourcePoolFile(), poolProject.getFileName());
 	}
 
@@ -214,7 +214,7 @@ public final class SharedResourcePoolService {
 	 */
 	private static void retireReopenedPoolReservations(Project reopened, ResourcePool pool) {
 		String file = reopened.getFileName();
-		if (reopened.getUniqueId() <= 0) return;
+		if (reopened.getUniqueId() == 0L) return;
 		for (Resource resource : pool.getResourceList()) {
 			for (Object value : new ArrayList<>(resource.getAssignments())) {
 				if (!(value instanceof Assignment reservation)) continue;
