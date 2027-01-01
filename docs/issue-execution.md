@@ -50,3 +50,22 @@ When an issue will not finish in one session, keep its state in
 with status and evidence, the one next step, and blockers. Update it in place
 and keep it to about 100 lines. An issue that finishes in one PR does not need
 a packet; the PR body is the record.
+
+## Local handoff
+
+```sh
+python scripts/work_summary.py save 123 --path scripts --decision "Use the existing parser" --remaining "Check empty input" --command "python -m unittest discover -s scripts/tests" --result "Passed" --evidence "build/audit/result.json"
+python scripts/work_summary.py show 123
+```
+
+Both print Markdown for manual inclusion in an existing PR. Nothing is posted
+or replayed. Repeat flags for multiple entries. Supply short, non-personal notes
+and repository-relative paths. Keep credentials and raw logs out of the inputs.
+Only the first line of each note (up to 200 characters) is retained. Review
+the output before sharing. The local file is `build/audit/work/<issue>.json`.
+
+Refresh the base ref before resuming (default `origin/master`, set with
+`--base` on save). A different base, HEAD, staged or unstaged tracked diff,
+or untracked non-ignored file under a target invalidates the evidence. Rerun
+the listed checks for those targets and save again. Missing or unreadable
+records provide no evidence. Always check current CI and reviews separately.
