@@ -104,7 +104,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		click(robot, apply);
 		SwingUtilities.invokeAndWait(() -> {
 			org.junit.jupiter.api.Assertions.assertFalse(apply.isEnabled());
-			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.analysisStale")));
+			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.previewRequired")));
 			assertNull(service.findBaseline(project));
 			assertEquals(before, taskStarts(project));
 		});
@@ -112,6 +112,14 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
 		click(robot, apply);
 		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(project)));
+		SwingUtilities.invokeAndWait(() -> project.setReadOnly(true));
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(preview.isEnabled());
+			org.junit.jupiter.api.Assertions.assertFalse(apply.isEnabled());
+			org.junit.jupiter.api.Assertions.assertFalse(findButton(dialog, UsabilityStrings.text("leveling.clear")).isEnabled());
+			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.planReadOnly")));
+		});
 	}
 
 	@Test
