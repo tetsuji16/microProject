@@ -38,6 +38,20 @@ class ValueContractTest {
 		assertThat(formatted.withFormat(7, 8, "")).isEqualTo(moved);
 	}
 
+	@Test void drawingValueSemanticsAndDiagnosticIdentity() {
+		var value = drawing(2, 4, 5);
+		assertThat(value.equals(value)).isTrue();
+		assertThat(value.equals(null)).isFalse();
+		assertThat(value.equals("drawing")).isFalse();
+		assertThat(value.withPosition(6, 7).width()).isEqualTo(4);
+		assertThat(value.withFormat(9, 10, "label").height()).isEqualTo(5);
+		assertThat(value.toString()).contains("LINE", "27", "END");
+		// Individual collisions are legal. A constant hash degenerates every document index.
+		assertThat(java.util.stream.LongStream.rangeClosed(1, 64)
+				.mapToObj(id -> drawing(id, 4, 5)).mapToInt(Object::hashCode).distinct().count())
+				.isGreaterThan(1);
+	}
+
 	@Test void invalidIdentityAndNegativeSizesAreRejected() {
 		assertThatIllegalArgumentException().isThrownBy(() -> drawing(0, 1, 1));
 		assertThatIllegalArgumentException().isThrownBy(() -> drawing(1, -1, 1));
