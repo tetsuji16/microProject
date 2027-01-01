@@ -39,23 +39,29 @@ def ci_plan(plan):
 		if name in plan and not plan[name]:
 			result[name] = ()
 		else:
-			result[name] = set(plan.get(name, ())) | {spec["example"]}
+			result[name] = set(plan.get(name, ())) | {rule["target"] for rule in examples(spec)}
 			if name == "contracts":
 				result[name] = ()
 	return result
 
 
+def examples(spec):
+	return [rule for rule in spec["rules"] if rule["kind"] == "junit"]
+
+
 def verify_examples():
 	for name, spec in SPECS.items():
 		reports = ROOT / f"modules/microproject_{name}/build/test-results/test"
-		example = spec["example"]
-		for report in reports.glob(f"TEST-{example}*.xml"):
-			if any(case.get("classname") == example and case.find("skipped") is None
-					and case.find("failure") is None and case.find("error") is None
-					for case in ET.parse(report).iter("testcase")):
-				break
-		else:
-			raise ValueError(f"Missing passing example for {name}: {example}")
+		for rule in examples(spec):
+			target, method = rule["target"], rule["method"]
+			# Parameterized and dynamic cases must include their factory name and index.
+			pattern = re.compile(re.escape(method) + r"(?:\(\)|\[\d+\](?: .*)?)")
+			cases = [case for report in reports.glob(f"TEST-{target}*.xml")
+				for case in ET.parse(report).iter("testcase")
+				if case.get("classname") == target and pattern.fullmatch(case.get("name", ""))]
+			if not any(all(case.find(tag) is None for tag in ("skipped", "failure", "error"))
+					for case in cases):
+				raise ValueError(f"Missing passing example for {name}: {target}.{method}")
 
 
 # Owned package, observable contract, required examples and related Gradle filters.
@@ -371,12 +377,34 @@ def check_contracts():
 	if modules.keys() != CONTRACTS.keys():
 		raise ValueError("Update CONTRACTS for the current modules")
 	validate_graph(CONTRACTS)
+	ids = set()
 	for name, directory in modules.items():
 		spec = SPECS[name]
 		example = directory / "src/test/java" / (spec["example"].replace(".", "/") + ".java")
 		if not example.is_file() or not all(spec[key].strip() for key in ("inputs", "outputs", "forbidden")):
 			raise ValueError(f"{name}: incomplete contract or missing example")
 		source = (directory / "build.gradle.kts").read_text(encoding="utf-8")
+		structure = "java.base" if name == "contracts" else directory.name
+		if not spec.get("rules") or spec["example"] not in {r["target"] for r in examples(spec)}:
+			raise ValueError(f"{name}: missing executable example")
+		boundaries = []
+		for rule in spec["rules"]:
+			if not rule.get("id") or rule["id"] in ids:
+				raise ValueError(f"{name}: missing or duplicate rule ID")
+			ids.add(rule["id"])
+			if rule["kind"] == "verifyArchitectureBoundaries":
+				boundaries.append(rule["target"])
+			elif rule["kind"] == "junit":
+				test = directory / "src/test/java" / (rule["target"].replace(".", "/") + ".java")
+				method = re.escape(rule["method"])
+				if not test.is_file() or not re.search(r"\b" + method + r"\s*\(", test.read_text(encoding="utf-8")):
+					raise ValueError(f"Missing method: {rule['id']}")
+			else:
+				raise ValueError(f"Unknown check: {rule['kind']}")
+		if boundaries != [structure]:
+			raise ValueError(f"{name}: missing architecture boundary for {structure}")
+		if structure == "java.base" and '"--limit-modules", "java.base"' not in source:
+			raise ValueError(f"{name}: missing java.base compiler restriction")
 		actual = set(re.findall(r'":microproject_(\w+)"', source))
 		expected, effect = CONTRACTS[name]
 		if actual != expected or not actual <= modules.keys() or not effect:
@@ -444,6 +472,7 @@ def main():
 		run = Run(ROOT)
 		args.run = True
 	if args.verify_examples:
+		check_contracts()
 		verify_examples()
 		return 0
 	filters = {}

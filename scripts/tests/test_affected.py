@@ -206,11 +206,35 @@ class ImpactTest(unittest.TestCase):
 				folder = Path(tmp, "modules", "microproject_" + module, "build/test-results/test")
 				folder.mkdir(parents=True)
 				report = folder / ("TEST-" + spec["example"] + ".xml")
-				report.write_text('<testsuite><testcase classname="' + spec["example"] + '"/></testsuite>')
+				cases = [f'<testcase classname="{rule["target"]}" name="{rule["method"]}[1] input"/>'
+					for rule in affected.examples(spec)]
+				report.write_text("<testsuite>" + "".join(cases) + "</testsuite>")
 			affected.verify_examples()
-			report.write_text('<testsuite><testcase classname="' + spec["example"] + '"><skipped/></testcase></testsuite>')
+			for bad in ("other()", affected.examples(spec)[0]["method"] + "Extra()"):
+				report.write_text(f'<testsuite><testcase classname="{spec["example"]}" name="{bad}"/></testsuite>')
+				with self.assertRaises(ValueError):
+					affected.verify_examples()
+			report.write_text("<testsuite>" + "".join(cases).replace("/>", "><skipped/></testcase>") + "</testsuite>")
 			with self.assertRaises(ValueError):
 				affected.verify_examples()
+
+	def test_executable_boundaries(self):
+		spec = affected.SPECS["contracts"]
+		rule = affected.examples(spec)[0]
+		for change in ({"id": spec["rules"][0]["id"]}, {"method": "notPresent"}, {"kind": "description"}):
+			with patch.dict(rule, change), self.assertRaises(ValueError):
+				affected.check_contracts()
+		with patch.dict(spec, {"rules": []}), self.assertRaises(ValueError):
+			affected.check_contracts()
+		original = Path.read_text
+		for extra in ('implementation(project(":microproject_ui"))', "remove-limit"):
+			def edited(path, **kwargs):
+				text = original(path, **kwargs)
+				if path.parent.name != "microproject_contracts":
+					return text
+				return text.replace("java.base", "java.desktop") if extra == "remove-limit" else text + extra
+			with patch.object(Path, "read_text", edited), self.assertRaises(ValueError):
+				affected.check_contracts()
 
 	def test_package_consumers(self):
 		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):

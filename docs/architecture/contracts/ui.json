@@ -10,5 +10,24 @@
 	"inputs": "User input and document snapshot",
 	"outputs": "Commands, notifications and Swing views",
 	"forbidden": "Commit partial edits when a cell refuses a batch",
-	"example": "com.microproject.ui.view.spreadsheet.TaskSheetBulkEditRollbackTest"
+	"example": "com.microproject.ui.view.spreadsheet.TaskSheetBulkEditRollbackTest",
+	"rules": [
+		{
+			"id": "ui.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_ui"
+		},
+		{
+			"id": "ui.aPasteWithALinkThatIsRefusedChangesNothing",
+			"kind": "junit",
+			"target": "com.microproject.ui.view.spreadsheet.TaskSheetBulkEditRollbackTest",
+			"method": "aPasteWithALinkThatIsRefusedChangesNothing"
+		},
+		{
+			"id": "ui.aPasteThatOneCellRefusesChangesNothing",
+			"kind": "junit",
+			"target": "com.microproject.ui.view.spreadsheet.TaskSheetBulkEditRollbackTest",
+			"method": "aPasteThatOneCellRefusesChangesNothing"
+		}
+	]
 }

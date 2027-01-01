@@ -3,5 +3,18 @@
 	"inputs": "Command identifiers and layout definitions",
 	"outputs": "Activation rules and ribbon model",
 	"forbidden": "Edit project data",
-	"example": "com.microproject.ribbon.RibbonActivationTest"
+	"example": "com.microproject.ribbon.RibbonActivationTest",
+	"rules": [
+		{
+			"id": "ribbon.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_ribbon"
+		},
+		{
+			"id": "ribbon.traitsDescribeWhatStaysOnScreenAfterTheClick",
+			"kind": "junit",
+			"target": "com.microproject.ribbon.RibbonActivationTest",
+			"method": "traitsDescribeWhatStaysOnScreenAfterTheClick"
+		}
+	]
 }
