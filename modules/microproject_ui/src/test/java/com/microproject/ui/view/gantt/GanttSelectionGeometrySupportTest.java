@@ -43,6 +43,8 @@ class GanttSelectionGeometrySupportTest {
 		routing.routePath(new GeneralPath(), milestoneRightEdge, 12.0d, 180.0d, 36.0d,
 			36.0d, 30.0d, 42.0d, DependencyType.FS);
 
-		assertEquals(milestoneRightEdge, routing.getFirstX(), 0.00001d);
+		// Center 100 plus half the 12-pixel selection width, independent of routing.
+		assertEquals(106.0d, milestoneRightEdge);
+		assertEquals(106.0d, routing.getFirstX());
 	}
 }
