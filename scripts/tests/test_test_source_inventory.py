@@ -108,6 +108,38 @@ class TestSourceInventoryTest(unittest.TestCase):
 				[("test", 2), ("support", 0)],
 			)
 
+	def test_cli_inventories_jqwik_methods_not_generated_inputs_or_lookalikes(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/contracts/src/test/java/p"
+			source.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			(source / "Properties.java").write_text(
+				"import net.jqwik.api.Property;\nclass Properties {\n"
+				'  @Property(tries = 300, seed = "4145")\n'
+				"  void moving(@ForAll int x, @ForAll String text) {}\n"
+				"  @net.jqwik.api.Example void example() {}\n"
+				"  @Test @Property void shared() {}\n"
+				"  @Test void ordinary() {}\n"
+				"  @Example void unrelated() {}\n"
+				"  // @net.jqwik.api.Property void commentedOut() {}\n"
+				'}', encoding="utf-8")
+			(source / "Wildcard.java").write_text(
+				"import net.jqwik.api.*; import example.Property; class Wildcard {"
+				" @Example void known() {} @Property void unrelated() {} }", encoding="utf-8")
+			(source / "Helper.java").write_text(
+				'/* import net.jqwik.api.*; */ class Helper { @Property void helper() {}'
+				' @other.Example void more() {} String s = "@net.jqwik.api.Property"; }', encoding="utf-8")
+			run = subprocess.run([sys.executable, str(REPO_ROOT / "scripts/test_source_inventory.py"),
+			                      "--repo", str(root), "--check"], capture_output=True, text=True, check=True)
+			helper, row, wildcard = json.loads(run.stdout)["sources"]
+			self.assertEqual(("test", 2, 3), (row["classification"], row["junit_annotations"], row["jqwik_annotations"]))
+			self.assertEqual([("moving", 4), ("example", 5), ("shared", 6), ("ordinary", 7)],
+			                 [(c["method"], c["line"]) for c in row["contracts"]])
+			self.assertTrue(all(c["gates"] == ["test"] for c in row["contracts"]))
+			self.assertEqual(["known"], [c["method"] for c in wildcard["contracts"]])
+			self.assertEqual("support", helper["classification"])
+
 	def test_check_rejects_duplicate_names_across_static_and_qualified_factory_calls(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)

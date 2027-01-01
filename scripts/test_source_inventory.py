@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inventory Java test sources and catch stale file paths in TEST_PLAN.md.
 
-This is a conservative audit aid: it classifies source files by visible JUnit
+This is a conservative audit aid: it classifies source files by visible Jupiter and jqwik
 annotations and validates repository-relative file paths documented inline.
 It does not infer that an assertion is meaningful or that a GUI route passed.
 """
@@ -19,6 +19,8 @@ TEST_ANNOTATION = re.compile(
     r"@\s*(?:(?:org\.junit\.jupiter\.api\.)?(?:Test|RepeatedTest|TestFactory|TestTemplate)"
     r"|(?:org\.junit\.jupiter\.params\.)?ParameterizedTest)\b"
 )
+JQWIK_ANNOTATION = re.compile(r"@\s*(?P<qualified>net\.jqwik\.api\.)?(?P<name>Property|Example)\b")
+TYPE_IMPORT = re.compile(r"\bimport\s+([\w.]+)\.(\*|Property|Example)\s*;")
 CLASS_DECLARATION = re.compile(r"\b(?:class|record|enum)\s+(\w+)")
 JUNIT_DYNAMIC_TYPE = r"org\s*\.\s*junit\s*\.\s*jupiter\s*\.\s*api\s*\.\s*DynamicTest"
 STATIC_FACTORY_IMPORT = re.compile(
@@ -45,25 +47,44 @@ DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
 METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
 
 
-def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
-    # java_views masks comments and strings without moving source offsets.
-    cases = []
+def jqwik_annotations(code: str) -> list[re.Match[str]]:
+    """Resolve jqwik's common simple annotation names without matching arbitrary @Property fields."""
+    imports = TYPE_IMPORT.findall(code)
+    wildcard = ("net.jqwik.api", "*") in imports
+    def recognized(match: re.Match[str]) -> bool:
+        name = match["name"]
+        owners = {package for package, imported in imports if imported == name}
+        return bool(match["qualified"]) or ("net.jqwik.api" in owners if owners else wildcard)
+    return [m for m in JQWIK_ANNOTATION.finditer(code) if recognized(m)]
+
+
+def contracts(source: str, searchable: str, source_set: str, stem: str,
+              annotations: list[tuple[re.Match[str], str]]) -> list[dict[str, object]]:
+    # Source contracts identify declarations, not engine executions or generated inputs.
+    by_start = {}
     previous = 0
-    for annotation in TEST_ANNOTATION.finditer(searchable):
+    for annotation, engine in sorted(annotations, key=lambda pair: pair[0].start()):
         method = METHOD.search(searchable, annotation.end())
         if not method:
+            continue
+        offset = method.start(1)
+        if offset in by_start:
+            case, engines = by_start[offset]
+            engines.add(engine)
+            if len(engines) > 1:
+                case["engines"] = sorted(engines)
             continue
         gates = ["test"] if source_set == "test" else [GUI_GATES.get(stem, "full")]
         start = searchable.rfind("}", previous, annotation.start()) + 1
         if source_set == "guiTest" and "@GuiJourney(" in searchable[max(previous, start):method.start()]:
             gates.append("smoke")
-        cases.append({
+        by_start[offset] = ({
             "method": method.group(1),
             "line": source.count("\n", 0, method.start(1)) + 1,
             "gates": gates,
-        })
+        }, {engine})
         previous = method.end()
-    return cases
+    return [case for case, _ in by_start.values()]
 
 
 def test_sources(repo: Path) -> list[dict[str, object]]:
@@ -73,7 +94,9 @@ def test_sources(repo: Path) -> list[dict[str, object]]:
         for path in sorted(modules.glob(f"*/src/{source_set}/java/**/*.java")):
             text = path.read_text(encoding="utf-8")
             searchable, comment_free = java_views(text)
-            annotations = TEST_ANNOTATION.findall(searchable)
+            junit = list(TEST_ANNOTATION.finditer(searchable))
+            jqwik = jqwik_annotations(searchable)
+            annotations = [(m, "junit-jupiter") for m in junit] + [(m, "jqwik") for m in jqwik]
             classes = CLASS_DECLARATION.findall(searchable)
             rows.append(
                 {
@@ -83,9 +106,10 @@ def test_sources(repo: Path) -> list[dict[str, object]]:
                     "classification": "test" if annotations else (
                         "diagnostic" if path.stem in DIAGNOSTICS else "support"
                     ),
-                    "contracts": contracts(text, searchable, source_set, path.stem),
+                    "contracts": contracts(text, searchable, source_set, path.stem, annotations),
                     "class_names": classes,
-                    "junit_annotations": len(annotations),
+                    "junit_annotations": len(junit),
+                    **({"jqwik_annotations": len(jqwik)} if jqwik else {}),
                 }
             )
     return rows
@@ -271,7 +295,9 @@ def build_inventory(repo: Path) -> dict[str, object]:
     incomplete = []
     for row in rows:
         names = [case["method"] for case in row["contracts"]]
-        if len(set(names)) != row["junit_annotations"]:
+        expected = row["junit_annotations"] + row.get("jqwik_annotations", 0)
+        shared = sum(len(case.get("engines", [])) - 1 for case in row["contracts"] if "engines" in case)
+        if len(set(names)) + shared != expected:
             incomplete.append(row["path"])
     resources = [
         {"path": path.relative_to(repo).as_posix(), "module": path.relative_to(repo).parts[1],

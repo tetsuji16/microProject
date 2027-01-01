@@ -90,6 +90,7 @@ python scripts/test_source_inventory.py --check --output build/audit/test-source
 担当は module、契約の識別子はリポジトリ相対パスとメソッド名の組。line から検証条件と期待値を参照する。
 support は共用コードや子プロセス、diagnostic は実行結果や画面の確認用ツール、resources は fixture を表す。
 gates は選択対象を示す。パラメーターや動的ケースはメソッドに引数番号や生成名を加えて識別する。
+jqwik のプロパティもテストとして数える。生成した入力の数ではなく、メソッドごとに 1 件を記録する。
 実行数と成否は各ゲートの XML で確認する。静的に展開できない式は unresolved_dynamic_test_name_expressions に残る。
 統合前後の対応と実行結果は[実行履歴](docs/testing/test-execution-history.md)に記録する。
 
