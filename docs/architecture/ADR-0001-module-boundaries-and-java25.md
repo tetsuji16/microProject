@@ -1,4 +1,4 @@
-# ADR-0001: Seven-module boundary and Java 25 baseline
+# ADR-0001: Eight-module boundary and Java 25 baseline
 
 - Status: Accepted
 - Date: 2026-09-12
@@ -7,13 +7,13 @@
 
 The repository has accumulated documentation that described an earlier
 six-module layout and a Java 21 packaging baseline. The current Gradle build
-uses seven `microproject_*` subprojects, and the root build compiles against the
+uses eight `microproject_*` subprojects, and the root build compiles against the
 Java 25 API level. Documentation drift makes dependency-boundary reviews and
 release troubleshooting unreliable.
 
 ## Decision
 
-`settings.gradle.kts` is the source of truth for the seven production modules:
+`settings.gradle.kts` is the source of truth for the eight production modules:
 
 1. `microproject_contrib`
 2. `microproject_core`
@@ -22,6 +22,9 @@ release troubleshooting unreliable.
 5. `microproject_exchange`
 6. `microproject_reports`
 7. `microproject_ribbon`
+8. `microproject_contracts`
+
+The contracts module has no production dependencies beyond java.base. Core exposes these value types through its API. Keep existing package names for binary compatibility.
 
 `microproject_bootstrap` was removed after this ADR was first accepted; its
 startup code lives in `microproject_ui`.

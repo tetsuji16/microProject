@@ -400,7 +400,8 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
         val root = rootDirectory.get().asFile
         val expectedProjectDependencies = mapOf<String, Set<String>>(
             "microproject_contrib" to emptySet(),
-            "microproject_core" to setOf("microproject_contrib"),
+            "microproject_contracts" to emptySet(),
+            "microproject_core" to setOf("microproject_contrib", "microproject_contracts"),
             "microproject_application" to setOf("microproject_core"),
             "microproject_exchange" to setOf("microproject_contrib", "microproject_core"),
             "microproject_reports" to setOf("microproject_contrib", "microproject_core"),
@@ -446,7 +447,8 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
             // contrib exposes only com.microproject.contrib/org.jdesktop APIs;
             // third-party implementation details must not leak to consumers.
             "microproject_contrib" to emptySet(),
-            "microproject_core" to emptySet(),
+            "microproject_contracts" to emptySet(),
+            "microproject_core" to setOf(":microproject_contracts"),
             "microproject_application" to emptySet(),
             "microproject_exchange" to emptySet(),
             "microproject_reports" to emptySet(),
@@ -890,6 +892,7 @@ abstract class VerifyNamingConventionsTask : DefaultTask() {
         val expectedModules = setOf(
             "microproject_contrib",
             "microproject_core",
+            "microproject_contracts",
             "microproject_application",
             "microproject_ui",
             "microproject_exchange",
@@ -898,7 +901,7 @@ abstract class VerifyNamingConventionsTask : DefaultTask() {
         )
         val configuredModules = modulePaths.get().keys
         require(configuredModules == expectedModules) {
-            "Naming policy requires exactly the seven microproject_* modules. " +
+            "Naming policy requires exactly the eight microproject_* modules. " +
                 "configured=${configuredModules.sorted()}, expected=${expectedModules.sorted()}"
         }
         require(rootProjectName.get() == "microproject") {

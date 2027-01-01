@@ -58,6 +58,8 @@ format changed.
 
 ## Other modules
 
+- `microproject_contracts`: immutable boundary types only. Their existing packages are shared with core and UI.
+
 - `microproject_application`: `application` coordinates document open/save and application workflows.
 - `microproject_contrib`: `contrib`, `contrib.calendar` contain bundled compatibility code.
 - `microproject_exchange`: `exchange`, `exchange.converter`, `exchange.mpx`, `exchange.mpxj`, `exchange.serialize`, `exchange.xlsx` implement external formats, serialization and related conversions.

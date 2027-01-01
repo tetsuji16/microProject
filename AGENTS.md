@@ -25,7 +25,7 @@ This file holds the rules that apply to every task. Open the others when the tas
 
 ## Code
 
-Modules live in `modules/microproject_*`: `core` (scheduling, model), `application` (open/save workflows, file policy), `exchange` (MPO/MPP/POD/XML/XLSX), `ui` (Swing), `ribbon` (ribbon model, command IDs), `reports`, `contrib` (bundled third-party code). Put behavior in the module that owns it and keep the Gradle dependency direction. Package responsibilities: `docs/architecture/package-layout.md`.
+Modules live in `modules/microproject_*`: `contracts` (independent values), `core` (scheduling, model), `application` (open/save workflows, file policy), `exchange` (MPO/MPP/POD/XML/XLSX), `ui` (Swing), `ribbon` (ribbon model, command IDs), `reports`, `contrib` (bundled third-party code). Put behavior in the module that owns it and keep the Gradle dependency direction. Package responsibilities: `docs/architecture/package-layout.md`.
 
 - `.editorconfig` applies: UTF-8, **CRLF**, tabs (YAML: 2 spaces, properties: 4 spaces). New files carry the MIT header with `Copyright (c) 2026 microProject`. The ledger `docs/legal/license-provenance.csv` is updated before a release, not in each PR. Only a PR that adds third-party code records it at once: commit, run `python scripts/license_audit.py --update-paths`, and commit the ledger; `build` checks `modules/microproject_contrib`.
 - New code uses `com.microproject`. Old `projectlibre` names remain only where persisted files need them, listed in `docs/architecture/legacy-name-allowlist.tsv`; do not widen that list. `verifyNamingConventions` and `verifyArchitectureBoundaries` enforce this.
