@@ -21,6 +21,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -37,6 +39,9 @@ jobs:
       matrix:
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.runner_os)) || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      MATRIX_OS: ${{ matrix.os }}
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') && 100 || 60 }}
 
     steps:
@@ -86,15 +91,24 @@ jobs:
 
       - name: Build and test selected modules with contract examples
         if: github.event_name == 'pull_request' && !contains(github.event.pull_request.body, '<!-- full-unit-suite -->') && !contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->')
-        run: python scripts/affected.py --base HEAD^1 --ci
+        run: python scripts/affected.py --base HEAD^1 --ci --record-plan
+
+      - name: Record explicit full PR plan
+        if: github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '<!-- full-unit-suite -->') || contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->'))
+        run: python scripts/affected.py --full-plan ${{ runner.os == 'Windows' && 'Asia/Tokyo' || runner.os == 'macOS' && 'America/Los_Angeles' || 'UTC' }}
 
       - name: Build and test with Gradle
         if: github.event_name != 'pull_request' || contains(github.event.pull_request.body, '<!-- full-unit-suite -->') || contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->')
         run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}" ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') && '--info' || '' }}
 
+      - name: Record executed PR classes
+        if: always() && github.event_name == 'pull_request' && hashFiles('build/audit/selection.json') != ''
+        run: python scripts/affected.py --record-classes
+
       - name: Compare selection with Gradle unit results
         if: always() && github.event_name == 'push'
         env:
+          GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: python scripts/affected.py --base "$BEFORE" --audit >> "$GITHUB_STEP_SUMMARY"
 
@@ -209,7 +223,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gradle-test-evidence-${{ github.run_id }}-${{ matrix.os }}
+          name: gradle-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
           if-no-files-found: warn
           path: |
             modules/**/build/reports/tests/test
@@ -217,6 +231,7 @@ jobs:
             modules/microproject_contracts/build/reports/jacoco
             modules/**/build/reports/spotbugs
             modules/**/build/test-results/test
+            build/audit/selection.json
             build/audit/test-source-inventory.json
             build/audit/exchange-repeat/
 

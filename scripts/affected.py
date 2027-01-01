@@ -3,6 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Select local Gradle unit tests. CI still runs all required checks."""
 import argparse
+import hashlib
+import io
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -237,32 +240,116 @@ def check_examples():
 			raise ValueError(f"{owner}: missing contract tests {sorted(missing)}")
 
 
-def audit(plan):
-	reports = failures = missed = total = chosen = 0
-	seconds = selected_seconds = 0.0
+def revision(ref):
+	return git("rev-parse", ref).decode().strip()
+
+
+def evidence():
+	return ROOT / "build/audit/selection.json"
+
+
+def save_plan(plan, tasks, reason, zone):
+	path = evidence()
+	path.parent.mkdir(parents=True, exist_ok=True)
+	data = dict(base=revision("HEAD^1"), head=revision("HEAD^2"), tree=revision("HEAD^{tree}"),
+		pr=os.environ["PR_NUMBER"], os=os.environ["RUNNER_OS"], zone=zone,
+		run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+		selector=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+		tasks=tasks, filters={k: sorted(v) for k, v in plan.items()}, reason=reason)
+	path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def results():
 	for report in (ROOT / "modules").glob("microproject_*/build/test-results/test/TEST-*.xml"):
 		module = report.parents[3].name.removeprefix("microproject_")
-		reports += 1
 		for case in ET.parse(report).iter("testcase"):
-			name = case.get("classname", "")
-			included = module in plan and covered(plan[module], name)
-			total += 1
-			elapsed = float(case.get("time") or 0)
-			seconds += elapsed
-			if included:
-				chosen += 1
-				selected_seconds += elapsed
-			if case.find("failure") is None and case.find("error") is None:
-				continue
+			if case.find("skipped") is None:
+				yield module, case.get("classname", ""), case
+
+
+def record_classes():
+	data = json.loads(evidence().read_text(encoding="utf-8"))
+	data["classes"] = sorted({(m, n) for m, n, _ in results()})
+	evidence().write_text(json.dumps(data), encoding="utf-8")
+
+
+def api(endpoint):
+	return subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{endpoint}"],
+		timeout=90)
+
+
+def merged_plan(before):
+	sha = revision("HEAD")
+	if revision("HEAD^1") != before:
+		raise ValueError("multiple commits")
+	pr, = [p for p in json.loads(api(f"commits/{sha}/pulls"))
+		if p["merged_at"] and p["merge_commit_sha"] == sha]
+	head = pr["head"]["sha"]
+	runs = json.loads(api(f"actions/workflows/build.yml/runs?event=pull_request&head_sha={head}"))
+	run = max((r for r in runs["workflow_runs"] if any(
+		p["number"] == pr["number"] for p in r["pull_requests"])), key=lambda r: r["id"])
+	if run["conclusion"] != "success":
+		raise ValueError("incomplete build")
+	run_id = run["id"]
+	name = f"gradle-test-evidence-{run_id}-{run['run_attempt']}-{os.environ['MATRIX_OS']}"
+	artifact, = json.loads(api(f"actions/runs/{run_id}/artifacts?name={name}"))["artifacts"]
+	with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
+		info = archive.getinfo("build/audit/selection.json")
+		if info.file_size > 4000000:
+			raise ValueError("oversized plan")
+		data = json.loads(archive.read(info))
+	return validate_plan(data, dict(pr=str(pr["number"]), head=head, base=before,
+		tree=revision("HEAD^{tree}"), os=os.environ["RUNNER_OS"], run=str(run_id),
+		attempt=str(run["run_attempt"])))
+
+
+def validate_plan(data, expected):
+	if any(data[k] != v for k, v in expected.items()) or not data["classes"]:
+		raise ValueError("missing or mismatched PR evidence")
+	plan = data["filters"]
+	if set(plan) != set(CONTRACTS) or not all(isinstance(v, list) and
+			all(isinstance(p, str) for p in v) for v in plan.values()):
+		raise ValueError("invalid filters")
+	return plan, {(m, n) for m, n in data["classes"]}
+
+
+def compare(before):
+	try:
+		plan, executed = merged_plan(before)
+	except (OSError, subprocess.SubprocessError, LookupError, ValueError, TypeError, zipfile.BadZipFile):
+		print("No comparison possible: no matching PR evidence.")
+		plan, executed = None, None
+	return audit(plan, executed)
+
+
+def audit(plan, executed=None):
+	failures = missed = total = chosen = 0
+	missing = set()
+	seconds = selected_seconds = 0.0
+	for module, name, case in results():
+		included = plan is not None and module in plan and covered(plan[module], name)
+		total += 1
+		elapsed = float(case.get("time") or 0)
+		seconds += elapsed
+		if included:
+			chosen += 1
+			selected_seconds += elapsed
+			if executed is not None and (module, name) not in executed:
+				missing.add((module, name))
+		if case.find("failure") is not None or case.find("error") is not None:
 			failures += 1
-			if not included:
+			if plan is not None and not included:
 				missed += 1
 				print(f"Outside selection: {module} {name!r}")
-	print(f"XML reports: {reports}, failures: {failures}, outside selection: {missed}")
+	print(f"Full suite failures: {failures}")
+	if not total or plan is None:
+		print("No comparison possible.")
+		return int(not total or bool(failures))
+	for module, name in sorted(missing):
+		print(f"Selected but not run: {module} {name!r}")
+	print(f"Outside selection: {missed}, selected but not run: {len(missing)}")
 	print(f"Selected {chosen}/{total} cases, cumulative test time {selected_seconds:.2f}/{seconds:.2f}s")
-	if not reports:
-		print("No comparison possible. Check the Gradle build.")
-	return int(bool(missed or not reports))
+	return int(bool(missed or missing))
 
 
 def tasks_for(plan):
@@ -329,11 +416,22 @@ def main():
 	mode.add_argument("--ci", action="store_true", help="Build, install and run selected tests with contracts")
 	mode.add_argument("--verify-examples", action="store_true")
 	mode.add_argument("--run", action="store_true")
+	mode.add_argument("--record-classes", action="store_true")
+	mode.add_argument("--full-plan", metavar="ZONE")
 	mode.add_argument("--audit", action="store_true", help="Compare committed changes with full CI XML")
+	parser.add_argument("--record-plan", action="store_true")
 	parser.add_argument("--modules", action="store_true", help="Disable feature narrowing")
 	parser.add_argument("--summary", action="store_true", help="Run with compact diagnostics and local logs")
 	args = parser.parse_args()
 	run = None
+	if args.audit:
+		return compare(args.base)
+	if args.record_classes:
+		record_classes()
+		return 0
+	if args.full_plan:
+		save_plan(dict.fromkeys(CONTRACTS, ()), ["build", "installDist"], "explicit full suite", args.full_plan)
+		return 0
 	if args.summary:
 		if args.audit or args.verify_examples:
 			parser.error("--summary requires a test run")
@@ -368,8 +466,6 @@ def main():
 			module, package = owner.split("/", 1)
 			if any(f"/{package}/" in path for path in paths):
 				print(effect, *examples)
-	if args.audit:
-		return audit(ci_plan(plan))
 	if args.ci:
 		plan = ci_plan(plan)
 	if not run:
@@ -382,6 +478,8 @@ def main():
 	if args.ci:
 		zone = "Asia/Tokyo" if os.name == "nt" else "UTC"
 		tasks = ["build", "installDist", "--console=plain", "-PtestTimeZone=" + zone] + tasks
+		if args.record_plan:
+			save_plan(plan, tasks, "feature/package" if filters else reason, zone)
 	command = gradle() + tasks
 	if run:
 		return run.execute(command, plan)
