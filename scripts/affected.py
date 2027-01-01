@@ -192,10 +192,14 @@ def merge_bytecode(plan, paths, reports):
 	return result
 
 
-def with_bytecode(plan, paths, selected, compile_first):
+def with_bytecode(plan, paths, selected, compile_first, run=None):
 	if compile_first:
 		command = gradle() + [f":microproject_{name}:testClasses" for name in sorted(selected)]
-		if subprocess.call(command, cwd=ROOT):
+		if run:
+			code = run.execute(command, {})
+			if code:
+				raise SystemExit(code)
+		elif subprocess.call(command, cwd=ROOT):
 			raise ValueError("Could not compile classes for impact analysis")
 	reports = {}
 	for module in sorted(selected):
@@ -327,7 +331,18 @@ def main():
 	mode.add_argument("--run", action="store_true")
 	mode.add_argument("--audit", action="store_true", help="Compare committed changes with full CI XML")
 	parser.add_argument("--modules", action="store_true", help="Disable feature narrowing")
+	parser.add_argument("--summary", action="store_true", help="Run with compact diagnostics and local logs")
 	args = parser.parse_args()
+	run = None
+	if args.summary:
+		if args.audit or args.verify_examples:
+			parser.error("--summary requires a test run")
+		if __package__:
+			from .gradle_summary import Run
+		else:
+			from gradle_summary import Run
+		run = Run(ROOT)
+		args.run = True
 	if args.verify_examples:
 		verify_examples()
 		return 0
@@ -342,12 +357,13 @@ def main():
 		elif not args.modules:
 			filters = feature_plan(paths) or package_plan(paths, selected)
 			if filters:
-				filters = with_bytecode(filters, paths, selected, args.ci or args.run)
+				filters = with_bytecode(filters, paths, selected, args.ci or args.run, run)
 	except (OSError, ValueError, subprocess.CalledProcessError) as error:
 		selected, reason = set(CONTRACTS), f"cannot determine impact: {error}"
 	plan = filters or dict.fromkeys(selected, ())
-	print("Feature or package selection" if filters else reason)
-	if filters:
+	if not run:
+		print("Feature or package selection" if filters else reason)
+	if filters and not run:
 		for owner, effect, examples, _ in FEATURES.values():
 			module, package = owner.split("/", 1)
 			if any(f"/{package}/" in path for path in paths):
@@ -356,8 +372,9 @@ def main():
 		return audit(ci_plan(plan))
 	if args.ci:
 		plan = ci_plan(plan)
-	for name in sorted(plan):
-		print(name, CONTRACTS[name][1])
+	if not run:
+		for name in sorted(plan):
+			print(name, CONTRACTS[name][1])
 	if not plan:
 		print("No changes. No tests executed.")
 		return 0
@@ -366,6 +383,8 @@ def main():
 		zone = "Asia/Tokyo" if os.name == "nt" else "UTC"
 		tasks = ["build", "installDist", "--console=plain", "-PtestTimeZone=" + zone] + tasks
 	command = gradle() + tasks
+	if run:
+		return run.execute(command, plan)
 	print(" ".join(f'"{arg}"' if "*" in arg else arg for arg in command), flush=True)
 	return subprocess.call(command, cwd=ROOT) if args.run or args.ci else 0
 
