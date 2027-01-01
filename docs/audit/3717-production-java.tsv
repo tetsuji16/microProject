@@ -11,6 +11,10 @@ modules/microproject_application/src/main/java/com/microproject/application/Rece
 modules/microproject_application/src/main/java/com/microproject/application/ReportExportWorkflow.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_application/src/main/java/com/microproject/application/ReportWorkflow.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_application/src/main/java/com/microproject/application/TemporaryWorkspace.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ccpm/src/main/java/com/microproject/ccpm/BufferMath.java	0	0	RETAIN	detached-ccpm-buffer	#3717
+modules/microproject_contracts/src/main/java/com/microproject/model/gantt/GanttDrawing.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_contracts/src/main/java/com/microproject/schedule/ccpm/CriticalChainManagementFields.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_contracts/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskCommandResult.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_contrib/src/main/java/com/microproject/contrib/ClassResolverFilter.java	0	0	DECISION_PENDING	script-registration	
 modules/microproject_contrib/src/main/java/com/microproject/contrib/calendar/CalendarRanges.java	0	0	RETAIN	calendar-ranges	#3718
 modules/microproject_contrib/src/main/java/com/microproject/contrib/calendar/CalendarRenderingSupport.java	0	0	RETAIN	shared-calendar-display	
@@ -28,7 +32,7 @@ modules/microproject_core/src/main/java/com/microproject/algorithm/IntervalGener
 modules/microproject_core/src/main/java/com/microproject/algorithm/IntervalValue.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/algorithm/Merge.java	1	225	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/algorithm/Query.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/algorithm/RangeIntervalGenerator.java	1	209	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/algorithm/RangeIntervalGenerator.java	1	70	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/algorithm/ReverseQuery.java	1	161	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/algorithm/SelectFrom.java	1	121	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/algorithm/TimeIteratorGenerator.java	1	92	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -60,7 +64,7 @@ modules/microproject_core/src/main/java/com/microproject/command/Command.java	0	
 modules/microproject_core/src/main/java/com/microproject/command/UpdateProjectCommand.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/configuration/CalculationPreference.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/configuration/ChartDefinition.java	1	175	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/configuration/CircularDependencyException.java	1	68	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/configuration/CircularDependencyException.java	1	55	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/configuration/Configuration.java	1	155	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/configuration/ConfigurationReader.java	1	67	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/configuration/Dictionary.java	1	147	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -112,6 +116,7 @@ modules/microproject_core/src/main/java/com/microproject/datatype/DurationFormat
 modules/microproject_core/src/main/java/com/microproject/datatype/Hyperlink.java	1	104	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/datatype/ImageLink.java	1	283	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/datatype/Money.java	1	306	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/datatype/NumberText.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/datatype/PercentFormat.java	1	53	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/datatype/Rate.java	1	161	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/datatype/RateFormat.java	1	87	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -150,6 +155,7 @@ modules/microproject_core/src/main/java/com/microproject/field/Range.java	1	94	U
 modules/microproject_core/src/main/java/com/microproject/field/Select.java	1	149	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/field/SelectOption.java	1	125	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/field/StaticSelect.java	1	62	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/field/SummaryFieldValue.java	0	0	RETAIN	field summary conversion	#3755
 modules/microproject_core/src/main/java/com/microproject/formula/Formula.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/formula/FormulaClass.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/formula/FormulaFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -186,10 +192,10 @@ modules/microproject_core/src/main/java/com/microproject/job/JobQueueUiServices.
 modules/microproject_core/src/main/java/com/microproject/job/JobRunnable.java	1	180	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/job/Mutex.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/Allocation.java	1	73	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/assignment/Assignment.java	3	507	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/assignment/Assignment.java	3	409	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentCalendarNotifications.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentCalendarSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentDetail.java	1	271	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentDetail.java	1	257	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentEntry.java	1	137	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentFormat.java	1	162	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/AssignmentImportedProfile.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -205,7 +211,7 @@ modules/microproject_core/src/main/java/com/microproject/model/assignment/HasTim
 modules/microproject_core/src/main/java/com/microproject/model/assignment/OrdinaryAssignmentReplacement.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/RequestDemandType.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/SplitPositions.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/assignment/TimeDistributedConstants.java	1	512	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/assignment/TimeDistributedConstants.java	1	508	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/assignment/TimeDistributedDataConsolidator.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/TimeDistributedFieldVisibility.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/assignment/TimeDistributedFields.java	1	158	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -268,7 +274,7 @@ modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkRang
 modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkWeek.java	1	135	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkWeekPeriod.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkingCalendar.java	1	265	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkingHours.java	1	266	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/calendar/WorkingHours.java	1	221	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/costing/Accrual.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/costing/BasicEarnedValueFields.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/costing/Cost.java	1	77	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -301,12 +307,11 @@ modules/microproject_core/src/main/java/com/microproject/model/format/SheetColum
 modules/microproject_core/src/main/java/com/microproject/model/format/SheetTextFormat.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/format/SheetTextStyleCategory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/format/SheetTextStyles.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/gantt/GanttDrawing.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/gantt/GanttDrawings.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/key/HasCommonKeyImpl.java	1	201	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/key/HasId.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/key/HasKey.java	1	66	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/key/HasKeyImpl.java	2	143	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/key/HasKeyImpl.java	2	132	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/key/HasName.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/key/HasUniqueIdImpl.java	1	61	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/key/uniqueid/UniqueIdException.java	1	69	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -314,8 +319,9 @@ modules/microproject_core/src/main/java/com/microproject/model/resource/BookingT
 modules/microproject_core/src/main/java/com/microproject/model/resource/EnterpriseResource.java	6	350	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/resource/Resource.java	1	58	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/resource/ResourceFieldMutationService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/resource/ResourceImpl.java	1	897	DECISION_PENDING	resource-facade	
+modules/microproject_core/src/main/java/com/microproject/model/resource/ResourceImpl.java	1	897	DECISION_PENDING	recheck changed file: resource-facade	-
 modules/microproject_core/src/main/java/com/microproject/model/resource/ResourceLevelingService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/resource/ResourceNameCommand.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/resource/ResourcePeriodUtilization.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/resource/ResourcePool.java	2	181	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/resource/ResourcePoolFactory.java	1	96	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -330,19 +336,23 @@ modules/microproject_core/src/main/java/com/microproject/model/snapshot/Snapshot
 modules/microproject_core/src/main/java/com/microproject/model/snapshot/Snapshottable.java	1	62	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/snapshot/SnapshottableImpl.java	1	245	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/AccessControlPolicy.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/task/AggregateActualWork.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/task/AllocationSnapshotEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/BaselineRollupOptions.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/BelongsToDocument.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/BulkScheduleBuilder.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/CommandRollback.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/task/DailyWorkPlanner.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/task/DefaultProjectRoleManager.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/DefaultSubProj.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/DefaultSubprojectHandler.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/task/DirectSharedPoolClose.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/task/ExternalTaskManager.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/FixedCostAccrualCalculator.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/HasNotes.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/HasPriority.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/HasProject.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/task/ImportedBaselinePeriod.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/task/LinkedSubprojectPathPolicy.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/LocalProjectClose.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/LocalProjectFileAdmission.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -376,7 +386,7 @@ modules/microproject_core/src/main/java/com/microproject/model/task/SubprojectRe
 modules/microproject_core/src/main/java/com/microproject/model/task/SummaryActualDateSpan.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/SummaryEnvelope.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/SummaryEnvelopePart.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/model/task/Task.java	3	429	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/task/Task.java	3	396	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/model/task/TaskAssignmentRollup.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/TaskBackup.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/task/TaskDurationBatchService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -404,6 +414,7 @@ modules/microproject_core/src/main/java/com/microproject/model/time/ImmutableInt
 modules/microproject_core/src/main/java/com/microproject/model/time/Interval.java	1	108	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/time/MutableHasStartAndEnd.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/model/time/MutableInterval.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/model/workboard/WorkBoardData.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/node/GroupNodeImpl.java	1	66	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/node/LazyParent.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/node/Node.java	1	89	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -566,9 +577,14 @@ modules/microproject_core/src/main/java/com/microproject/schedule/TimeSheetSched
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/BufferHistoryState.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainBufferHistory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainBufferHistoryService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainManagementSnapshot.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainPlanEligibility.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainReplay.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainReportService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/CriticalChainService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/DurationCompressionPlan.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/FrozenCalendar.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_core/src/main/java/com/microproject/schedule/ccpm/PlanGenerations.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/CriticalPath.java	1	156	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/CriticalPathFields.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/HasSentinels.java	1	59	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -628,9 +644,9 @@ modules/microproject_core/src/main/java/com/microproject/undo/DependencyDeletion
 modules/microproject_core/src/main/java/com/microproject/undo/DependencySetFieldsEdit.java	1	115	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/EditListener.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/EditSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/undo/FieldEdit.java	1	142	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/undo/FieldEdit.java	1	68	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/undo/GanttDrawingEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/undo/ModelFieldEdit.java	1	67	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/undo/ModelFieldEdit.java	1	68	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/undo/NodeCreationEdit.java	1	75	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/NodeDeletionEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/NodeImplChangeAndValueSetEdit.java	1	141	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -640,6 +656,7 @@ modules/microproject_core/src/main/java/com/microproject/undo/NodePasteEdit.java
 modules/microproject_core/src/main/java/com/microproject/undo/NodeRelocationEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/NodeUndoInfo.java	1	126	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/ProjectStartDateEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_core/src/main/java/com/microproject/undo/ResourceFieldHistoryOwnership.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_core/src/main/java/com/microproject/undo/ScheduleBackupEdit.java	1	81	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/ScheduleEdit.java	1	74	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/undo/SplitEdit.java	1	66	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -654,7 +671,7 @@ modules/microproject_core/src/main/java/com/microproject/util/Alert.java	0	0	UNR
 modules/microproject_core/src/main/java/com/microproject/util/AlertPresenter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/util/BrowserControl.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/util/ClassLoaderUtils.java	1	74	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_core/src/main/java/com/microproject/util/ClassUtils.java	1	91	MIXED	summary-conversion	#3755
+modules/microproject_core/src/main/java/com/microproject/util/ClassUtils.java	1	89	MIXED	field summary conversion moved; remaining utilities not assessed	#3755
 modules/microproject_core/src/main/java/com/microproject/util/DateTime.java	2	141	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/util/DebugUtils.java	1	71	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/util/DeferredEventBatch.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -706,7 +723,7 @@ modules/microproject_core/src/main/java/com/microproject/view/configuration/Spre
 modules/microproject_core/src/main/java/com/microproject/view/configuration/SpreadSheetFieldArray.java	1	212	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/view/configuration/TexturedShape.java	1	135	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/view/configuration/shape/Colors.java	1	1664	MIXED	stable-drawing-data	
-modules/microproject_core/src/main/java/com/microproject/view/configuration/shape/PredefinedPaint.java	1	154	REWRITE	paint-mask	#3752
+modules/microproject_core/src/main/java/com/microproject/view/configuration/shape/PredefinedPaint.java	1	131	RETAIN	immutable paint-mask	#3752
 modules/microproject_core/src/main/java/com/microproject/view/configuration/shape/PredefinedShape.java	1	1136	MIXED	stable-drawing-data	
 modules/microproject_core/src/main/java/com/microproject/view/configuration/shape/PredefinedStroke.java	1	105	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_core/src/main/java/com/microproject/view/network/PertManualPositions.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -763,6 +780,8 @@ modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoMppReso
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoNativeOrigin.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoOperationState.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoPartialApplyException.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoPlanGenerationsJson.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoPlanIdentities.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoProjectArtifactLifecycleAdapter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoProjectFields.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoProjectNotes.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -782,6 +801,7 @@ modules/microproject_exchange/src/main/java/com/microproject/exchange/MspdiProje
 modules/microproject_exchange/src/main/java/com/microproject/exchange/PodXmlRecovery.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/SerializedProjectXml.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_exchange/src/main/java/com/microproject/exchange/WorkBoardCodec.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_exchange/src/main/java/com/microproject/exchange/XlsxExportPreflight.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/converter/type/DateHoursMinsConverter.java	1	68	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/converter/type/DateUTCConverter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -862,7 +882,8 @@ modules/microproject_exchange/src/main/java/com/microproject/exchange/serialize/
 modules/microproject_exchange/src/main/java/com/microproject/exchange/xlsx/MicroProjectXlsxReader.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/xlsx/MicroProjectXlsxWriter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_exchange/src/main/java/com/microproject/exchange/xlsx/XlsxFormatIdentifiers.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_reports/src/main/java/com/microproject/reports/adapter/DataSource.java	1	86	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_gantt_geometry/src/main/java/com/microproject/gantt/geometry/MilestoneBounds.java	0	0	RETAIN	milestone-selection-bounds	#3717
+modules/microproject_reports/src/main/java/com/microproject/reports/adapter/DataSource.java	1	64	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_reports/src/main/java/com/microproject/reports/adapter/DataSourceProvider.java	1	182	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_reports/src/main/java/com/microproject/reports/adapter/DecoratedField.java	0	0	RETAIN	report-metadata	
 modules/microproject_reports/src/main/java/com/microproject/reports/adapter/ReportDataSource.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -885,6 +906,7 @@ modules/microproject_ribbon/src/main/java/com/microproject/ribbon/RibbonControlK
 modules/microproject_ribbon/src/main/java/com/microproject/ribbon/RibbonIconRegistry.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ribbon/src/main/java/com/microproject/ribbon/RibbonTheme.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ribbon/src/main/java/com/microproject/ribbon/SwingRibbonModel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_task_commands/src/main/java/com/microproject/task/commands/PastePreflight.java	0	0	RETAIN	paste-refusal-precedence	#3717
 modules/microproject_ui/src/main/java/com/microproject/ui/app/Main.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/app/RuntimeErrorLogging.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/command/SelectionSnapshot.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -918,7 +940,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/dialog/GridlinesDialog
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/HelpDialog.java	1	67	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/InformationDialog.java	1	146	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/LicenseDialog.java	1	57	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/dialog/LocaleDialog.java	1	393	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/dialog/LocaleDialog.java	1	317	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/MoveProjectDialog.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/PageSetupDialog.java	1	69	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/PlanItemNavigator.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -964,7 +986,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/dialog/ViewSettingsSta
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/WelcomeDialog.java	1	82	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/XbsDependencyDialog.java	2	151	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/AssignmentDialog.java	2	209	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/AssignmentEntryPane.java	1	232	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/AssignmentEntryPane.java	1	138	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/CommonAssignmentDialog.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/DialogEntrySpreadSheet.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/assignment/ReplaceAssignmentDialog.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -986,7 +1008,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/ExtDateFie
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/FieldChangeListener.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/FieldComponentMap.java	1	77	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/FieldVerifier.java	1	102	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/FixedSizeFilter.java	1	201	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/FixedSizeFilter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/LinkLabel.java	1	222	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/LookupField.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/dialog/util/MicroProjectDateField.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -997,11 +1019,16 @@ modules/microproject_ui/src/main/java/com/microproject/ui/export/ExportJobSchedu
 modules/microproject_ui/src/main/java/com/microproject/ui/export/ExportTarget.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/GraphPdfGraphics.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/ImageExport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/export/PagePaintOutputStream.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/export/PageableExportJob.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/PageablePdfWriter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/PageablePngWriter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/PdfCffIdentity.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/export/ReportPdfDestination.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/export/ReportPdfGraphics.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/export/ReportPdfPublicationFailure.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/export/SwingExportFileChooser.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/export/UnsupportedReportPdfGlyph.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/export/svg/GanttSVGRenderer.java	1	303	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/svg/NetworkSVGRenderer.java	2	159	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/export/svg/SVGRenderer.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1021,11 +1048,11 @@ modules/microproject_ui/src/main/java/com/microproject/ui/frame/DependencyWarnin
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DesktopBrowserLauncher.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DesktopProjectOpenQueue.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentCloseCommands.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentFrame.java	1	215	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentFrame.java	1	117	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentGeneration.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentOpenCommands.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentSaveCommands.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentSelectedEvent.java	1	248	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentSelectedEvent.java	1	188	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentShortcuts.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentStatusBar.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentTitles.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1108,7 +1135,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/layout/FormRowBuilder.
 modules/microproject_ui/src/main/java/com/microproject/ui/layout/FormSpec.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/layout/GridBagSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/BatikActionMapAdapter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/ExtButtonFactory.java	1	82	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/ExtButtonFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/ExtMenuFactory.java	1	69	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/ExtToolBarFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/FileWideShortcuts.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1116,21 +1143,21 @@ modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuActionConstan
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuActionMapSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuActionsMap.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuLookupSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuManager.java	1	72	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuManager.java	1	63	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuRibbonCommandSource.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/MenuTextKeys.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/ProjectMenuActionMap.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/ShortcutHints.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ActionMap.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ButtonFactory.java	1	182	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ButtonFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/JComponentModifier.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/JToolbarButton.java	1	104	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/JToolbarSeparator.java	1	152	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/MenuFactory.java	1	887	REWRITE	menu-accelerator	#3759
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/MenuFactory.java	1	255	INTEGRATED	validated Swing menu-accelerator	#3759
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/MissingListenerException.java	1	88	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ResourceFormatException.java	1	88	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ResourceManager.java	4	218	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ToolBarFactory.java	3	108	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ResourceManager.java	1	111	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/menu/resource/ToolBarFactory.java	1	53	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/print/BackstagePrintPreviewPanel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/DocumentPrintable.java	1	273	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/ExtendedPrintService.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1139,19 +1166,21 @@ modules/microproject_ui/src/main/java/com/microproject/ui/print/FooterRenderer.j
 modules/microproject_ui/src/main/java/com/microproject/ui/print/GraphPageable.java	1	123	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/MicroProjectPrintService.java	1	210	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PDFPrintService.java	1	219	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/print/PageSetup.java	1	935	REWRITE	print-margin-policy	#1688 #1696 #3767
+modules/microproject_ui/src/main/java/com/microproject/ui/print/PageSetup.java	1	407	INTEGRATED	fixed paper-margin normalization	#3767
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PageSizes.java	1	219	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PreviewPaper.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintDocument.java	2	347	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintDocumentFactory.java	1	185	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintDocumentFactory.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintPreviewFrame.java	1	461	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintRenderThread.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/print/PrintSettingsManager.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/ReportPageable.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/print/ViewPrintable.java	1	71	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/print/ViewPrintable.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/print/ViewPrintableParams.java	1	57	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/print/ViewPrintableParamsImpl.java	1	240	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/privacy/PrivacyDisplayMode.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/report/ReportPreview.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/report/ReportTableStyleEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/report/ReportView.java	1	120	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/ribbon/CollapsedGroupPopupOpen.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/ribbon/DocumentFocusReturn.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1197,6 +1226,9 @@ modules/microproject_ui/src/main/java/com/microproject/ui/shell/OfficeChromePane
 modules/microproject_ui/src/main/java/com/microproject/ui/shell/OfficeChromeTitleBinding.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/shell/WindowBoundsSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/shell/WindowShellInstaller.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/taskboard/TaskBoard.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/taskboard/TaskBoardDialog.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/taskboard/TaskBoardEdit.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/theme/ColumnSelectionIcon.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/theme/ContentScrollPaneBorder.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/theme/LafManager.java	1	68	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1229,6 +1261,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/util/FlatUiTheme.java	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/FontUtil.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/GanttColorPalette.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/GanttProgress.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/util/LocaleOrientation.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/util/MicrosoftProjectGanttPalette.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/MicrosoftProjectGanttTheme.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/NativeFileDialogs.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1242,6 +1275,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/util/SwingFontUtil.jav
 modules/microproject_ui/src/main/java/com/microproject/ui/util/SwingUiDispatcher.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/TextEntryShortcuts.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/UiLinkTargets.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/util/WindowsSwingFallbackFileChooserUI.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/util/WorkingHoursDisplay.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/util/WorkspaceRibbonShortcut.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/ChangeAwareComponent.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1282,7 +1316,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttModel.
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttParams.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttParamsImpl.java	1	207	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttPopupMenu.java	1	79	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttRenderer.java	2	189	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttRenderer.java	1	189	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttRendererSupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttSelectionGeometrySupport.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/gantt/GanttShapePainter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1316,7 +1350,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/Graph
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/GraphicNode.java	1	495	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/NodeCache.java	1	140	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/NodeModelCache.java	1	124	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/NodeModelCacheFactory.java	1	84	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/NodeModelCacheFactory.java	1	82	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/ProjectionRowKey.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/ReferenceNodeModelCache.java	1	334	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/model/cache/RevisionedProjectionIndex.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1343,7 +1377,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkMo
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkParams.java	2	89	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkParamsImpl.java	3	242	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkPopupMenu.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkRenderer.java	2	505	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkRenderer.java	1	505	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/NetworkUI.java	1	225	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/PageSpan.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/network/layout/AbstractNetworkLayout.java	3	125	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1362,6 +1396,8 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/pert/PertInteract
 modules/microproject_ui/src/main/java/com/microproject/ui/view/pert/PertLayout.java	1	116	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/pert/PertRenderer.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/pert/PertUI.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/CcpmTaskFilterMode.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/CcpmTaskRowFilter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/ClearCellsCommand.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/DialogSpreadSheetShortcuts.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/FillCommand.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1377,14 +1413,13 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/Sprea
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetColumnModel.java	1	142	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetModel.java	1	80	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetParams.java	1	58	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetParamsImpl.java	1	595	DECISION_PENDING	print-sheet	#3227 #3228
+modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetParamsImpl.java	1	595	DECISION_PENDING	recheck changed file: print-sheet	#3227 #3228
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetPopupMenu.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetRenderer.java	1	109	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetSearchContext.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SpreadSheetUtils.java	1	254	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/DependencyHistoryFeedback.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskCommandGateway.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskCommandResult.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskDependencyIntent.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskFieldEditIntent.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/command/TaskHierarchyEditIntent.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1398,6 +1433,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/commo
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/CommonTableHeader.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/GradientCorner.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/RowHeaderColumnModelHelper.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/SheetSelectionShape.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/SpreadSheetCorner.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/SpreadSheetRowHeader.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/common/SpreadSheetRowHeaderColumnModel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1417,7 +1453,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/edito
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/PercentEditor.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/RateEditor.java	1	79	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SimpleComboBoxEditor.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SimpleEditor.java	1	114	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SimpleEditor.java	1	59	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SpinEditor.java	1	263	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SpreadSheetCellEditorAdapter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/editor/SpreadSheetNameCellEditor.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1472,6 +1508,8 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/timescale/ScaledS
 modules/microproject_ui/src/main/java/com/microproject/ui/view/timescale/TimeScaleComponent.java	1	127	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/undo/SwingUndoAdapter.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/BaseView.java	1	53	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/views/CcpmCompletion.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
+modules/microproject_ui/src/main/java/com/microproject/ui/view/views/CcpmManagementPanel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ChartView.java	1	296	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/CriticalChainBufferChartPanel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/CriticalChainGraphPanel.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
@@ -1485,7 +1523,7 @@ modules/microproject_ui/src/main/java/com/microproject/ui/view/views/PertView.ja
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ProjectView.java	3	321	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ProjectsDialog.java	1	102	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ResourceFormView.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
-modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ResourceView.java	2	157	UNREVIEWED	caller/history/contract not yet reviewed	
+modules/microproject_ui/src/main/java/com/microproject/ui/view/views/ResourceView.java	2	143	UNREVIEWED	caller/history/contract not yet reviewed	-
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/RowHeights.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/SearchContext.java	1	129	UNREVIEWED	caller/history/contract not yet reviewed	
 modules/microproject_ui/src/main/java/com/microproject/ui/view/views/Searchable.java	0	0	UNREVIEWED	caller/history/contract not yet reviewed	

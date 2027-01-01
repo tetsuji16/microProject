@@ -4,48 +4,61 @@
 Java file and distinguishes a reviewed operation from an unreviewed file.
 It is not completion of #3717, a license classification, or a compatibility claim.
 
-## Exact scope and method
+## Current source snapshot
 
-- Audited master commit: `a355c1df4e2399288c174747c8dff388041eb668`
-  (tree `b2780dcb1029224eacd10e33ba91d96eaaeea6d8`).
-- The production Java tree is identical to
-  `7a895cd7df59e0191d4b57b95fada2f6484b1b08`, at which the existing
-  `scripts/audit/inherited_java.py --revision HEAD` comparison was run.
-- Comparison baseline: `ea2f9e6edd9040e8edc86f0bb058bb68d323666a`.
-  The scanner examined 1,899 baseline files and 1,507 current files; 530
-  current paths had matches, yielding 603 baseline/current pairs.
-- A shared fragment is a review lead, not proof of a defect or origin.
-  Absence of a match does not establish independent implementation.
-  The comparison ignores non-code tokens, uses sampled 50-token windows
-  and can miss short or substantially modified code.
+The [path ledger](3717-production-java.tsv) inventories commit
+`55c008193efeb2c34a7939d6bb1d5f51e248ebcd` (tree
+`e23d0f2b1d76dd9b07cb27690db4287051b2f980`). It supersedes the
+[original 1,507-path snapshot](https://github.com/tetsuji16/microProject/blob/55c008193efeb2c34a7939d6bb1d5f51e248ebcd/docs/audit/3717-production-java.tsv).
+Compared with audited source commit `a355c1df4e2399288c174747c8dff388041eb668`,
+40 paths entered and two left the inventory; two of these changes are
+byte-identical relocations into contracts (GanttDrawing and TaskCommandResult).
 
-| Module | Tracked files | Paths with candidate matches |
-|---|---:|---:|
-| application | 12 | 0 |
-| contrib | 7 | 1 |
-| core | 694 | 310 |
-| exchange | 150 | 24 |
-| reports | 13 | 2 |
-| ribbon | 10 | 0 |
-| ui | 621 | 193 |
-| **Total** | **1,507** | **530** |
+Run `python scripts/audit/inherited_java.py --revision 55c008193efeb2c34a7939d6bb1d5f51e248ebcd --output pairs.csv`
+with the historical revision `ea2f9e6edd9040e8edc86f0bb058bb68d323666a`
+available locally. Against 1,899 baseline files, 525 of 1,545 current paths
+matched, in 591 path pairs. The scanner samples 50-token windows, ignores
+non-code tokens and misses short or rewritten code. A hit is not a defect
+or proof of origin, and zero hits are not a classification.
 
-[Path ledger](3717-production-java.tsv) records one row per production
-source file. Both set differences against the pinned git tree and duplicate
-path count are zero. Reproduce with Python from the repository root:
+| Module | Tracked Java | Matched paths | Not yet reviewed |
+|---|---:|---:|---:|
+| application | 12 | 0 | 12 |
+| ccpm | 1 | 0 | 0 |
+| contracts | 3 | 0 | 3 |
+| contrib | 7 | 1 | 0 |
+| core | 707 | 310 | 694 |
+| exchange | 153 | 24 | 151 |
+| gantt_geometry | 1 | 0 | 0 |
+| reports | 13 | 2 | 10 |
+| ribbon | 10 | 0 | 10 |
+| task_commands | 1 | 0 | 0 |
+| ui | 637 | 188 | 632 |
+| **Total** | **1,545** | **525** | **1,512** |
+
+Verify against both git and the regenerated CSV (a count alone would not
+detect a swapped path or a correct path with another file's metrics):
 
 ```python
-import csv, subprocess
-revision = "a355c1df4e2399288c174747c8dff388041eb668"
-tracked = set(subprocess.check_output(
-    ["git", "ls-tree", "-r", "--name-only", revision], text=True).splitlines())
-tracked = {p for p in tracked if p.startswith("modules/")
-           and "/src/main/java/" in p and p.endswith(".java")}
+import collections, csv, subprocess
+rev = "55c008193efeb2c34a7939d6bb1d5f51e248ebcd"
+tracked = {p for p in subprocess.check_output(
+    ["git", "ls-tree", "-r", "--name-only", rev], text=True).splitlines()
+    if p.startswith("modules/") and "/src/main/java/" in p and p.endswith(".java")}
 with open("docs/audit/3717-production-java.tsv", encoding="utf-8") as f:
     rows = list(csv.DictReader(f, delimiter="\t"))
 paths = [r["path"] for r in rows]
-assert len(tracked) == len(paths) == len(set(paths)) == 1507
-assert tracked - set(paths) == set(paths) - tracked == set()
+assert len(paths) == len(set(paths)) == len(tracked) == 1545 and set(paths) == tracked
+hits = collections.defaultdict(dict)
+with open("pairs.csv", encoding="utf-8") as f:
+    for r in csv.DictReader(f):
+        current, old = r["current_path"], r["baseline_path"]
+        assert current in tracked and old not in hits[current]
+        hits[current][old] = int(r["matching_tokens"])
+assert len(hits) == 525 and sum(map(len, hits.values())) == 591
+for r in rows:
+    values = hits.get(r["path"], {}).values()
+    assert (int(r["matching_pairs"]), int(r["max_matching_tokens"])) == (len(values), max(values, default=0))
 ```
 
 ### Classification rules
@@ -60,13 +73,36 @@ assert tracked - set(paths) == set(paths) - tracked == set()
 - `UNREVIEWED`: caller/history/contract not yet reviewed; no disposition is
   inferred from scanner output.
 
-Current ledger: 3 integrated, 5 retain, 3 rewrite, 9 mixed, 9 decision
-pending, **1,478 unreviewed**. These counts describe review progress, not
-the number of outstanding bugs. The ledger must be rebased and reconciled
-against later production changes, rather than silently rewriting the
-baseline revision.
+Current ledger: 5 integrated, 10 retain, 0 rewrite, 9 mixed,
+9 decision pending, **1,512 unreviewed**. These describe reviewed operations, not bug counts.
+A dash in the last column, like an empty value, means no linked issue.
 
-## Reviewed operation groups and follow-up decisions
+## Current operation decisions
+
+| Owner/route | Verified operation and decision | Evidence |
+|---|---|---|
+| CriticalChainService → BufferMath | Detached work inputs drive buffer quantity and color; do not duplicate scheduler state. Retain the computation, not a verdict on the whole CCPM feature. | BufferMathTest |
+| Gantt selection geometry → MilestoneBounds | Dependency and selection endpoints use the same horizontal geometry. Retain the detached bounds; this does not certify hit testing or pixels. | MilestoneBoundsTest |
+| TaskCommandGateway → PastePreflight | The live gateway owns node identity and mutation; a detached preflight returns refusals in defined priority. Retain that separation. | PastePreflightTest |
+| Field.getSummarizedValueForField → SummaryFieldValue.materialize | Field now owns result conversion; ClassUtils is not its owner. Do not repeat the extraction or mark unrelated ClassUtils methods reviewed. | SummaryFieldValueTest; #3755 |
+| TexturedShape → PredefinedPaint | Constructor copies the source mask, keeping later recoloring independent of the caller's array. Retain this operation. | ShapeRegistryTest; #3752 |
+| MenuManager/ExtMenuFactory → MenuFactory | Menu construction validates the accelerator tokens and uses Swing's parser for conversion. Do not reimplement the parser. | MenuKeyStrokeParsingTest; #3759 |
+| PageSetup paper controls → fixedMarginArea | Both fixed-margin callers use one normalization. Keep fixed-size margin editing distinct. Only print-service option tests were rerun here; field editing needs its GUI suite. | PageSetupPrintServiceOptionTest; #3767 |
+| Month selection → CalendarRanges | Keep the established distinction between individual closed-range merges and bulk snapshots. This decision is scoped to those two operations. | ContribIntervalsTest; #3718 |
+
+Direct JDK 25 test execution against this source snapshot: 6/6 tests in
+the three detached-owner suites and 24/24 in the other five named suites,
+no skips. No Windows installation, physical input or native application
+comparison was run for this inventory update. The remaining changed
+ResourceImpl and SpreadSheetParamsImpl entries retain a pending decision:
+recheck attached resource ownership and print snapshots at their live
+entry points rather than applying the old findings by filename.
+
+## Historical operation notes
+
+The following table records the **original** checkpoint's findings and
+pre-fix behavior, not today's defect status. The decisions above supersede
+the corresponding rows. See the linked issues for the individual fixes.
 
 | Scope | Actual callers / evidence | Contract and next work | Regression evidence / tracking |
 |---|---|---|---|
@@ -90,35 +126,18 @@ baseline revision.
 | graph-input | GraphInteractor mouse routing | #2071/#414 implemented typed gestures/common routes; remaining behavior must preserve popup owner, selection, physical drag/drop and navigation before consolidation. | gesture and GUI acceptance; decision pending |
 | print-sheet | SpreadSheetParamsImpl print page geometry and mutable renderer snapshot | Keep print rendering independent from live sheet state; prior print fixes #3227/#3228 must not regress. | print/preview GUI acceptance; decision pending |
 
-## Evidence and limits
-
-A direct JDK 25 compilation of all 1,507 current production sources and
-focused direct JUnit runs verified the reviewed slices. Paint candidate:
-33 related tests across the six named class families passed. Summary
-conversion candidate: 34 tests passed; identical direct boundary tests
-passed against the original helper as well. Menu accelerator candidate:
-13 tests passed, including the actual menu construction route and all 24
-native resource rows. Ten of those 13 failed against the original parser.
-This is source/Swing evidence, **not** the complete hosted Gradle/Windows
-GUI or installed application test. The implementation candidates are
-tracked in their own issues, not included in this documentation change.
-
 ## Remaining work and order
 
-1. Land the independent, characterized defects and rewrites (#3752,
-   #3755, #3759, #3767) only after distinct review and required CI.
-2. Investigate the specific print margin policies, resource ownership,
-   graph input, and script registration decisions above. Add linked
-   implementation issues only where evidence establishes scope.
-3. Partition the unreviewed set by actual module/package responsibility,
-   identify calling/registration routes and persistence boundaries, and
-   characterize the operation before deciding rewrite/integration/retain.
-   Prioritize scheduling, document open/save, transaction and command
-   ownership first; then field/view adapters and layout; separate catalogs,
-   interfaces, and opaque external/wire data.
-4. Reconcile every path/operation with #2141 and #2283 child work. Update
-   the pinned master, path-set check and disposition evidence at each
-   checkpoint. Retain all attribution and applicable license notices.
-5. Only close #3717 when every pending operation has an evidence-based
-   disposition; only close #2283 after its separate implementation and
-   installed-distribution exit gates are met.
+1. Start with unreviewed command/transaction owners in application, the
+   scheduling and resource model in core, and the boundary for loaded vs
+   published projects in exchange. For each select an actual call route,
+   inputs, prohibited side effects, and a falsifiable regression example.
+2. Continue through UI gesture, sheet and print owners; distinguish model
+   changes from selection, dirty flags, preview and physical output.
+3. Classify the remaining adapters, static catalogs, contracts and interfaces
+   by their callers and persistence obligations. Link newly needed fixes
+   from #2283 and preserve notices. Do not re-open finished work simply
+   because a lexical match remains.
+4. Close #3717 only after each pending operation has an evidence-based
+   decision. #2283 has separate implementation and installed-distribution
+   exit gates.
