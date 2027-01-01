@@ -36,12 +36,18 @@ public final class CustomReportProjection {
 	private CustomReportProjection() { }
 
 	/** Distinguishes a saved project report from a built-in report with the same display name. */
-	public record NamedTable(String name) {
+	public sealed interface NamedObject permits NamedTable, NamedChart { String name(); }
+
+	public record NamedChart(String name) implements NamedObject {
+		@Override public String toString() { return Messages.format("ReportView.NamedChart", name); }
+	}
+
+	public record NamedTable(String name) implements NamedObject {
 		@Override public String toString() { return Messages.format("ReportView.NamedTable", name); }
 	}
 
 	record Projection(List<Task> tasks, CustomReportGenerator.Result result) { }
-	private record Settings(List<Field> columns, ReportPresetChoices choices, Field sort, boolean includeSummary, String nameCondition, boolean bandedRows) { }
+	private record Settings(List<Field> columns, ReportPresetChoices choices, Field sort, boolean includeSummary, String nameCondition, boolean bandedRows, boolean legend) { }
 	public record NamedProjection(ReportModel model, boolean bandedRows) { }
 
 	static Projection generate(Project project, String title, String displayProjectName, List<Field> columns, Filter filter, Group group, Field sort,
@@ -69,17 +75,54 @@ public final class CustomReportProjection {
 	public static NamedProjection namedProjection(Project project, NamedTable table, String displayProjectName) {
 		Settings settings = settings(project.snapshotCustomReportPresets().get(table.name()), reportFields());
 		if (settings == null) return null;
-		long status = project.getStatusDate();
-		// The saved preset contract does not store the builder's transient date range.
-		// A named workspace must not borrow the open dialog's unrelated draft values.
-		return new NamedProjection(generate(project, table.name(), displayProjectName, settings.columns, settings.choices.filter(), settings.choices.group(), settings.sort,
-			settings.includeSummary, settings.nameCondition, false, 0, 0, status > 0L ? status : DateTime.localNow()).result().model(),
-			settings.bandedRows);
+		return new NamedProjection(project(project, table.name(), displayProjectName, settings).result().model(), settings.bandedRows);
 	}
 
-	private static Settings settings(String encoded, List<Field> fields) {
+	private static Projection project(Project owner, String name, String displayProjectName, Settings settings) {
+		long status = owner.getStatusDate();
+		return generate(owner, name, displayProjectName, settings.columns, settings.choices.filter(), settings.choices.group(), settings.sort,
+			settings.includeSummary, settings.nameCondition, false, 0, 0, status > 0L ? status : DateTime.localNow());
+	}
+
+	public record WorkspaceProjection(ReportModel model, boolean bandedRows, org.jfree.chart.JFreeChart chart, boolean legend) {
+		/** JFreeChart keeps scratch layout state; preview and background PDF can paint the same captured figure. */
+		public com.microproject.reports.render.ReportPrintable.Figure figure() {
+			return chart == null ? null : (graphics, bounds) -> {
+				synchronized (chart) { chart.draw(graphics, bounds); }
+			};
+		}
+	}
+
+	/** Both representations use the builder's filtered task snapshot; the chart never traverses the whole project independently. */
+	public static WorkspaceProjection workspaceProjection(Project owner, NamedObject object, String displayName) {
+		return workspaceProjection(owner, object, displayName, owner.customReportPresetVersion(object.name()));
+	}
+	public static WorkspaceProjection workspaceProjection(Project owner, NamedObject object, String displayName,
+			Project.CustomReportPresetVersion expected) {
+		if (expected == null) return null;
+		var settings = settings(expected.encoded(), reportFields(),
+			object instanceof NamedChart ? "chart" : "table");
+		if (settings == null) return null;
+		var projection = project(owner, object.name(), displayName, settings);
+		var chart = object instanceof NamedChart ? CustomReportDialogBox.createWorkChart(projection.tasks(), settings.legend) : null;
+		return new WorkspaceProjection(projection.result().model(), settings.bandedRows && chart == null, chart, settings.legend);
+	}
+
+	public static List<NamedObject> namedObjects(Project owner) {
+		var fields = reportFields();
+		List<NamedObject> objects = new ArrayList<>();
+		owner.snapshotCustomReportPresets().forEach((name, encoded) -> {
+			if (settings(encoded, fields, "table") != null) objects.add(new NamedTable(name));
+			else if (settings(encoded, fields, "chart") != null) objects.add(new NamedChart(name));
+		});
+		objects.sort(Comparator.comparing(NamedObject::name, String.CASE_INSENSITIVE_ORDER).thenComparing(NamedObject::name));
+		return List.copyOf(objects);
+	}
+
+	private static Settings settings(String encoded, List<Field> fields) { return settings(encoded, fields, "table"); }
+	private static Settings settings(String encoded, List<Field> fields, String kind) {
 		Map<String, String> values = decodePreset(encoded);
-		if (values == null || !"table".equals(values.getOrDefault("template", "table"))) return null;
+		if (values == null || !kind.equals(values.getOrDefault("template", "table"))) return null;
 		ReportPresetChoices choices = ReportPresetChoices.read(values);
 		if (choices == null) return null;
 		List<String> ids = Arrays.asList(values.getOrDefault("columns", "").split(",", -1));
@@ -90,8 +133,10 @@ public final class CustomReportProjection {
 			: fields.stream().filter(field -> sortId.equals(field.getId())).findFirst().orElse(null);
 		if (!sortId.isEmpty() && sort == null) return null;
 		String banding = values.getOrDefault(BANDED_ROWS, "false");
-		if (!"true".equals(banding) && !"false".equals(banding)) return null;
-		return new Settings(columns, choices, sort, Boolean.parseBoolean(values.getOrDefault("summary", "false")), presetNameCondition(values), Boolean.parseBoolean(banding));
+		if ("table".equals(kind) && !"true".equals(banding) && !"false".equals(banding)) return null;
+		String legend = values.getOrDefault("chartLegend", "true");
+		if (kind.equals("chart") && !"true".equals(legend) && !"false".equals(legend)) return null;
+		return new Settings(columns, choices, sort, Boolean.parseBoolean(values.getOrDefault("summary", "false")), presetNameCondition(values), Boolean.parseBoolean(banding), Boolean.parseBoolean(legend));
 	}
 
 	/** Replaces only the known style key of a supported named table, preserving the other encoded settings. */
@@ -103,12 +148,23 @@ public final class CustomReportProjection {
 		return encodePreset(values);
 	}
 
+	/** Patch only the object style. Unknown payload settings and their original order survive the edit. */
+	public static String withChartLegend(String encoded, boolean visible) {
+		if (settings(encoded, reportFields(), "chart") == null) return null;
+		var values = decodePreset(encoded);
+		if (Boolean.parseBoolean(values.getOrDefault("chartLegend", "true")) == visible) return encoded;
+		values.put("chartLegend", Boolean.toString(visible));
+		return encodePreset(values);
+	}
+
 	/** An explicit same-name Table save preserves the object's style, not the style of another selected preset. */
 	static Map<String, String> preserveNamedTableStyle(String existing, Map<String, String> fresh) {
 		Map<String, String> old = decodePreset(existing);
 		if (old != null && "table".equals(old.getOrDefault("template", "table"))
 			&& "table".equals(fresh.getOrDefault("template", "table")) && old.containsKey(BANDED_ROWS))
 			fresh.put(BANDED_ROWS, old.get(BANDED_ROWS));
+		if (old != null && "chart".equals(old.get("template")) && "chart".equals(fresh.get("template")) && old.containsKey("chartLegend"))
+			fresh.put("chartLegend", old.get("chartLegend"));
 		return fresh;
 	}
 
@@ -119,7 +175,8 @@ public final class CustomReportProjection {
 			String old = previous == null ? null : previous.encoded();
 			String encoded = encodePreset(preserveNamedTableStyle(old, fresh));
 			List<Field> fields = reportFields();
-			if (settings(old, fields) != null && settings(encoded, fields) != null) {
+			String kind = fresh.getOrDefault("template", "table");
+			if (("table".equals(kind) || "chart".equals(kind)) && settings(old, fields, kind) != null && settings(encoded, fields, kind) != null) {
 				if (!project.replaceCustomReportPreset(name, previous, encoded))
 					throw new IllegalStateException("Report preset changed during save");
 			} else project.putCustomReportPreset(name, encoded);
@@ -128,7 +185,7 @@ public final class CustomReportProjection {
 
 	static List<Field> reportFields() {
 		List<String> standard = List.of("Field.name", "Field.wbs", "Field.start", "Field.finish", "Field.duration",
-			"Field.percentComplete", "Field.work", "Field.cost", "Field.resourceNames", "Field.priority",
+			"Field.percentComplete", "Field.work", "Field.actualWork", "Field.remainingWork", "Field.cost", "Field.resourceNames", "Field.priority",
 			"Field.deadline", "Field.totalSlack", "Field.manuallyScheduled", "Field.inactiveTask",
 			"Field.bcws", "Field.bcwp", "Field.acwp", "Field.cv", "Field.sv", "Field.cpi", "Field.spi");
 		List<Field> taskFields = Configuration.getInstance().getFieldDictionary().getTaskFields();

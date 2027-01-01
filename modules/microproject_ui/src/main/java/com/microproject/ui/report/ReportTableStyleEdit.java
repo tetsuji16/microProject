@@ -19,10 +19,16 @@ final class ReportTableStyleEdit extends AbstractUndoableEdit {
     private final Project.CustomReportPresetVersion previous;
     private final String updated;
     private final boolean before;
+    private final boolean chart;
     private final Runnable refresh;
 
     ReportTableStyleEdit(Project owner, String name, Project.CustomReportPresetVersion previous,
                          String updated, boolean before, Runnable refresh) {
+        this(owner, name, previous, updated, before, false, refresh);
+    }
+    ReportTableStyleEdit(Project owner, String name, Project.CustomReportPresetVersion previous,
+                         String updated, boolean before, boolean chart, Runnable refresh) {
+        this.chart = chart;
         this.owner = owner; this.name = name; this.previous = previous;
         this.updated = updated; this.before = before; this.refresh = refresh;
     }
@@ -42,7 +48,8 @@ final class ReportTableStyleEdit extends AbstractUndoableEdit {
         String expected = undo ? updated : previous.encoded();
         if (live.encoded().equals(expected)) return undo ? previous.encoded() : updated;
         // Preserve a later same-table builder edit, changing only the style key.
-        return CustomReportProjection.withBandedRows(live.encoded(), undo ? before : !before);
+        return chart ? CustomReportProjection.withChartLegend(live.encoded(), undo ? before : !before)
+            : CustomReportProjection.withBandedRows(live.encoded(), undo ? before : !before);
     }
 
     @Override public void undo() { transition(true); }
@@ -66,5 +73,5 @@ final class ReportTableStyleEdit extends AbstractUndoableEdit {
         if (changed) refresh.run();
     }
 
-    @Override public String getPresentationName() { return Messages.getString("ReportView.BandedRows"); }
+    @Override public String getPresentationName() { return Messages.getString(chart ? "ReportView.ChartLegend" : "ReportView.BandedRows"); }
 }

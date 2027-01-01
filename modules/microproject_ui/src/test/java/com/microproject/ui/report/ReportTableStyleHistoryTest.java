@@ -21,9 +21,10 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.ScheduleEdit;
 
 class ReportTableStyleHistoryTest {
-    private static String table() {
+    private static String table() { return object("table"); }
+    private static String object(String kind) {
         Map<String, String> values = new LinkedHashMap<>();
-        values.put("template", "table");
+        values.put("template", kind);
         values.put("columns", "Field.name");
         values.put("filterId", "all");
         values.put("groupId", "none");
@@ -153,6 +154,35 @@ class ReportTableStyleHistoryTest {
             owner.getUndoController().redo();
             assertEquals(edited, owner.snapshotCustomReportPresets().get("Alpha"));
             assertEquals(2, refreshes.get());
+        } finally { owner.dispose(); }
+    }
+    @Test
+    void chartHistoryOwnsOnlyTheLegendOfItsOriginalWritableObject() {
+        var owner = project();
+        try {
+            owner.putCustomReportPreset("Crew", object("chart"));
+            owner.putCustomReportPreset("Sibling", object("chart"));
+            var baseline = owner.customReportPresetVersion("Crew");
+            String off = CustomReportProjection.withChartLegend(baseline.encoded(), false);
+            var history = owner.getUndoController(); history.clear();
+            assertTrue(owner.replaceCustomReportPreset("Crew", baseline, off));
+            var refresh = new AtomicInteger();
+            history.getEditSupport().postEdit(new ReportTableStyleEdit(owner, "Crew", baseline, off, true, true, refresh::incrementAndGet));
+            String refined = off + "\n" + encode("nameContains") + "=" + encode("Keep");
+            assertTrue(owner.replaceCustomReportPreset("Crew", owner.customReportPresetVersion("Crew"), refined));
+            owner.setReadOnly(true);
+            assertFalse(history.canUndo());
+            assertEquals(refined, owner.snapshotCustomReportPresets().get("Crew"));
+            owner.setReadOnly(false);
+            history.undo();
+            assertEquals(CustomReportProjection.withChartLegend(refined, true), owner.snapshotCustomReportPresets().get("Crew"));
+            history.redo();
+            assertEquals(refined,owner.snapshotCustomReportPresets().get("Crew"));
+            assertEquals(object("chart"),owner.snapshotCustomReportPresets().get("Sibling"));
+            assertEquals(2,refresh.get());
+            owner.removeCustomReportPreset("Crew");
+            owner.putCustomReportPreset("Crew",refined);
+            assertFalse(history.canUndo(),"same-name recreation must not inherit an old chart style command");
         } finally { owner.dispose(); }
     }
 }

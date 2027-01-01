@@ -136,6 +136,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	};
 	private final JTable preview = new JTable(previewModel);
 	private final JPanel previewCards = new JPanel(new CardLayout());
+	private boolean chartLegend = true;
 	private final ChartPanel chartPreview = new ChartPanel(null);
 	private final JLabel summary = new JLabel(" ");
 	private ReportTemplate selectedTemplate = ReportTemplate.TABLE;
@@ -284,7 +285,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 				generated.displayLabels().toArray());
 		summary.setText(summaryText(generated.rows().size(), result.totalCost(), result.totalWork(), project.getDurationDefaults()));
 		if (selectedTemplate == ReportTemplate.CHART) {
-			chartPreview.setChart(createWorkChart(tasks));
+			chartPreview.setChart(createWorkChart(tasks, chartLegend));
 			showChartPreview();
 		} else if (selectedTemplate == ReportTemplate.COMPARISON) {
 			chartPreview.setChart(createComparisonChart(tasks));
@@ -312,7 +313,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		previewCards.revalidate(); previewCards.repaint();
 	}
 
-	static JFreeChart createWorkChart(List<? extends Task> tasks) {
+	static JFreeChart createWorkChart(List<? extends Task> tasks) { return createWorkChart(tasks, true); }
+	static JFreeChart createWorkChart(List<? extends Task> tasks, boolean legend) {
 		DefaultCategoryDataset dataset = new DefaultCategoryDataset();
 		double work = 0D;
 		double actualWork = 0D;
@@ -324,11 +326,13 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 				remainingWork += hours(normal.getRemainingWork(null));
 			}
 		}
-		dataset.addValue(work, "Work", "Project");
-		dataset.addValue(actualWork, "Actual Work", "Project");
-		dataset.addValue(remainingWork, "Remaining Work", "Project");
-		return ChartHelper.useUiFont(ChartFactory.createBarChart("Work", "", "Hours", dataset,
-			PlotOrientation.VERTICAL, true, true, false));
+		String project = Messages.getString("Field.project");
+		String label = Messages.getString("Field.work");
+		dataset.addValue(work, label, project);
+		dataset.addValue(actualWork, Messages.getString("Field.actualWork"), project);
+		dataset.addValue(remainingWork, Messages.getString("Field.remainingWork"), project);
+		return ChartHelper.useUiFont(ChartFactory.createBarChart(label, "", Messages.getString("ReportView.WorkHours"), dataset,
+			PlotOrientation.VERTICAL, legend, true, false));
 	}
 
 
@@ -440,6 +444,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 
 	private void applyTemplate(ReportTemplate template) {
 		selectedTemplate = template == null ? ReportTemplate.TABLE : template;
+		chartLegend = true;
 		List<String> ids = selectedTemplate.fieldIds();
 		columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size())
 			.filter(index -> ids.contains(fields.get(index).getId())).toArray());
@@ -456,6 +461,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			return;
 		}
 		selectedTemplate = ReportTemplate.fromCode(values.get("template"));
+		chartLegend = !"false".equals(values.get("chartLegend"));
 		List<String> ids = Arrays.asList(values.getOrDefault("columns", "").split(",", -1));
 		columns.setSelectedIndices(java.util.stream.IntStream.range(0, fields.size()).filter(i -> ids.contains(fields.get(i).getId())).toArray());
 		filter.setSelectedItem(choices.filter()); group.setSelectedItem(choices.group());

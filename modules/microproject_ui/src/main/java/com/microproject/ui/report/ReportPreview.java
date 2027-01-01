@@ -99,7 +99,7 @@ public final class ReportPreview extends JPanel {
 			getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("ENTER"), "selectTable");
 			getActionMap().put("selectTable", new javax.swing.AbstractAction() {
 				@Override public void actionPerformed(java.awt.event.ActionEvent event) {
-					if (tableSelectionHandler != null) tableSelectionHandler.accept(!report.tableBounds(index).isEmpty());
+					if (tableSelectionHandler != null) tableSelectionHandler.accept(!report.objectBounds(index).isEmpty());
 				}
 			});
 			getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "clearTableSelection");
@@ -122,7 +122,7 @@ public final class ReportPreview extends JPanel {
 			return sheet;
 		}
 		private java.awt.Shape tableShape() {
-			var bounds = report.tableBounds(index);
+			var bounds = report.objectBounds(index);
 			var pageShape = new java.awt.geom.Rectangle2D.Double(bounds.x(), bounds.y(), bounds.width(), bounds.height());
 			return sheetTransform(report.getPageFormat(index)).createTransformedShape(pageShape);
 		}

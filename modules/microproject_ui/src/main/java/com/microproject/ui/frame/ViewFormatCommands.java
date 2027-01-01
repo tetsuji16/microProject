@@ -87,6 +87,8 @@ final class ViewFormatCommands {
 		registerNetworkCalendarFormatActions();
 		registerTimelineTeamPlannerFormatActions();
 		registerResourceGraphFormatActions();
+		manager.actionsMap.addHandler(ACTION_REPORT_CHART_LEGEND, viewCommand(ACTION_REPORT_CHART_LEGEND,
+			manager::getActiveNamedChartReport, com.microproject.ui.report.ReportView::toggleSelectedChartLegend, view -> { }));
 		manager.actionsMap.addHandler(ACTION_REPORT_TABLE_BANDED_ROWS, viewCommand(ACTION_REPORT_TABLE_BANDED_ROWS,
 			manager::getActiveNamedTableReport, com.microproject.ui.report.ReportView::toggleSelectedTableBandedRows, view -> { }));
 		manager.actionsMap.addHandler(ACTION_NETWORK_LAYOUT_NOW, new MenuActionsMap.DocumentMenuAction() {

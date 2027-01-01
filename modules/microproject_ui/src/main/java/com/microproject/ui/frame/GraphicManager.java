@@ -1172,6 +1172,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (ACTION_TASK_FORM.equals(topViewId) || ACTION_TASK_DETAILS_FORM.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "TaskFormFormatRibbonTask", "TaskFormFormat.contextualTitle", true);
 
+		if (ACTION_REPORT_CHART_DESIGN.equals(topViewId))
+			return new ContextualRibbonDescriptor(topViewId, "ReportChartDesignRibbonTask", "ReportChartDesign.contextualTitle", true);
 		if (ACTION_REPORT_TABLE_DESIGN.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "ReportTableDesignRibbonTask", "ReportTableDesign.contextualTitle", true);
 		return new ContextualRibbonDescriptor(topViewId == null ? "" : topViewId, "", "", false);
@@ -1193,6 +1195,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (getCurrentFrame() == null)
 			return ACTION_GANTT;
 		return getCurrentFrame().getRibbonContextViewId();
+	}
+
+	com.microproject.ui.report.ReportView getActiveNamedChartReport() {
+		DocumentFrame frame = getCurrentFrame();
+		return frame != null && ACTION_REPORT_CHART_DESIGN.equals(frame.getRibbonContextViewId())
+			&& frame.getActiveTopView() instanceof com.microproject.ui.report.ReportView report && report.hasSelectedNamedChart() ? report : null;
 	}
 
 	com.microproject.ui.report.ReportView getActiveNamedTableReport() {

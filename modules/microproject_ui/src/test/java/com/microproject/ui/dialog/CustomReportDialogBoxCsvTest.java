@@ -1,5 +1,6 @@
 package com.microproject.ui.dialog;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -218,12 +219,17 @@ class CustomReportDialogBoxCsvTest {
 	void chartTemplateBuildsTheMicrosoftProjectWorkSeries() {
 		CategoryDataset dataset = CustomReportDialogBox.createWorkChart(List.of()).getCategoryPlot().getDataset();
 		assertEquals(3, dataset.getRowCount());
-		assertEquals("Work", dataset.getRowKey(0));
-		assertEquals("Actual Work", dataset.getRowKey(1));
-		assertEquals("Remaining Work", dataset.getRowKey(2));
-		assertEquals(0D, dataset.getValue("Work", "Project").doubleValue());
-		assertEquals(0D, dataset.getValue("Actual Work", "Project").doubleValue());
-		assertEquals(0D, dataset.getValue("Remaining Work", "Project").doubleValue());
+		List<String> labels = switch(java.util.Locale.getDefault().getLanguage()) {
+			case "ja" -> List.of("作業時間", "実績作業時間", "残存作業時間", "プロジェクト", "時間");
+			case "de" -> List.of("Aufwand", "Ist-Aufwand", "Restlicher Aufwand", "Projekt", "Stunden");
+			case "en" -> List.of("Work", "Actual Work", "Remaining Work", "Project", "Hours");
+			default -> java.util.stream.Stream.of("Field.work","Field.actualWork","Field.remainingWork","Field.project","ReportView.WorkHours")
+				.map(com.microproject.i18n.Messages::getString).toList();
+		};
+		assertEquals(labels.subList(0,3), dataset.getRowKeys());
+		assertEquals(List.of(labels.get(3)), dataset.getColumnKeys());
+		for (int i=0;i<3;i++) assertEquals(0D, dataset.getValue(i,0).doubleValue());
+		assertEquals(labels.get(4),CustomReportDialogBox.createWorkChart(List.of()).getCategoryPlot().getRangeAxis().getLabel());
 	}
 
 	@Test
@@ -250,9 +256,9 @@ class CustomReportDialogBoxCsvTest {
 			.mapToDouble(task -> ((NormalTask) task).getCost(null)).sum(), 0.001D);
 		var dataset = CustomReportDialogBox.createWorkChart(List.of(summary, nested, first, second))
 			.getCategoryPlot().getDataset();
-		assertEquals(12D, dataset.getValue("Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(3D, dataset.getValue("Actual Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(9D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
+		assertEquals(12D, dataset.getValue(0, 0).doubleValue(), 0.000001D);
+		assertEquals(3D, dataset.getValue(1, 0).doubleValue(), 0.000001D);
+		assertEquals(9D, dataset.getValue(2, 0).doubleValue(), 0.000001D);
 	}
 
 	@Test
@@ -275,9 +281,9 @@ class CustomReportDialogBoxCsvTest {
 		assertEquals(0D, summaryOnly.summaryOwnFixedCost());
 		var dataset = CustomReportDialogBox.createWorkChart(List.of(assignedSummary, child))
 			.getCategoryPlot().getDataset();
-		assertEquals(16D, dataset.getValue("Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(6D, dataset.getValue("Actual Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(10D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
+		assertEquals(16D, dataset.getValue(0, 0).doubleValue(), 0.000001D);
+		assertEquals(6D, dataset.getValue(1, 0).doubleValue(), 0.000001D);
+		assertEquals(10D, dataset.getValue(2, 0).doubleValue(), 0.000001D);
 	}
 
 	/** #2451: the "Name contains" condition is saved with a preset; a preset without one clears it. */
@@ -305,6 +311,47 @@ class CustomReportDialogBoxCsvTest {
 		assertTrue(CustomReportDialogBox.matchesName(beta, legacyCondition));
 		assertTrue(CustomReportDialogBox.matchesName(alpha, "  ALPHA "), "trimmed and case-insensitive as before");
 		assertFalse(CustomReportDialogBox.matchesName(beta, "Alpha"));
+	}
+
+	@Test
+	void chartIsASelectableFrozenFigureAndStyleBelongsToOnlyOneSavedPreset() throws Exception {
+		Project p = newProject(); NormalTask alpha = task(p, "Keep"); task(p, "Exclude");
+		var resource = p.getResourcePool().newResourceInstance();
+		var assignment = AssignmentService.getInstance().newAssignment(alpha,resource,1.0D,0L,this);
+		assignment.setWork(6*HOUR,null); assignment.setActualWork(2*HOUR,null);
+		var values = Map.of("template","chart","columns","Field.name,Field.work,Field.actualWork,Field.remainingWork",
+			"filterId","all","groupId","none","nameContains","Keep","futureKey","unchanged");
+		var original = CustomReportProjection.encodePreset(values);
+		p.putCustomReportPreset("Chart A",original); p.putCustomReportPreset("Chart B",original);
+		var object = new CustomReportProjection.NamedChart("Chart A");
+		assertEquals(List.of(object,new CustomReportProjection.NamedChart("Chart B")),CustomReportProjection.namedObjects(p));
+		var first = CustomReportProjection.workspaceProjection(p,object,"Masked");
+		assertEquals(1,first.model().rows().size()); assertEquals("Keep",first.model().rows().getFirst().getFirst());
+		assertEquals("Masked",first.model().projectName());
+		assertNotNull(first.chart().getLegend());
+		var data = first.chart().getCategoryPlot().getDataset();
+		assertEquals(List.of(6d,2d,4d), java.util.stream.IntStream.range(0,3).mapToObj(i -> data.getValue(i,0).doubleValue()).toList());
+		var off = CustomReportProjection.withChartLegend(original,false);
+		assertEquals("unchanged",CustomReportProjection.decodePreset(off).get("futureKey"));
+		assertTrue(p.replaceCustomReportPreset("Chart A",p.customReportPresetVersion("Chart A"),off));
+		var styled = CustomReportProjection.workspaceProjection(p,object,"Masked"); assertNull(styled.chart().getLegend());
+		assertNotNull(first.chart().getLegend(), "previous printed snapshot remains frozen");
+		assertEquals(first.model().rows(),styled.model().rows()); assertEquals(original,p.snapshotCustomReportPresets().get("Chart B"));
+		var printable = new com.microproject.reports.render.ReportPrintable(styled.model(),false,styled.figure());
+		assertTrue(printable.tableBounds(0).isEmpty()); assertFalse(printable.objectBounds(0).isEmpty());
+		assertEquals(1,printable.getNumberOfPages());
+		var image=new java.awt.image.BufferedImage(800,800,java.awt.image.BufferedImage.TYPE_INT_RGB);
+		var g=image.createGraphics();
+		try { assertEquals(java.awt.print.Printable.PAGE_EXISTS,printable.print(g,printable.getPageFormat(0),0)); }
+		finally {g.dispose();}
+		var bytes = new java.io.ByteArrayOutputStream();
+		var mpo = new com.microproject.exchange.MpoFileImporter();
+		assertTrue(mpo.saveProject(p,bytes));
+		var reopened=mpo.loadProject(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+		assertNull(CustomReportProjection.workspaceProjection(reopened,object,"Masked").chart().getLegend());
+		assertEquals(original,reopened.snapshotCustomReportPresets().get("Chart B"));
+		assertNull(CustomReportProjection.withBandedRows(off,true)); assertNull(CustomReportProjection.withChartLegend(
+			CustomReportProjection.encodePreset(Map.of("template","chart","chartLegend","invalid")),true));
 	}
 
 	@Test

@@ -329,6 +329,9 @@ final class RibbonStateSynchronizer {
 		menu().setActionSelected(ACTION_CALENDAR_TASK_LIST, calendarView != null && calendarView.getSettings().isTaskListVisible());
 		syncTimelineTeamPlannerRibbonState();
 		syncResourceGraphRibbonState();
+		var selectedChart = manager.getActiveNamedChartReport();
+		menu().setActionEnabled(ACTION_REPORT_CHART_LEGEND, selectedChart != null && selectedChart.canFormatSelectedChart());
+		menu().setActionSelected(ACTION_REPORT_CHART_LEGEND, selectedChart != null && selectedChart.selectedChartLegend());
 		var selectedReport = manager.getActiveNamedTableReport();
 		menu().setActionEnabled(ACTION_REPORT_TABLE_BANDED_ROWS, selectedReport != null && selectedReport.canFormatSelectedTable());
 		menu().setActionSelected(ACTION_REPORT_TABLE_BANDED_ROWS, selectedReport != null && selectedReport.selectedTableBandedRows());

@@ -123,6 +123,7 @@ class NamedTableReportGuiAcceptanceTest {
 			assertEquals(List.of(List.of("Beta task")), view.getPrintable().model().rows());
 			Path csv = directory.resolve("beta.csv");
 			var calls = new AtomicInteger();
+			var interactiveChooser = UiServices.getFileChooserProvider();
 			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
 				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
 					throw new AssertionError("expected shared specialized CSV chooser");
@@ -152,6 +153,8 @@ class NamedTableReportGuiAcceptanceTest {
 			assertFalse(reopened.needsSaving(), "opening and exporting reports must not edit the project");
 			assertEquals(preserved, reopened.snapshotCustomReportPresets());
 			assertArrayEquals(original, Files.readAllBytes(mpo));
+			UiServices.setFileChooserProvider(interactiveChooser);
+			verifySelectedChartLegend(opened, view, reopened, directory);
 		}
 	}
 
@@ -404,6 +407,72 @@ class NamedTableReportGuiAcceptanceTest {
 		var point = reportPoint(view, x, y);
 		opened.robot().waitForIdle();
 		return opened.robot().getPixelColor(point.x, point.y).getRGB();
+	}
+
+	/** Continue from the same restored document, whose named charts used to be unreachable. */
+	private static void verifySelectedChartLegend(GuiProjectWindow opened, ReportView view, Project project, Path directory) throws Exception {
+		int chart = -1;
+		for (int i=0;i<view.reportChoice.getItemCount();i++)
+			if (view.reportChoice.getItemAt(i) instanceof com.microproject.ui.dialog.CustomReportProjection.NamedChart c && "Chart control".equals(c.name())) chart=i;
+		assertTrue(chart >= 0);
+		var original = project.snapshotCustomReportPresets();
+		var robot = opened.robot();
+		GuiAcceptanceSupport.selectComboBoxItem(robot,view.reportChoice,chart);
+		GuiAcceptanceSupport.await(() -> view.getPrintable()!=null && "Chart control".equals(view.getPrintable().model().title()), "named chart missing");
+		assertFalse(view.hasSelectedNamedChart()); assertFalse(view.hasSelectedNamedTable());
+		assertFalse(view.toggleSelectedChartLegend());
+		clickReportPoint(opened,view,300,130);
+		GuiAcceptanceSupport.await(view::hasSelectedNamedChart,"click inside chart did not select it");
+		String title=ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ReportChartDesignRibbonTask.title");
+		var design=GuiAcceptanceSupport.findShowingButtonByText(opened.window(),title);
+		WindowAcceptanceAssertions.clickComponent(robot,design);
+		var legend=RibbonGuiSupport.findVisibleOrExpand(robot,opened.window(),"RibbonReportChartLegend");
+		assertTrue(legend.isSelected() && legend.isEnabled());
+		WindowAcceptanceAssertions.clickComponent(robot,legend);
+		GuiAcceptanceSupport.await(() -> view.hasSelectedNamedChart() && !view.selectedChartLegend(),"legend did not turn off");
+		var styled=project.snapshotCustomReportPresets();
+		assertNotEquals(original.get("Chart control"),styled.get("Chart control"));
+		assertEquals(original.get("Alpha report"),styled.get("Alpha report")); assertEquals(original.get("Beta report"),styled.get("Beta report"));
+		var pages=view.createPrintDocument(false,false,new javax.print.PrintService[0],null);
+		SwingUtilities.invokeAndWait(pages::preview);
+		var preview=pages.getPrintPreviewFrame();
+		GuiAcceptanceSupport.await(preview::isShowing,"chart print preview missing");
+		String text=GanttPreviewGuiEvidence.saveOnce(robot,preview,directory.resolve("chart-no-legend.pdf"));
+		assertTrue(text.contains("Chart control"));
+		assertFalse(text.contains(Messages.getString("Field.actualWork")),"hidden legend was printed");
+		SwingUtilities.invokeAndWait(preview::dispose); opened.activate();
+		// Re-select the figure after the nested print window before dispatching document keys.
+		clickReportPoint(opened,view,300,130);
+		int modifier=(java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() & java.awt.event.InputEvent.META_DOWN_MASK)!=0
+			? java.awt.event.KeyEvent.VK_META : java.awt.event.KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);robot.keyPress(java.awt.event.KeyEvent.VK_Z);robot.keyRelease(java.awt.event.KeyEvent.VK_Z);robot.keyRelease(modifier);
+		GuiAcceptanceSupport.await(() -> view.selectedChartLegend() && original.equals(project.snapshotCustomReportPresets()),"undo did not restore chart legend");
+		robot.keyPress(modifier);robot.keyPress(java.awt.event.KeyEvent.VK_Y);robot.keyRelease(java.awt.event.KeyEvent.VK_Y);robot.keyRelease(modifier);
+		GuiAcceptanceSupport.await(() -> !view.selectedChartLegend() && styled.equals(project.snapshotCustomReportPresets()),"redo did not hide chart legend");
+		clickReportPoint(opened,view,300,60);
+		GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedChart(),"title click retained chart context");
+		assertFalse(view.toggleSelectedChartLegend()); assertFalse(view.toggleSelectedTableBandedRows());
+		clickReportPoint(opened,view,300,130);
+		GuiAcceptanceSupport.await(view::hasSelectedNamedChart,"figure selection missing");
+		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE); robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedChart(),"Escape retained chart selection");
+		clickReportPoint(opened,view,300,130);
+		GuiAcceptanceSupport.await(view::hasSelectedNamedChart,"figure re-selection missing");
+		SwingUtilities.invokeAndWait(() -> {
+			project.setReadOnly(true);
+			try { assertFalse(view.toggleSelectedChartLegend()); }
+			finally { project.setReadOnly(false); }
+		});
+		var first = opened.manager().getCurrentFrame();
+		var second = fixture(); second.setName("Other chart document"); second.markSaved();
+		var otherPresets = second.snapshotCustomReportPresets();
+		SwingUtilities.invokeAndWait(() -> opened.manager().addProjectFrame(second));
+		GuiAcceptanceSupport.await(() -> opened.manager().getCurrentFrame().getProject() == second,"second document not active");
+		SwingUtilities.invokeAndWait(() -> assertFalse(view.toggleSelectedChartLegend(),"stale chart command targeted background owner"));
+		assertEquals(styled,project.snapshotCustomReportPresets());
+		assertEquals(otherPresets,second.snapshotCustomReportPresets());
+		assertFalse(second.needsSaving());
+		SwingUtilities.invokeAndWait(() -> opened.manager().activateDocumentWindow(first));
 	}
 
 	private static int namedIndex(ReportView view, String name) {

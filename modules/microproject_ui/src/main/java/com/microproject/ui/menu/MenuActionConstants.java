@@ -216,6 +216,8 @@ public interface MenuActionConstants {
 	public static final String ACTION_RESOURCE_GRAPH_BAR_STYLES = "ResourceGraphBarStyles";
 	public static final String ACTION_RESOURCE_GRAPH_PREVIOUS_RESOURCE = "ResourceGraphPreviousResource";
 	public static final String ACTION_RESOURCE_GRAPH_NEXT_RESOURCE = "ResourceGraphNextResource";
+	public static final String ACTION_REPORT_CHART_DESIGN = "ReportChartDesign";
+	public static final String ACTION_REPORT_CHART_LEGEND = "ReportChartLegend";
 	public static final String ACTION_REPORT_TABLE_DESIGN = "ReportTableDesign";
 	public static final String ACTION_REPORT_TABLE_BANDED_ROWS = "ReportTableBandedRows";
 	public static final String ACTION_RESOURCE_GRAPH_SHOW_VALUES = "ResourceGraphShowValues";

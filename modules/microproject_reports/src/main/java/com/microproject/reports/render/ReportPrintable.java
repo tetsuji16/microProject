@@ -31,11 +31,16 @@ public final class ReportPrintable implements Printable, Pageable {
 	private final ReportLayout layout;
 	private final PageFormat pageFormat;
 	private final boolean bandedRows;
+	@FunctionalInterface public interface Figure { void paint(Graphics2D graphics, java.awt.geom.Rectangle2D bounds); }
+	private final Figure figure;
 	private static final Color ROW_BAND = new Color(0xE7, 0xF3, 0xF1);
 
 	public ReportPrintable(ReportModel model) { this(model, false); }
 
-	public ReportPrintable(ReportModel model, boolean bandedRows) {
+	public ReportPrintable(ReportModel model, boolean bandedRows) { this(model, bandedRows, null); }
+
+	public ReportPrintable(ReportModel model, boolean bandedRows, Figure figure) {
+		this.figure = figure;
 		this.model = model;
 		this.bandedRows = bandedRows && !model.labelValueSheet();
 		this.layout = new ReportLayout(model);
@@ -50,7 +55,7 @@ public final class ReportPrintable implements Printable, Pageable {
 		pageFormat = format;
 	}
 
-	@Override public int getNumberOfPages() { return layout.pageCount(); }
+	@Override public int getNumberOfPages() { return figure == null ? layout.pageCount() : 1; }
 	@Override public PageFormat getPageFormat(int pageIndex) {
 		if (pageIndex < 0 || pageIndex >= getNumberOfPages()) throw new IndexOutOfBoundsException(pageIndex);
 		return (PageFormat) pageFormat.clone();
@@ -61,19 +66,24 @@ public final class ReportPrintable implements Printable, Pageable {
 	}
 
 	@Override public int print(Graphics graphics, PageFormat format, int pageIndex) throws PrinterException {
-			if (pageIndex < 0 || pageIndex >= getNumberOfPages()) return NO_SUCH_PAGE;
+		if (pageIndex < 0 || pageIndex >= getNumberOfPages()) return NO_SUCH_PAGE;
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {
 			g.translate(format.getImageableX(), format.getImageableY());
 			g.scale(contentScaleX(format), contentScaleY(format));
 			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 			g.setColor(Color.BLACK);
+			if (figure != null) {
+				drawTitle(g);
+				figure.paint(g, figureArea());
+				return PAGE_EXISTS;
+			}
 			ReportLayout.Page page = layout.page(pageIndex);
 			ReportLayout.Segment segment = layout.segment(page.segmentIndex());
 			drawTitle(g);
 			if (!model.labelValueSheet()) drawHeader(g, segment);
 			drawRows(g, page, segment);
-		if (!model.labelValueSheet()) drawFooter(g, pageIndex, page.segmentIndex());
+			if (!model.labelValueSheet()) drawFooter(g, pageIndex, page.segmentIndex());
 			return PAGE_EXISTS;
 		} finally {
 			g.dispose();
@@ -254,7 +264,7 @@ public final class ReportPrintable implements Printable, Pageable {
 
 	/** Bounds of the actual printed table on a page, in physical page coordinates, excluding title and footer. */
 	public TableBounds tableBounds(int pageIndex) {
-		if (model.labelValueSheet() || model.columns().isEmpty()) return new TableBounds(0, 0, 0, 0);
+		if (figure != null || model.labelValueSheet() || model.columns().isEmpty()) return new TableBounds(0, 0, 0, 0);
 		var page = layout.page(pageIndex);
 		var segment = layout.segment(page.segmentIndex());
 		int bottom = 102;
@@ -273,6 +283,18 @@ public final class ReportPrintable implements Printable, Pageable {
 		double sy = contentScaleY(format);
 		return new TableBounds(format.getImageableX() + 20 * sx, format.getImageableY() + 82 * sy,
 			ReportLayout.contentWidth(model) * sx, Math.max(0, height) * sy);
+	}
+
+	private java.awt.geom.Rectangle2D figureArea() {
+		return new java.awt.geom.Rectangle2D.Double(20, 82, ReportLayout.contentWidth(model), layout.pageHeight(model) - 140);
+	}
+	/** Share the drawing geometry with pointer and keyboard selection at every zoom level. */
+	public TableBounds objectBounds(int pageIndex) {
+		if (figure == null) return tableBounds(pageIndex);
+		var f = getPageFormat(pageIndex);
+		var r = figureArea();
+		return new TableBounds(f.getImageableX() + r.getX() * contentScaleX(f), f.getImageableY() + r.getY() * contentScaleY(f),
+			r.getWidth() * contentScaleX(f), r.getHeight() * contentScaleY(f));
 	}
 
 	public boolean bandedRows() { return bandedRows; }

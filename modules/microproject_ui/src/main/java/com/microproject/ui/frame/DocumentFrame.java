@@ -1810,6 +1810,8 @@ public class DocumentFrame extends NamedFrame implements
 			if (histogramView != null && activeBottomView == histogramView) return ACTION_HISTOGRAM;
 			if (activeBottomView instanceof TaskFormView form) return form.getViewName();
 		}
+		if (reportView != null && activeTopView == reportView && reportView.hasSelectedNamedChart())
+			return ACTION_REPORT_CHART_DESIGN;
 		if (reportView != null && activeTopView == reportView && reportView.hasSelectedNamedTable())
 			return ACTION_REPORT_TABLE_DESIGN;
 		return getTopViewId();
