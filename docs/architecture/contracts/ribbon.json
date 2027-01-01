@@ -1,0 +1,7 @@
+{
+	"dependencies": [],
+	"inputs": "Command identifiers and layout definitions",
+	"outputs": "Activation rules and ribbon model",
+	"forbidden": "Edit project data",
+	"example": "com.microproject.ribbon.RibbonActivationTest"
+}

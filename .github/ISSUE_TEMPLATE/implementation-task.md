@@ -12,6 +12,9 @@ assignees: ''
 
 <!-- 何が問題で、誰が何に困るか。3〜6 行。原因が分かっていれば書く。 -->
 
+<!-- docs/architecture/contracts の担当モジュールを選び、再現入力、期待出力、変更禁止の状態、
+     失敗を検出するテストを明記する。契約を変更する場合は利用側の検証も書く。 -->
+
 ## 作業手順
 
 <!-- 直す場所（パスとシンボル名）、分かっている原因、守る制約と順番。コードを読めば決まる編集は並べない。 -->
@@ -24,7 +27,7 @@ assignees: ''
 <!-- そのまま実行できるコマンド。TEST_PLAN.md の「1.3 issue に書く試験条件」から選ぶ。 -->
 
 ```
-.\gradlew.bat :microproject_core:test --tests "com.microproject.<package>.<Test>" --console=plain
+python scripts/affected.py --run
 ```
 
 ## 完了条件

@@ -1,0 +1,9 @@
+{
+	"dependencies": [
+		"contrib"
+	],
+	"inputs": "Tasks, resources, constraints and calendars",
+	"outputs": "Schedule, model changes and undo records",
+	"forbidden": "Modify Swing widgets or read archives",
+	"example": "com.microproject.schedule.ccpm.CriticalChainServiceTest"
+}

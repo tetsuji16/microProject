@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Select local Gradle unit tests. CI still runs all required checks."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -11,17 +12,45 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-# Module -> direct dependencies (including runtime/test), owned input -> output/effect.
-CONTRACTS = {
-	"contrib": (set(), "Library arguments -> bundled library results"),
-	"core": ({"contrib"}, "Tasks, resources and calendars -> model changes and schedules"),
-	"application": ({"core"}, "File requests and policy -> open/save decisions and workflow results"),
-	"exchange": ({"core", "contrib"}, "Files <-> project data (POD import only)"),
-	"reports": ({"core", "contrib"}, "Project data and report settings -> rendered reports"),
-	"ribbon": (set(), "Command IDs and layout definitions -> ribbon model"),
-	"ui": ({"application", "contrib", "core", "exchange", "reports", "ribbon"},
-		"User events and document state -> commands, notifications and Swing views"),
-}
+SPECS = {file.stem: json.loads(file.read_text(encoding="utf-8"))
+	for file in (ROOT / "docs/architecture/contracts").glob("*.json")}
+CONTRACTS = {name: (set(spec["dependencies"]), spec["inputs"] + " -> " + spec["outputs"])
+	for name, spec in SPECS.items()}
+
+
+def validate_graph(graph):
+	pending = set(graph)
+	while pending:
+		ready = {name for name in pending if not graph[name][0] & pending}
+		if not ready:
+			raise ValueError(f"Cyclic dependencies: {sorted(pending)}")
+		pending -= ready
+
+
+def ci_plan(plan):
+	"""Run each module's example without narrowing modules scheduled in full."""
+	if not plan:
+		return dict.fromkeys(CONTRACTS, ())
+	result = {}
+	for name, spec in SPECS.items():
+		if name in plan and not plan[name]:
+			result[name] = ()
+		else:
+			result[name] = set(plan.get(name, ())) | {spec["example"]}
+	return result
+
+
+def verify_examples():
+	for name, spec in SPECS.items():
+		reports = ROOT / f"modules/microproject_{name}/build/test-results/test"
+		example = spec["example"]
+		for report in reports.glob(f"TEST-{example}*.xml"):
+			if any(case.get("classname") == example and case.find("skipped") is None
+					and case.find("failure") is None and case.find("error") is None
+					for case in ET.parse(report).iter("testcase")):
+				break
+		else:
+			raise ValueError(f"Missing passing example for {name}: {example}")
 
 
 # Owned package, observable contract, required examples and related Gradle filters.
@@ -77,6 +106,57 @@ def feature_plan(paths):
 		for module, patterns in FEATURES[name][3].items():
 			filters.setdefault(module, set()).update(patterns)
 	return filters
+
+
+def package_plan(paths, selected):
+	"""Follow Java type names transitively; ambiguous names deliberately widen the plan."""
+	changed = set()
+	packages = set()
+	has_source = False
+	for path in paths:
+		match = re.fullmatch(r"modules/microproject_(\w+)/src/(main|test)/java/(com/microproject/.+)/(\w+)\.java", path)
+		if not match or not (ROOT / path).is_file():
+			return {}
+		module, kind, package, stem = match.groups()
+		if kind == "test" and not stem.endswith("Test"):
+			return {}
+		if any((module + "/" + package.removeprefix("com/microproject/") + "/").startswith(owner + "/")
+				for owner, *_ in FEATURES.values()):
+			return {}  # Never override a rejected explicit feature scope.
+		has_source |= kind == "main"
+		packages.add((module, package))
+		changed.add(stem)
+	if not has_source:
+		return {}
+
+	users = {}
+	tests = {}
+	for module in selected:
+		for kind in ("main", "test"):
+			root = ROOT / f"modules/microproject_{module}/src/{kind}/java"
+			for source in root.rglob("*.java"):
+				package = source.parent.relative_to(root).as_posix()
+				if kind == "test" and source.stem.endswith("Test"):
+					tests.setdefault(source.stem, set()).add((module, package))
+				if (module, package) in packages:
+					changed.add(source.stem)
+				for token in set(re.findall(r"\b[A-Z]\w*", source.read_text(encoding="utf-8"))):
+					users.setdefault(token, set()).add(source.stem)
+	queue = list(changed)
+	while queue:
+		for user in users.get(queue.pop(), ()):
+			if user not in changed:
+				changed.add(user)
+				queue.append(user)
+	result = {module: set() for module in selected}
+	for name in changed:
+		for module, package in tests.get(name, ()):
+			result[module].add(package.replace("/", ".") + ".*")
+	# A module without direct evidence keeps its complete suite (including indirect consumers).
+	# Leave room for the wrapper and system options on Windows.
+	if sum(len(item) + 12 for patterns in result.values() for item in patterns) > 4800:
+		return {}
+	return result
 
 
 def covered(patterns, classname):
@@ -141,7 +221,12 @@ def check_contracts():
 		(ROOT / "modules").glob("microproject_*") if p.is_dir()}
 	if modules.keys() != CONTRACTS.keys():
 		raise ValueError("Update CONTRACTS for the current modules")
+	validate_graph(CONTRACTS)
 	for name, directory in modules.items():
+		spec = SPECS[name]
+		example = directory / "src/test/java" / (spec["example"].replace(".", "/") + ".java")
+		if not example.is_file() or not all(spec[key].strip() for key in ("inputs", "outputs", "forbidden")):
+			raise ValueError(f"{name}: incomplete contract or missing example")
 		source = (directory / "build.gradle.kts").read_text(encoding="utf-8")
 		actual = set(re.findall(r'":microproject_(\w+)"', source))
 		expected, effect = CONTRACTS[name]
@@ -181,38 +266,48 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--base", default="origin/master")
 	mode = parser.add_mutually_exclusive_group()
+	mode.add_argument("--ci", action="store_true", help="Build, install and run selected tests with contracts")
+	mode.add_argument("--verify-examples", action="store_true")
 	mode.add_argument("--run", action="store_true")
 	mode.add_argument("--audit", action="store_true", help="Compare committed changes with full CI XML")
 	parser.add_argument("--modules", action="store_true", help="Disable feature narrowing")
 	args = parser.parse_args()
+	if args.verify_examples:
+		verify_examples()
+		return 0
 	filters = {}
 	try:
 		check_contracts()
 		check_examples()
-		paths = changes(args.base, args.audit)
+		paths = changes(args.base, args.audit or args.ci)
 		selected, reason = select(sorted(paths))
 		if not args.modules:
-			filters = feature_plan(paths)
+			filters = feature_plan(paths) or package_plan(paths, selected)
 	except (OSError, ValueError, subprocess.CalledProcessError) as error:
 		selected, reason = set(CONTRACTS), f"cannot determine impact: {error}"
 	plan = filters or dict.fromkeys(selected, ())
-	print("Feature contracts" if filters else reason)
+	print("Feature or package selection" if filters else reason)
 	if filters:
 		for owner, effect, examples, _ in FEATURES.values():
 			module, package = owner.split("/", 1)
 			if any(f"/{package}/" in path for path in paths):
 				print(effect, *examples)
 	if args.audit:
-		return audit(plan)
+		return audit(ci_plan(plan))
+	if args.ci:
+		plan = ci_plan(plan)
 	for name in sorted(plan):
 		print(name, CONTRACTS[name][1])
-	if not selected:
+	if not plan:
 		print("No changes. No tests executed.")
 		return 0
 	tasks = tasks_for(plan)
+	if args.ci:
+		zone = "Asia/Tokyo" if os.name == "nt" else "UTC"
+		tasks = ["build", "installDist", "--console=plain", "-PtestTimeZone=" + zone] + tasks
 	command = ([".\\gradlew.bat"] if os.name == "nt" else ["bash", "./gradlew"]) + tasks
 	print(" ".join(f'"{arg}"' if "*" in arg else arg for arg in command), flush=True)
-	return subprocess.call(command, cwd=ROOT) if args.run else 0
+	return subprocess.call(command, cwd=ROOT) if args.run or args.ci else 0
 
 
 if __name__ == "__main__":
