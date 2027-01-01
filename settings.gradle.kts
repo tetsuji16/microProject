@@ -2,6 +2,7 @@ rootProject.name = "microproject"
 
 include("microproject_contrib")
 include("microproject_contracts")
+include("microproject_gantt_geometry")
 include("microproject_ccpm")
 include("microproject_core")
 include("microproject_application")
@@ -12,6 +13,7 @@ include("microproject_ribbon")
 
 project(":microproject_contrib").projectDir = file("modules/microproject_contrib")
 project(":microproject_contracts").projectDir = file("modules/microproject_contracts")
+project(":microproject_gantt_geometry").projectDir = file("modules/microproject_gantt_geometry")
 project(":microproject_ccpm").projectDir = file("modules/microproject_ccpm")
 project(":microproject_core").projectDir = file("modules/microproject_core")
 project(":microproject_application").projectDir = file("modules/microproject_application")
