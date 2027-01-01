@@ -170,7 +170,7 @@ def package_plan(paths, selected):
 	return result
 
 
-def merge_bytecode(plan, paths, reports):
+def merge_bytecode(plan, paths, reports, *, reused=None):
 	"""Widen source filters with reverse class references, including nested types."""
 	users = {}
 	owners = {}
@@ -191,11 +191,15 @@ def merge_bytecode(plan, paths, reports):
 				seen.add(user)
 				queue.append(user)
 	result = {module: set(filters) for module, filters in plan.items()}
+	added = 0
 	for name in seen:
 		if name.endswith("Test") and name in owners:
 			module = owners[name]
-			if module not in result or not covered(result[module], name):
+			if module not in plan or not covered(plan[module], name):
+				added += 1
 				result.setdefault(module, set()).add(name.rsplit(".", 1)[0] + ".*")
+	if reused is not None:
+		print(f"jdeps: reused {reused}, analyzed {len(reports) - reused}, added {added} tests")
 	if sum(len(pattern) + 12 for patterns in result.values() for pattern in patterns) > 4800:
 		return {}
 	return result
@@ -208,20 +212,20 @@ def with_bytecode(plan, paths, selected, compile_first, run=None):
 			code = run.execute(command, {})
 			if code:
 				raise SystemExit(code)
-		elif subprocess.call(command, cwd=ROOT):
-			raise ValueError("Could not compile classes for impact analysis")
-	reports = {}
-	for module in sorted(selected):
-		root = ROOT / f"modules/microproject_{module}/build/classes/java"
-		directories = [str(root / kind) for kind in ("main", "test") if (root / kind).is_dir()]
-		if not directories:
-			if compile_first:
-				return {}
-			continue
-		reports[module] = subprocess.check_output(
-			["jdeps", "--ignore-missing-deps", "-verbose:class", "-filter:none", *directories],
-			cwd=ROOT, text=True, errors="replace")
-	return merge_bytecode(plan, paths, reports)
+		else:
+			code = subprocess.call(command, cwd=ROOT)
+			if code:
+				raise SystemExit(code)
+	if __package__:
+		from .jdeps_cache import reports_for
+	else:
+		from jdeps_cache import reports_for
+	try:
+		reports, reused = reports_for(ROOT, selected)
+	except (ValueError, OSError, subprocess.CalledProcessError) as error:
+		print(f"jdeps unavailable, using full module tests: {error}", file=sys.stderr)
+		return {}
+	return merge_bytecode(plan, paths, reports, reused=reused)
 
 
 def gradle():

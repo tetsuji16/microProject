@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import affected
+from scripts import affected, jdeps_cache
 
 
 class ImpactTest(unittest.TestCase):
@@ -254,6 +254,55 @@ class ImpactTest(unittest.TestCase):
 			self.assertFalse(plan["ribbon"])
 			self.assertFalse(affected.package_plan([source, "settings.gradle.kts"], selected))
 			self.assertFalse(affected.package_plan([source + ".deleted"], selected))
+
+	def test_jdeps_cache(self):
+		with tempfile.TemporaryDirectory() as tmp, patch.object(jdeps_cache, "toolchain",
+				return_value=("jdeps", "25")) as tool, patch.object(subprocess, "check_output",
+				return_value="   com.microproject.ui.OtherTest$Nested -> com.microproject.model.Value core") as call:
+			root = Path(tmp)
+			modules = {"core", "ui"}
+			def populate(worktree):
+				for module in modules:
+					folder = worktree / f"modules/microproject_{module}/build/classes/java/main"
+					folder.mkdir(parents=True)
+					(folder / "A.class").write_bytes(b"a")
+			populate(root)
+			first, reused = jdeps_cache.reports_for(root, modules)
+			self.assertEqual((reused, call.call_count), (0, 2))
+			call.reset_mock()
+			second, reused = jdeps_cache.reports_for(root, modules)
+			self.assertEqual((reused, call.call_count), (2, 0))
+			paths = ["modules/microproject_core/src/main/java/com/microproject/model/Value.java"]
+			for report in (first, second):
+				self.assertIn("com.microproject.ui.*", affected.merge_bytecode({"ui": {"*Gantt*"}}, paths, report)["ui"])
+			build = root / "modules/microproject_ui/build"
+			file = build / "classes/java/main/A.class"
+			for edit in (lambda: file.write_bytes(b"b"), lambda: file.rename(file.with_name("B.class")),
+					lambda: file.with_name("B.class").unlink(),
+					lambda: (build / "audit/jdeps.json").write_text("{}")):
+				call.reset_mock()
+				edit()
+				self.assertEqual(jdeps_cache.reports_for(root, modules)[1], 1)
+				self.assertEqual(call.call_count, 1)
+			tool.return_value = ("jdeps", "26")
+			self.assertEqual(jdeps_cache.reports_for(root, modules)[1], 0)
+			other = root / "worktree"
+			populate(other)
+			self.assertEqual(jdeps_cache.reports_for(other, modules)[1], 0)
+			file.write_bytes(b"changed")
+			def concurrent_change(*args, **kwargs):
+				file.write_bytes(b"new")
+				return "stale"
+			call.side_effect = concurrent_change
+			with patch.object(affected, "ROOT", root):
+				self.assertEqual(affected.with_bytecode({"ui": {"*Test"}}, paths, modules, False), {})
+			call.side_effect = None
+			self.assertEqual(jdeps_cache.reports_for(root, modules)[1], 1)
+
+	def test_compile_failure_not_masked(self):
+		with patch.object(subprocess, "call", return_value=7), self.assertRaises(SystemExit) as raised:
+			affected.with_bytecode({}, [], {"core"}, True)
+		self.assertEqual(raised.exception.code, 7)
 
 	def test_bytecode_widens_only(self):
 		paths = ["modules/microproject_core/src/main/java/com/microproject/model/Value.java"]
