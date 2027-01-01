@@ -59,6 +59,29 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	private final Map<TextItem, TextStyle> textStyles = new EnumMap<>(TextItem.class);
 	private final Set<Long> callouts = new LinkedHashSet<>();
 	private final Map<Long, Integer> barOfTask = new LinkedHashMap<>();
+	private final TimelineStyleStore styleStore;
+	public TimelineViewSettings() { this(new TimelineStyleStore()); }
+	TimelineViewSettings(TimelineStyleStore styleStore) { this.styleStore = java.util.Objects.requireNonNull(styleStore); }
+	void refreshStyles() { styleStore.refresh(); }
+
+	/** Old workspaces deliberately inherit the Task's existing appearance until a Timeline edit. */
+	public TimelineTaskStyle taskStyle(com.microproject.model.task.Task task) {
+		var saved = taskStyleOverride(task.getUniqueId());
+		if (saved != null) return saved;
+		var fallback = TimelineTaskStyle.fromTask(task);
+		return getTextStyle(TextItem.LABEL).bold() && !fallback.bold()
+			? new TimelineTaskStyle(fallback.family(),fallback.size(),fallback.color(),true,fallback.italic(),
+				fallback.strikethrough(),fallback.underline(),fallback.background(),false) : fallback;
+	}
+	TimelineTaskStyle taskStyleOverride(Long taskId) { return styleStore.styles.get(taskId); }
+	void setTaskStyle(Long taskId, TimelineTaskStyle style) {
+		if (taskId == null) return;
+		if (style == null) styleStore.styles.remove(taskId);
+		else styleStore.styles.put(taskId,style);
+	}
+
+	@Override public boolean restoresEmptyWorkspaceSettings() { return true; }
+
 
 	/** Start of the explicit date range, or 0 while the range follows the displayed tasks. */
 	public long getRangeStart() { return rangeStart; }
@@ -158,6 +181,7 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 		for (Map.Entry<TextItem, TextStyle> entry : textStyles.entrySet())
 			p.setProperty("text." + entry.getKey().name(), entry.getValue().serialize());
 		if (!callouts.isEmpty()) p.setProperty("callouts", join(callouts));
+		styleStore.styles.forEach((id,style) -> p.setProperty("taskStyle."+id,style.encode()));
 		if (!barOfTask.isEmpty()) {
 			List<String> parts = new ArrayList<>();
 			for (Map.Entry<Long, Integer> entry : barOfTask.entrySet())
@@ -186,6 +210,13 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 		for (TextItem item : TextItem.values()) {
 			TextStyle style = TextStyle.parse(p.getProperty("text." + item.name()));
 			if (style != null) setTextStyle(item, style);
+		}
+		styleStore.styles.clear();
+		for (String key : p.stringPropertyNames()) {
+			if (!key.startsWith("taskStyle.")) continue;
+			try {
+				setTaskStyle(Long.parseLong(key.substring("taskStyle.".length())),TimelineTaskStyle.decode(p.getProperty(key)));
+			} catch (NumberFormatException malformed) { /* skip the malformed task ID */ }
 		}
 		callouts.clear();
 		for (String id : p.getProperty("callouts", "").split(",")) {

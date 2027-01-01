@@ -454,6 +454,37 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		if (!onEdt(tab::isSelected)) click(robot, screenBounds(tab));
 		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Timeline Format must follow visible item selection");
 		var original = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		// #4226: the shared Font controls must now format the selected Timeline objects,
+		// not the two tasks' names in the sheet/Gantt or an unselected Timeline object.
+		var priorBold = onEdt(() -> java.util.List.of(bar.isFontBold(),milestone.isFontBold(),hidden.isFontBold()));
+		Integer priorFill = onEdt(bar::getFontBackground);
+		clickCommand(robot,"RibbonBold");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().taskStyle(bar).bold()
+			&& timeline.getSettings().taskStyle(milestone).bold()), "Bold must format the selected Timeline items");
+		assertEquals(priorBold,onEdt(() -> java.util.List.of(bar.isFontBold(),milestone.isFontBold(),hidden.isFontBold())));
+		var fillCommand = RibbonGuiSupport.findVisibleOrExpand(robot,window,"RibbonFillColor");
+		var popup = onEdt(() -> (javax.swing.JPopupMenu)fillCommand.getClientProperty("MicroProject.ribbon.controlMenu"));
+		assertNotNull(popup);
+		click(robot,screenBounds(fillCommand));
+		GuiAcceptanceSupport.await(popup::isShowing,"Timeline fill gallery must open");
+		var swatch = onEdt(() -> find(popup,javax.swing.JToggleButton.class).stream()
+			.filter(button -> "#00B050".equals(button.getActionCommand())).findFirst().orElseThrow());
+		click(robot,screenBounds(swatch));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> Integer.valueOf(0x00B050).equals(timeline.getSettings().taskStyle(bar).background())
+			&& timeline.getSettings().taskStyle(bar).fillOverride()), "Timeline fill applies to the bar");
+		assertEquals(priorFill,onEdt(bar::getFontBackground));
+		assertEquals(priorBold,onEdt(() -> java.util.List.of(bar.isFontBold(),milestone.isFontBold(),hidden.isFontBold())));
+		var fillImage=onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		assertTrue(java.util.Arrays.stream(fillImage).anyMatch(pixel -> (pixel & 0xFFFFFF)==0x00B050),
+			"the actual picture must contain the selected bar color");
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(() -> timeline.getSettings().taskStyle(bar).fillOverride()));
+		onEdt(() -> { history.redo(); return null; });
+		assertTrue(onEdt(() -> timeline.getSettings().taskStyle(bar).fillOverride()));
+		assertEquals(priorFill,onEdt(bar::getFontBackground));
+		onEdt(() -> { history.undo(); history.undo(); return null; });
+		assertEquals(priorBold,onEdt(() -> java.util.List.of(bar.isFontBold(),milestone.isFontBold(),hidden.isFontBold())));
+		assertEquals(priorFill,onEdt(bar::getFontBackground));
 		clickCommand(robot, "RibbonTimelineCallout");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().isCallout(bar.getUniqueId())
 			&& timeline.getSettings().isCallout(milestone.getUniqueId())), "the command applies to both visible selections");

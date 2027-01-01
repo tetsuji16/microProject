@@ -58,6 +58,24 @@ publish hit geometry. This is selection only, not a task edit, and posts no hist
 Dragging items, independent timelines' date axes, and individual background colours are separate
 features; this does not claim those MSP capabilities.
 
+## Per-item Timeline Font group (#4226)
+
+The existing ribbon font family, size, bold, italic, underline, Font Color and Background Color
+commands target the selected **displayed** Timeline items when Timeline owns the ribbon context.
+They edit a Timeline appearance override, not Task typography or Gantt labels. Background Color
+fills the selected bar/diamond (or callout box); Automatic returns to the normal fill. With no
+override, old workspaces retain the pre-existing task font and label background fallback.
+Selections composed of hidden, detached, read-only or foreign tasks are not eligible for this Font group.
+Task > Add to Timeline remains available for hidden chooser rows independently.
+
+The view-specific style is keyed by the owning project's task identity, with a document-owned
+in-memory store shared when the Timeline UI is rebuilt. A command posts one history step;
+stale/conflicting replay is rejected before changing any other selected item.
+It is saved through the existing per-user workspace route (the same MPO file's collaboration/local
+workspace), not the shared MPO project XML. Reopening in that workspace preserves appearance;
+a different user's workspace or transferring only the MPO does not transfer this view preference.
+No core MPO version or Task properties are introduced.
+
 ## Report object formatting
 
 Selecting the table of a **named custom Table report** shows Table Design. Its Banded Rows

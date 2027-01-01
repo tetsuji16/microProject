@@ -31,6 +31,8 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.node.Node;
 import com.microproject.ui.dialog.TimelineDialogBox;
+import com.microproject.ui.dialog.TimelineTaskStyle;
+import com.microproject.ui.view.TimelineVisibilityCommand;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
@@ -116,10 +118,8 @@ final class TaskTextFormatController {
 			if (timeline == null)
 				return List.of();
 			List<Task> tasks = timeline.getSelectedTasks();
-			for (Task task : tasks)
-				if (task.getProject() != project() || task.isReadOnly())
-					return List.of();
-			return tasks;
+			var live = TimelineVisibilityCommand.editableTargets(project(),tasks);
+			return live.size() == tasks.size() ? tasks : List.of();
 		}
 		List<Task> tasks = new ArrayList<>();
 		for (Node node : selectedFormattableSpreadsheetNodes())
@@ -127,20 +127,40 @@ final class TaskTextFormatController {
 		return tasks;
 	}
 
+	private TimelineDialogBox activeTimelineStyleOwner() {
+		return MenuActionConstants.ACTION_TIMELINE.equals(frame.getRibbonContextViewId())
+			? frame.getEmbeddedTimelineDialog() : null;
+	}
+
+	private TaskFormatPainterService.TaskTextFormat currentFormat(Task task) {
+		var timeline=activeTimelineStyleOwner();
+		return timeline == null ? TaskFormatPainterService.capture(task) : fromTimelineStyle(timeline.getSettings().taskStyle(task));
+	}
+
+	private static TaskFormatPainterService.TaskTextFormat fromTimelineStyle(TimelineTaskStyle style) {
+		return new TaskFormatPainterService.TaskTextFormat(style.family(), style.size(), style.color(), style.bold(),
+			style.italic(), style.strikethrough(), style.underline(), style.background());
+	}
+
+	private List<Task> selectedStyleTargets() {
+		List<Task> tasks = selectedFormattableTasks();
+		return activeTimelineStyleOwner() == null || tasks.stream().allMatch(Task::isDisplayOnTimeline) ? tasks : List.of();
+	}
+
 	boolean canFormatSelectedTaskText() {
-		return !selectedFormattableTasks().isEmpty();
+		return !selectedStyleTargets().isEmpty();
 	}
 
 	/** True when every selected task is bold (the pressed state of the Bold button). */
 	boolean isSelectedTaskTextBold() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontBold);
+		List<Task> nodes = selectedStyleTargets();
+		return !nodes.isEmpty() && nodes.stream().allMatch(task -> currentFormat(task).bold());
 	}
 
 	/** True when every selected task is italic (the pressed state of the Italic button). */
 	boolean isSelectedTaskTextItalic() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontItalic);
+		List<Task> nodes = selectedStyleTargets();
+		return !nodes.isEmpty() && nodes.stream().allMatch(task -> currentFormat(task).italic());
 	}
 
 	/** Bold on the selected tasks unless all of them already are, then off. One undoable edit. */
@@ -157,13 +177,14 @@ final class TaskTextFormatController {
 
 	/** Asks for a color and applies it as the text color of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskFontColor() {
-		List<Task> nodes = selectedFormattableTasks();
+		List<Task> nodes = selectedStyleTargets();
 		if (nodes.isEmpty())
 			return;
-		Integer current = nodes.getFirst().getFontColor();
+		var originalTimeline = activeTimelineStyleOwner();
+		Integer current = currentFormat(nodes.getFirst()).color();
 		java.awt.Color chosen = com.microproject.ui.util.ColorPalette.chooseColor(frame,
 			Messages.getString("TaskInformationDialog.FontColor"), current == null ? java.awt.Color.BLACK : new java.awt.Color(current));
-		if (chosen != null) {
+		if (chosen != null && (originalTimeline == null || sameTimelineSelection(originalTimeline,nodes))) {
 			Integer rgb = chosen.getRGB() & 0xFFFFFF;
 			applySelectedTaskFontColor(rgb);
 		}
@@ -175,8 +196,8 @@ final class TaskTextFormatController {
 
 	/** True when every selected task is underlined (the pressed state of the Underline button). */
 	boolean isSelectedTaskTextUnderline() {
-		List<Task> nodes = selectedFormattableTasks();
-		return !nodes.isEmpty() && nodes.stream().allMatch(Task::isFontUnderline);
+		List<Task> nodes = selectedStyleTargets();
+		return !nodes.isEmpty() && nodes.stream().allMatch(task -> currentFormat(task).underline());
 	}
 
 	/** True when every selected task is on the timeline (the pressed state of Add to Timeline). */
@@ -193,13 +214,14 @@ final class TaskTextFormatController {
 
 	/** Asks for a color and applies it as the cell background fill of the selected tasks. One undoable edit. */
 	void chooseSelectedTaskBackground() {
-		List<Task> nodes = selectedFormattableTasks();
+		List<Task> nodes = selectedStyleTargets();
 		if (nodes.isEmpty())
 			return;
-		Integer current = nodes.getFirst().getFontBackground();
+		var originalTimeline = activeTimelineStyleOwner();
+		Integer current = currentFormat(nodes.getFirst()).background();
 		java.awt.Color chosen = com.microproject.ui.util.ColorPalette.chooseColor(frame,
 			Messages.getString("TaskFill.title"), current == null ? java.awt.Color.WHITE : new java.awt.Color(current));
-		if (chosen != null) {
+		if (chosen != null && (originalTimeline == null || sameTimelineSelection(originalTimeline,nodes))) {
 			Integer rgb = chosen.getRGB() & 0xFFFFFF;
 			applySelectedTaskBackground(rgb);
 		}
@@ -211,14 +233,14 @@ final class TaskTextFormatController {
 
 	/** Font family of the lead selected task, or null without a formattable selection. */
 	String selectedTaskFontFamily() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? null : nodes.getFirst().getFontFamily();
+		List<Task> nodes = selectedStyleTargets();
+		return nodes.isEmpty() ? null : currentFormat(nodes.getFirst()).family();
 	}
 
 	/** Font size of the lead selected task, or 0 without a formattable selection. */
 	int selectedTaskFontSize() {
-		List<Task> nodes = selectedFormattableTasks();
-		return nodes.isEmpty() ? 0 : nodes.getFirst().getFontSize();
+		List<Task> nodes = selectedStyleTargets();
+		return nodes.isEmpty() ? 0 : currentFormat(nodes.getFirst()).size();
 	}
 
 	void setSelectedTaskFontFamily(String family) {
@@ -229,12 +251,35 @@ final class TaskTextFormatController {
 		applyToSelectedTaskText(format -> format.withSize(size), "task-font-size");
 	}
 
+	private boolean sameTimelineSelection(TimelineDialogBox timeline, List<Task> before) {
+		if (frame.getGraphicManager().getCurrentFrame() != frame || activeTimelineStyleOwner() != timeline) return false;
+		var now = selectedStyleTargets();
+		if (before.size() != now.size()) return false;
+		var identities = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+		identities.addAll(before);
+		return now.stream().allMatch(identities::remove);
+	}
+
 	private void applyToSelectedTaskText(java.util.function.UnaryOperator<TaskFormatPainterService.TaskTextFormat> change,
 			String reason) {
+		var timeline = activeTimelineStyleOwner();
+		var captured = timeline == null ? List.<Task>of() : selectedStyleTargets();
 		frame.finishAnyOperations();
-		List<Task> nodes = selectedFormattableTasks();
-		if (nodes.isEmpty() || !CollaborationHelper.tryLockNodes(project(), nodes, frame, reason))
+		if (timeline != activeTimelineStyleOwner()) return;
+		List<Task> nodes = selectedStyleTargets();
+		if (nodes.isEmpty()) return;
+		if (timeline != null) {
+			if (!sameTimelineSelection(timeline,captured)) return;
+			boolean chooseFill = "task-font-fill".equals(reason);
+			timeline.changeSelectedTaskStyle(nodes, format -> {
+				var changed = change.apply(fromTimelineStyle(format));
+				return new TimelineTaskStyle(changed.family(),changed.size(),changed.color(),changed.bold(),changed.italic(),
+					changed.strikethrough(),changed.underline(),changed.background(),format.fillOverride()
+						|| chooseFill && (changed.background() != null || format.background() != null));
+			});
 			return;
+		}
+		if (!CollaborationHelper.tryLockNodes(project(), nodes, frame, reason)) return;
 		TaskFormatPainterService.applyChange(project(), nodes, change, frame.getUndoController());
 	}
 
