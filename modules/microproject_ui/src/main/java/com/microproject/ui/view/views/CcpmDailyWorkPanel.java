@@ -22,6 +22,8 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.table.AbstractTableModel;
 
+import com.microproject.model.task.Project;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Assignee;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Row;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Reason;
@@ -41,7 +43,16 @@ final class CcpmDailyWorkPanel extends JPanel {
 		}
 	}
 
-	CcpmDailyWorkPanel(Snapshot snapshot) {
+	static CcpmDailyWorkPanel forDocument(Project viewed, Snapshot source) {
+		if (!PrivacyDisplayMode.isMasked(viewed)) return new CcpmDailyWorkPanel(source);
+		var visible = source.rows().stream().map(row -> new Row(row.taskId(),
+			PrivacyDisplayMode.taskName(viewed, row.taskId(), row.name()),
+			row.assignees().stream().map(a -> new Assignee(a.id(), PrivacyDisplayMode.resourceName(viewed, a.id(), a.name()))).toList(),
+			row.state(), row.tier(), row.reasons(), row.priority(), row.fixedFinish())).toList();
+		return new CcpmDailyWorkPanel(new Snapshot(source.day(), visible));
+	}
+
+	private CcpmDailyWorkPanel(Snapshot snapshot) {
 		super(new BorderLayout(6, 6));
 		this.snapshot = snapshot;
 		var header = new JPanel(new FlowLayout(FlowLayout.LEADING));

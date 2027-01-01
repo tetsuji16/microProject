@@ -92,7 +92,7 @@ final class CcpmManagementPanel extends JPanel {
 		dailyWork.setName("ccpm.daily.open");
 		dailyWork.addActionListener(e -> {
 			var snapshot = com.microproject.schedule.ccpm.CriticalChainDailyWorkService.capture(project);
-			javax.swing.JOptionPane.showMessageDialog(this, new CcpmDailyWorkPanel(snapshot),
+			javax.swing.JOptionPane.showMessageDialog(this, CcpmDailyWorkPanel.forDocument(project, snapshot),
 				label("daily.title"), javax.swing.JOptionPane.PLAIN_MESSAGE);
 		});
 		dailyWork.setEnabled(project != null);
