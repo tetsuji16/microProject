@@ -709,6 +709,19 @@ public class DocumentFrame extends NamedFrame implements
 		setTimelineVisible(!isTimelineVisible());
 	}
 
+	/** Close the auxiliary pane, not the current project view or a different document. */
+	void closeTimelinePane() {
+		if (!isTimelineVisible() || getGraphicManager().getCurrentFrame() != this) return;
+		var workingView = getActiveTopView();
+		setTimelineVisible(false);
+		SwingUtilities.invokeLater(() -> {
+			if (getGraphicManager().getCurrentFrame() != this || isTimelineVisible() || getActiveTopView() != workingView) return;
+			SpreadSheet sheet = getTopSpreadSheet();
+			if (sheet != null && sheet.isShowing()) sheet.requestFocusInWindow();
+			else if (workingView instanceof java.awt.Component component && component.isShowing()) component.requestFocusInWindow();
+		});
+	}
+
 	void setTimelineVisible(boolean show) {
 		if (show == isTimelineVisible()) return;
 		if (show && activeTopView instanceof GanttView view && view.getGantt() != null

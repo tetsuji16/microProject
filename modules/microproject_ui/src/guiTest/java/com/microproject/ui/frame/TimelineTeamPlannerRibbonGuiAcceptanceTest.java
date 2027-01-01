@@ -337,6 +337,33 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(this::timelineChecked), "returning to the first document must restore its check");
 		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
+		var close = onEdt(() -> find(first.getTimelineView(), javax.swing.JButton.class).stream()
+			.filter(button -> "timelineClose".equals(button.getName()) && button.isShowing()).findFirst().orElseThrow());
+		var beforeView = onEdt(first::getActiveTopView);
+		var beforeRow = onEdt(sheet::getSelectedRow);
+		var dirty = onEdt(() -> first.getProject().isDirty());
+		var undo = onEdt(() -> first.getProject().getUndoController().getUndoNames(100));
+		click(robot, screenBounds(close));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !first.isTimelineVisible() && !timelineChecked()
+			&& sheet.isFocusOwner()), "close must hide the pane, clear its ribbon check, and return the sheet keyboard");
+		org.junit.jupiter.api.Assertions.assertSame(beforeView, onEdt(first::getActiveTopView));
+		assertEquals(beforeRow, onEdt(sheet::getSelectedRow));
+		assertEquals(dirty, onEdt(() -> first.getProject().isDirty()));
+		assertEquals(undo, onEdt(() -> first.getProject().getUndoController().getUndoNames(100)));
+		assertFalse(onEdt(second::isTimelineVisible));
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, viewTitle)));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> first.isTimelineVisible() && timelineChecked()), "reopen after Close");
+		var dialog = onEdt(() -> {
+			var d = new TimelineDialogBox(window, first.getProject());
+			d.setLocationRelativeTo(window); d.setVisible(true); return d;
+		});
+		try {
+			click(robot, screenBounds(onEdt(() -> dialog.getRootPane().getDefaultButton())));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isDisplayable()), "standalone Close must dispose the dialog");
+			assertTrue(onEdt(first::isTimelineVisible));
+		} finally { onEdt(() -> { dialog.dispose(); return null; }); }
+
 		onEdt(() -> { manager.setCurrentFrame(second); return null; });
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
 	}

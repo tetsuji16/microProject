@@ -5,8 +5,10 @@ Specification basis: Microsoft, "Create a timeline in Project"
 Implementation: `ViewFormatCommands.registerTimelineTeamPlannerFormatActions`, `TimelineDialogBox`,
 `TimelineViewSettings`. Issue: #942 (Report object formatting is tracked separately, see the end).
 
-The tab is shown while the Timeline view is the active top view and hidden otherwise
-(`GraphicManager.contextualRibbonDescriptor`). Commands are enabled only when a Timeline exists;
+The Timeline is a document-owned upper pane, not an exclusive working view. Showing it does not
+switch the editing context. Focusing its contents selects Timeline Format; returning to the working
+view leaves the pane visible. Its Close button hides only that pane and restores the working view;
+Close in the independent window disposes just that window. Commands require the active Timeline;
 the three selection commands are additionally enabled only while at least one task is selected in the
 Timeline chooser (`GraphicManager`, `timelineSelection`).
 

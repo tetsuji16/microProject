@@ -91,6 +91,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private final JButton selectMilestones = new JButton(UsabilityStrings.text("timeline.selectMilestones"));
 	private final JButton clear = new JButton(UsabilityStrings.text("common.clear"));
 	private final JSlider zoomSlider = new JSlider(100, 400, 100);
+	private Runnable closeAction = this::dispose;
 	private Runnable selectionListener = () -> { };
 
 	/** How large a copied timeline picture is. */
@@ -133,7 +134,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		});
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
-		close.addActionListener(event -> dispose());
+		close.setName("timelineClose");
+		close.addActionListener(event -> closeAction.run());
 		refreshChooserActions();
 		buttons.add(selectMilestones); buttons.add(clear); buttons.add(close);
 		add(buttons, BorderLayout.SOUTH);
@@ -143,8 +145,9 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	}
 
 	/** Creates the same timeline UI for embedding in a document view. */
-	public static JPanel createEmbeddedPanel(Frame owner, Project project) {
+	public static JPanel createEmbeddedPanel(Frame owner, Project project, Runnable closeAction) {
 		TimelineDialogBox dialog = new TimelineDialogBox(owner, project);
+		dialog.closeAction = java.util.Objects.requireNonNull(closeAction);
 		JPanel panel = PopupDialogSupport.detachContentPanel(dialog, "Timeline");
 		panel.putClientProperty(DIALOG_PROPERTY, dialog);
 		panel.putClientProperty(ViewSettingsState.PROPERTY, dialog.settings);

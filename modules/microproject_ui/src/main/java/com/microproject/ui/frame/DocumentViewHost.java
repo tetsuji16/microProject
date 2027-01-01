@@ -196,7 +196,7 @@ final class DocumentViewHost implements MenuActionConstants {
 	DockableProjectToolView timelineView() {
 		if (frame.timelineView == null) {
 			DockableProjectToolView view = new DockableProjectToolView(frame.project, ACTION_TIMELINE,
-				TimelineDialogBox.createEmbeddedPanel(frame.getGraphicManager().getFrame(), frame.project));
+				TimelineDialogBox.createEmbeddedPanel(frame.getGraphicManager().getFrame(), frame.project, frame::closeTimelinePane));
 			frame.timelineView = view;
 			frame.restoreWorkspaceFor(view);
 			TimelineDialogBox timelineDialog = embedded(view, TimelineDialogBox.DIALOG_PROPERTY, TimelineDialogBox.class);
