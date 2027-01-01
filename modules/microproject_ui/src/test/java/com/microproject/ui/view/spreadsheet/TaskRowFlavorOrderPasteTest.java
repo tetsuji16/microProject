@@ -155,6 +155,63 @@ class TaskRowFlavorOrderPasteTest {
 		assertEquals(List.of("Typed"), names(destination));
 	}
 
+	@Test
+	void emptyTaskNamePasteNeverSilentlyReplacesAnOutlineWithFlatText() throws Exception {
+		for (String rich : List.of("<ul><li>Parent<ul><li>Child</li></ul></li></ul>",
+				"<ul><li>Parent</li><li>Child</li></ul>", "<ul class='styled'><li>Parent</li></ul>", "<ul><li>Parent")) {
+			var destination = project(); destination.markSaved(); var undo = destination.getUndoController(); undo.clear();
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					var sheet = sheet(destination); selectFirstName(sheet);
+					var text = new LinkedHashMap<DataFlavor,Object>();
+					text.put(DataFlavor.stringFlavor,"Parent\nChild"); text.put(DataFlavor.fragmentHtmlFlavor,rich);
+					var clipboard = transferable(text);
+					long revision=destination.getMutationState().revision();
+					assertFalse(sheet.pasteClipboardContents(clipboard));
+					assertEquals(List.of(), names(destination)); assertFalse(destination.needsSaving());
+					assertEquals(revision,destination.getMutationState().revision());
+					assertFalse(undo.canUndo()); assertFalse(undo.canRedo());
+					// Explicit value-only paste remains available for exactly the same clipboard.
+					assertTrue(sheet.pasteClipboardAsValues(clipboard)); assertEquals(List.of("Parent","Child"),names(destination));
+					assertEquals(Map.of("Parent","","Child",""),parents(destination));
+				});
+			} finally { destination.dispose(); }
+		}
+	}
+	@Test
+	void ordinaryTableOrLiteralListTextKeepsItsExistingTextRoute() throws Exception {
+		for (String html : List.of("<table><tr><td><ul><li>cell</li></ul></td></tr></table>",
+				"<p title='<ul>'>&lt;li&gt; is text</p>", "<!-- <li> --><p>normal text</p>", "<table><tr><td>"+"x".repeat((1<<20)+20)+"</td></tr></table>")) {
+			var destination = project();
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					var sheet=sheet(destination);selectFirstName(sheet);
+					assertTrue(sheet.pasteClipboardContents(transferable(Map.of(DataFlavor.fragmentHtmlFlavor,html,DataFlavor.stringFlavor,"Cell"))));
+					assertEquals(List.of("Cell"),names(destination));
+				});
+			} finally { destination.dispose(); }
+		}
+	}
+	@Test
+	void clipboardRejectionGivesAnExplicitValuesOnlyAlternativeInTheUserLanguage() {
+		String before = java.util.Locale.getDefault().getLanguage();
+		String expected = switch(before) {
+			case "de" -> "Werte einfügen"; case "ja" -> "値の貼り付け"; default -> "Paste Values";
+		};
+		for (String key : List.of("Message.taskOutlineUnsupported","Message.taskOutlineDurationUnavailable")) {
+			String message=com.microproject.i18n.Messages.getString(key);
+			assertTrue(message.contains(expected),message);
+		}
+	}
+
+	private static void selectFirstName(SpreadSheet sheet) {
+		var model = (SpreadSheetModel)sheet.getModel();
+		for (int col=0;col<sheet.getColumnCount();col++) if ("Field.name".equals(model.getFieldInViewColumn(col).getId())) {
+			sheet.changeSelection(0,col,false,false);return;
+		}
+		fail("missing first Task Name cell");
+	}
+
 	private static void assertPastesText(DataFlavor local, Object localData) throws Exception {
 		Project destination = project("Target");
 		SwingUtilities.invokeAndWait(() -> {

@@ -98,6 +98,69 @@ class RefusedPasteGuiAcceptanceTest {
 		}
 	}
 
+	/** Windows Robot + the real OS clipboard; this is synthetic HTML, not a native Office capture. */
+	@org.junit.jupiter.api.Test
+	void controlVDoesNotFlattenRichOutlineButExplicitPasteValuesUsesItsText() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot");
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("empty outline",undo),undo);
+		project.initialize(false,false);
+		boolean clientSide = Environment.isClientSide();
+		var presenter = Alert.class.getDeclaredField("presenter");
+		presenter.setAccessible(true);
+		var old = (com.microproject.util.AlertPresenter)presenter.get(null);
+		var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previousContents = clipboard.getContents(null);
+		Environment.setClientSide(true); Alert.setPresenter(new SwingAlertPresenter());
+		try (var app = GuiProjectWindow.open(project)) {
+			robot=app.robot();
+			SpreadSheet sheet=onEdt(() -> app.manager().getCurrentFrame().getActiveSpreadSheet());
+			onEdt(() -> { project.markSaved();undo.clear();return null; });
+			int name = onEdt(() -> {
+				for(int c=0; c<sheet.getColumnCount(); c++) if(sheet.isNameFieldColumn(c)) return c;
+				throw new AssertionError("Task Name column not found");
+			});
+			var cell=onEdt(() -> sheet.getCellRect(0,name,true));
+			var origin=onEdt(sheet::getLocationOnScreen);
+			Runnable focusCell=() -> {
+				robot.mouseMove(origin.x+cell.x+cell.width/2,origin.y+cell.y+cell.height/2);
+				robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			};
+			focusCell.run();
+			GuiAcceptanceSupport.await(() -> sheet.isFocusOwner() && sheet.getSelectedRow()==0 && sheet.getSelectedColumn()==name,
+				"first empty Task Name must own focus");
+			clipboard.setContents(new java.awt.datatransfer.Transferable() {
+				public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+					return new java.awt.datatransfer.DataFlavor[]{java.awt.datatransfer.DataFlavor.stringFlavor,java.awt.datatransfer.DataFlavor.fragmentHtmlFlavor};
+				}
+				public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor f) {
+					return java.awt.datatransfer.DataFlavor.fragmentHtmlFlavor.equals(f)||java.awt.datatransfer.DataFlavor.stringFlavor.equals(f);
+				}
+				public Object getTransferData(java.awt.datatransfer.DataFlavor f) throws java.awt.datatransfer.UnsupportedFlavorException {
+					if (java.awt.datatransfer.DataFlavor.fragmentHtmlFlavor.equals(f)) return "<ul><li>Parent<ul><li>Child</li></ul></li></ul>";
+					if (java.awt.datatransfer.DataFlavor.stringFlavor.equals(f)) return "Parent\nChild";
+					throw new java.awt.datatransfer.UnsupportedFlavorException(f);
+				}
+			},null);
+			long revision=onEdt(() -> project.getMutationState().revision());
+			shortcut(KeyEvent.VK_V);
+			var dialog=awaitMessage(Messages.getString("Message.taskOutlineDurationUnavailable"));
+			robot.keyPress(KeyEvent.VK_ENTER);robot.keyRelease(KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> !dialog.isShowing(),"outline refusal not dismissed");
+			assertEquals(revision,onEdt(() -> project.getMutationState().revision()));
+			assertTrue(onEdt(() -> project.getTasks().isEmpty()));assertFalse(onEdt(undo::canUndo));assertFalse(onEdt(project::needsSaving));
+			focusCell.run();
+			GuiAcceptanceSupport.await(sheet::isFocusOwner,"focus did not return to Task Name");
+			robot.keyPress(KeyEvent.VK_SHIFT);shortcut(KeyEvent.VK_V);robot.keyRelease(KeyEvent.VK_SHIFT);
+			GuiAcceptanceSupport.await(() -> project.getTasks().size()==2,"explicit values did not paste two names");
+			assertEquals(List.of("Parent","Child"),onEdt(() -> project.getTasks().stream().map(t -> t.getName()).toList()));
+		} finally {
+			Alert.setPresenter(old);Environment.setClientSide(clientSide);
+			clipboard.setContents(previousContents == null ? new StringSelection("") : previousContents,null);
+			project.dispose();
+		}
+	}
+
 	private void paste(String text, boolean valuesOnly) throws Exception {
 		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
 		if (valuesOnly) robot.keyPress(KeyEvent.VK_SHIFT);

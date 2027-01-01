@@ -229,8 +229,20 @@ public class NodeListTransferHandler extends TransferHandler {
 	    public boolean importData(JComponent c, Transferable t, boolean pasteInsert) {
 	    	SpreadSheet spreadSheet=getSpreadSheet(c);
 		if (spreadSheet==null || spreadSheet.refuseRetiredPoolMutation()) return false;
-	    	spreadSheet.finishCurrentOperations();
 		DataFlavor[] flavors=t.getTransferDataFlavors();
+		// Preserve app-to-app row precedence and leave Paste Values, insert paste and other sheets untouched.
+		// Refuse before finishing an in-progress cell edit or mutating any row.
+		var html = pasteInsert ? null : TaskListClipboard.htmlFlavor(flavors);
+		if (html != null && isEmptyTaskNameTarget(spreadSheet) && !hasTaskRows(t)) {
+			var content = TaskListClipboard.read(t, html);
+			if (content != TaskListClipboard.Plain.INSTANCE) {
+				String key = content instanceof TaskListClipboard.Outline
+					? "Message.taskOutlineDurationUnavailable" : "Message.taskOutlineUnsupported";
+				spreadSheet.setPasteRefusal(new IllegalArgumentException(Messages.getString(key)));
+				return false;
+			}
+		}
+		spreadSheet.finishCurrentOperations();
 		DataFlavor flavor=getFlavor(flavors);
 	        if (flavor!=null) {
 	            try {
@@ -285,6 +297,15 @@ public class NodeListTransferHandler extends TransferHandler {
 	        return false;
 	    }
 	    
+	private static boolean isEmptyTaskNameTarget(SpreadSheet sheet) {
+		if (!com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory.equals(sheet.getSpreadSheetCategory())
+				|| sheet.getSelectedRow() != 0 || sheet.getSelectedRowCount() != 1 || sheet.getSelectedColumnCount() != 1
+				|| !(sheet.getModel() instanceof SpreadSheetModel model) || model.getCache() == null || model.getCache().getModel() == null) return false;
+		var field = model.getFieldInViewColumn(sheet.getSelectedColumn());
+		return field != null && "Field.name".equals(field.getId())
+			&& model.getCache().getModel().getDataFactory() instanceof Project owner && owner.getTasks().isEmpty();
+	}
+
 	private static boolean isolateTaskCalendars(List<Node> roots, Project destination) {
 		Map<NormalTask, WorkingCalendar> changed = new IdentityHashMap<>();
 		List<Node> pending = new ArrayList<>(roots);
