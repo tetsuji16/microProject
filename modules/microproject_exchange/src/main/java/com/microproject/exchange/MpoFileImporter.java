@@ -140,7 +140,8 @@ public class MpoFileImporter extends FileImporter {
 		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
 		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY,
-		MpoProjectSummaryVisibility.ENTRY);
+		MpoProjectSummaryVisibility.ENTRY,
+		WorkBoardCodec.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	// This historical MSPDI snapshot contains contradictory calendar definitions.
 	// Identify the payload read from the validated ZIP, not its path or title.
@@ -625,6 +626,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	private static void restoreTaskExtensions(Project project, java.util.Map<String, byte[]> entries,
 			String taskIdentities, MicrosoftImporter delegate, byte[] projectXml) throws IOException {
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
+		WorkBoardCodec.restore(project, entries.get(WorkBoardCodec.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
 		Mpp14SourceData.loadViews(project, entries.get(MPP_VIEWS_ENTRY));
@@ -1394,6 +1396,12 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
 			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
+		MpoExtensions retained = project.findTransientDocumentState(MpoExtensions.class);
+		byte[] workBoard = WorkBoardCodec.capture(project, MpoSidecarJson.readTaskIdentities(
+				taskIdentities.getBytes(StandardCharsets.UTF_8)),
+				project.findWorkBoardData() == null ? java.util.Map.of() : MpoSidecarJson.resourceIdentitiesForMpo(project),
+				retained == null ? null : retained.entries.get(WorkBoardCodec.ENTRY));
+		if (workBoard != null) entries.put(WorkBoardCodec.ENTRY, workBoard);
 		byte[] calendarOptions = MpoCalendarOptions.capture(project, projectXml);
 		if (calendarOptions != null) entries.put(MpoCalendarOptions.ENTRY, calendarOptions);
 						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
@@ -1431,6 +1439,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
 			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey()) || CCPM_GENERATIONS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
+			if (WorkBoardCodec.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
@@ -1805,6 +1814,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				// copy must describe the captured local project, not revive the remote slot.
 				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
 					|| MpoProjectFields.ENTRY.equals(entry.getKey())
+					|| WorkBoardCodec.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
 					|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
