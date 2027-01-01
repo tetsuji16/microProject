@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.CalendarRules;
 import com.microproject.model.assignment.HasTimeDistributedData;
 import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
 import com.microproject.model.assignment.contour.AbstractContourBucket;
@@ -486,7 +487,7 @@ public final class CriticalChainService {
 		private final List<Resource> members;
 		private final List<LeafInput> leaves;
 		private final WorkCalendar projectCalendar;
-		private final Map<WorkCalendar, com.microproject.model.calendar.CalendarRules> rules = new java.util.IdentityHashMap<>();
+		private final Map<WorkCalendar, CalendarRules> rules = new java.util.IdentityHashMap<>();
 		private boolean consumed;
 		private Proposal(Project owner, List<Resource> scope, Settings settings, Analysis analysis) {
 			this.owner = owner;
@@ -498,8 +499,8 @@ public final class CriticalChainService {
 			members = List.copyOf(owner.getResourcePool().getResourceList());
 			leaves = leafInputs(owner);
 			projectCalendar = owner.getEffectiveWorkCalendar();
-			rules.put(projectCalendar, com.microproject.model.calendar.CalendarRules.capture(projectCalendar));
-			for (var leaf : leaves) rules.computeIfAbsent(leaf.calendar(), com.microproject.model.calendar.CalendarRules::capture);
+			rules.put(projectCalendar, CalendarRules.capture(projectCalendar));
+			for (var leaf : leaves) rules.computeIfAbsent(leaf.calendar(), CalendarRules::capture);
 		}
 		public Analysis analysis() { return analysis; }
 	}
@@ -511,20 +512,24 @@ public final class CriticalChainService {
 
 	// The leveling plan tracks selected resources and their assignments. A CCPM baseline also
 	// includes unassigned tasks, even in a project with an entirely empty resource pool.
+	private record LinkInput(Task predecessor, long uid, int type, long lag, boolean disabled) { }
 	private record LeafInput(Task task, long uid, String name, long start, long end, long duration,
 		long actualStart, long actualFinish, long constraint, int constraintType, int priority,
-		long slack, WorkCalendar calendar, List<PlanGenerations.Link> links) { }
+		long slack, long remaining, double progress, boolean inactive, boolean manual, boolean critical,
+		WorkCalendar calendar, List<LinkInput> links) { }
 	private static List<LeafInput> leafInputs(Project project) {
 		var leaves = new ArrayList<LeafInput>();
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
 			if (task.isSummary() || task.isSubproject()) continue;
-			var links = new ArrayList<PlanGenerations.Link>();
+			var links = new ArrayList<LinkInput>();
 			for (Object value : task.getPredecessorList())
 				if (value instanceof Dependency link && link.getPredecessor() instanceof Task previous)
-					links.add(new PlanGenerations.Link(previous.getUniqueId(), link.getDependencyType(), link.getLag()));
+					links.add(new LinkInput(previous, previous.getUniqueId(), link.getDependencyType(), link.getLag(), link.isDisabled()));
 			leaves.add(new LeafInput(task, task.getUniqueId(), task.getName(), task.getStart(), task.getEnd(),
 				task.getDuration(), task.getActualStart(), task.getActualFinish(), task.getConstraintDate(),
-				task.getConstraintType(), task.getPriority(), task.getTotalSlack(), task.getEffectiveWorkCalendar(), List.copyOf(links)));
+				task.getConstraintType(), task.getPriority(), task.getTotalSlack(), task.getRemainingDuration(),
+				task.getPercentComplete(), task.isInactiveTask(), task.isManuallyScheduled(), task.isCritical(),
+				task.getEffectiveWorkCalendar(), List.copyOf(links)));
 		}
 		return List.copyOf(leaves);
 	}
@@ -540,19 +545,22 @@ public final class CriticalChainService {
 	public Analysis applyProposal(Project project, Proposal proposal) {
 		Objects.requireNonNull(proposal);
 		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
-			if (proposal.owner != project || proposal.consumed || !proposal.settings.isEnabled()
-				|| project.getMutationState().revision() != proposal.revision
+			if (proposal.owner != project || proposal.consumed || !proposal.settings.isEnabled())
+				throw new StaleProposalException();
+			// A failed attempt (including stale inputs) must return to Preview rather than
+			// permit retrying the same token after inputs change back.
+			proposal.consumed = true;
+			if (project.getMutationState().revision() != proposal.revision
 				|| project.getEffectiveWorkCalendar() != proposal.projectCalendar
 				|| findBaseline(project) != proposal.baseline || !proposal.leaves.equals(leafInputs(project))
 				|| !proposal.members.equals(List.copyOf(project.getResourcePool().getResourceList())))
 				throw new StaleProposalException();
 			for (var entry : proposal.rules.entrySet())
-				if (entry.getValue().differenceFrom(com.microproject.model.calendar.CalendarRules.capture(entry.getKey())) != null)
+				if (entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey())) != null)
 					throw new StaleProposalException();
 			var shown = proposal.analysis.levelingPlan();
 			try { shown.assertCurrent(); }
 			catch (IllegalStateException stale) { throw new StaleProposalException(); }
-			proposal.consumed = true;
 			return applyPlan(project, proposal.scope, proposal.settings, shown);
 		});
 	}
@@ -565,11 +573,14 @@ public final class CriticalChainService {
 	public Analysis apply(Project project, Collection<? extends Resource> resources, Settings requestedSettings) {
 		// The dialog treats an empty selection as all resources when previewing;
 		// keep the applied plan and its persisted baseline in that same scope.
-		if (resources != null && resources.isEmpty()) resources = null;
-		assertUnambiguousTaskIds(project, resources);
-		if (!requestedSettings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
-		var plan = new ResourceLevelingService().preview(project, resources, levelingOptions(requestedSettings));
-		return applyPlan(project, resources, requestedSettings, plan);
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			List<Resource> scope = resources == null || resources.isEmpty() ? null : List.copyOf(resources);
+			var settings = requestedSettings.copy();
+			assertUnambiguousTaskIds(project, scope);
+			if (!settings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
+			var plan = new ResourceLevelingService().preview(project, scope, levelingOptions(settings));
+			return applyPlan(project, scope, settings, plan);
+		});
 	}
 
 	private Analysis applyPlan(Project project, Collection<? extends Resource> resources, Settings requestedSettings,

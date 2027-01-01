@@ -348,6 +348,72 @@ class ResourceLevelingDialogBoxTest {
 		assertNull(service.findBaseline(project));
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "disabled link", "inactive task", "manual task", "progress", "remaining duration" })
+	void directEditsToUnassignedInputsInvalidateTheShownProposal(String change) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("unassigned", undo);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		var a = (NormalTask)project.createLocalTaskNode(null).getImpl();
+		var b = (NormalTask)project.createLocalTaskNode(null).getImpl();
+		a.setName("A");
+		b.setName("B");
+		a.setDuration(8L * 3_600_000L);
+		b.setDuration(8L * 3_600_000L);
+		var link = com.microproject.model.dependency.DependencyService.getInstance().newDependency(a, b,
+			com.microproject.model.dependency.DependencyType.FS, 0L, this);
+		project.recalculate();
+		var service = new CriticalChainService();
+		var shown = service.prepareProposal(project, null, settings(true));
+		long revision = project.getMutationState().revision();
+		switch (change) {
+			case "disabled link" -> {
+				link.setDisabled(true);
+				assertEquals(revision, project.getMutationState().revision(), "the raw link setter does not revise the document");
+				shown.analysis().levelingPlan().assertCurrent(); // No assignments to watch in the leveling scope.
+			}
+			case "inactive task" -> a.setInactiveTask(true);
+			case "manual task" -> a.setManuallyScheduled(true);
+			case "progress" -> a.setPercentComplete(0.25D);
+			case "remaining duration" -> a.setRemainingDuration(4L * 3_600_000L);
+			default -> throw new AssertionError(change);
+		}
+		long editedRevision = project.getMutationState().revision();
+		org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+			() -> service.applyProposal(project, shown));
+		assertEquals(editedRevision, project.getMutationState().revision());
+		if (change.equals("disabled link")) {
+			link.setDisabled(false);
+			org.junit.jupiter.api.Assertions.assertThrows(CriticalChainService.StaleProposalException.class,
+				() -> service.applyProposal(project, shown), "restoring input cannot resurrect a rejected proposal");
+			org.junit.jupiter.api.Assertions.assertNotNull(service.applyProposal(project, service.prepareProposal(project, null, settings(true))));
+		} else assertNull(service.findBaseline(project));
+	}
+
+	@Test
+	void synchronouslyApplyingAndAcceptingAnUnchangedProposalHaveTheSameScheduleAndBuffer() {
+		var direct = sharedResourceProject(4L * 8L * 3_600_000L);
+		var shown = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var options = settings(true);
+		options.setBufferFraction(0.35D);
+		var input = service.prepareProposal(shown, java.util.List.of(), options);
+		var result = service.applyProposal(shown, input);
+		var comparison = service.apply(direct, null, options);
+		assertEquals(1, comparison.levelingPlan().affectedTasks().size());
+		assertEquals(comparison.levelingPlan().affectedTasks().stream().map(com.microproject.model.task.Task::getName).toList(),
+			result.levelingPlan().affectedTasks().stream().map(com.microproject.model.task.Task::getName).toList());
+		assertEquals(comparison.projectBuffer(), result.projectBuffer());
+		assertEquals(service.findBaseline(direct).projectFinishMillis(), service.findBaseline(shown).projectFinishMillis());
+		assertEquals(service.findBaseline(direct).bufferFraction(), service.findBaseline(shown).bufferFraction());
+		assertEquals(direct.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList(),
+			shown.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList());
+		assertEquals(direct.getTaskList().stream().map(com.microproject.model.task.Task::getEnd).toList(),
+			shown.getTaskList().stream().map(com.microproject.model.task.Task::getEnd).toList());
+	}
+
 	@Test
 	void clearingAsksFirstAndCancelKeepsTheBaselineAndDelays() {
 		var project = sharedResourceProject(4L * 8L * 3_600_000L);
