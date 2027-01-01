@@ -149,6 +149,7 @@ public final class ResourceLevelingService {
 	public enum ConflictReason {
 		PREVIEW_BOUND_EXCEEDED,
 		NO_LATER_CAPACITY,
+		UNKNOWN_REMAINING_DISTRIBUTION,
 		INSUFFICIENT_SLACK,
 		STILL_OVERALLOCATED,
 		PRIORITY_1000,
@@ -1081,10 +1082,10 @@ public final class ResourceLevelingService {
 			for (Object value : resource.getAssignments()) {
 				if (!(value instanceof Assignment a) || !eligible(a.getTask(), a, options)
 						|| selectedTasks != null && !selectedTasks.contains(a.getTask())) continue;
-				long start = Math.max(a.getStart(), options.rangeStart());
-				long end = Math.min(a.getEnd(), options.rangeEnd());
-				if (end <= start || a.getRemainingWork() <= 0L) continue;
-				if ((start == a.getStart() && end == a.getEnd()) || a.remainingWork(start, end) > 0L)
+				var work = a.knownRemainingWorkIn(options.rangeStart(), options.rangeEnd());
+				if (work.isEmpty())
+					unresolved.add(new Conflict(resource, a.getTask(), ConflictReason.UNKNOWN_REMAINING_DISTRIBUTION));
+				else if (work.getAsLong() > 0L)
 					unresolved.add(new Conflict(resource, a.getTask(), ConflictReason.NO_LATER_CAPACITY));
 			}
 			return false;
