@@ -49,3 +49,38 @@ class ImpactTest(unittest.TestCase):
 			git("mv", "old name", "new")
 			Path(tmp, "untracked").write_text("y")
 			self.assertEqual(affected.changes("HEAD"), {"old name", "new", "untracked"})
+
+	def test_examples(self):
+		affected.check_examples()
+		with patch.object(affected, "ROOT", Path("not-a-repository")):
+			with self.assertRaises(ValueError):
+				affected.check_examples()
+
+	def test_features(self):
+		for owner, _, _, filters in affected.FEATURES.values():
+			module, package = owner.split("/", 1)
+			path = f"modules/microproject_{module}/src/main/java/com/microproject/{package}/A.java"
+			self.assertEqual(affected.feature_plan([path]), {k: set(v) for k, v in filters.items()})
+
+	def test_mixed(self):
+		ui = "modules/microproject_ui/src/main/java/com/microproject/ui/view/"
+		paths = [ui + "gantt/A.java", ui + "spreadsheet/B.java"]
+		tasks = affected.tasks_for(affected.feature_plan(paths))
+		self.assertEqual(tasks.count(":microproject_ui:test"), 1)
+		self.assertIn("*TaskSheet*", tasks)
+		self.assertIn("*.view.gantt.*", tasks)
+		paths.append("modules/microproject_core/src/main/java/Shared.java")
+		self.assertFalse(affected.feature_plan(paths))
+		self.assertIn("exchange", affected.select(paths)[0])
+
+	def test_audit(self):
+		with tempfile.TemporaryDirectory() as tmp, patch.object(affected, "ROOT", Path(tmp)):
+			root = Path(tmp, "modules/microproject_ui/build/test-results/test")
+			root.mkdir(parents=True)
+			self.assertEqual(affected.audit({}), 1)
+			(root / "TEST-a.xml").write_text(
+				'<testsuite><testcase classname="a.GanttTest" time="1"><failure/></testcase>'
+				'<testcase classname="a.Other"><error/></testcase></testsuite>')
+			self.assertEqual(affected.audit({"ui": ("*Gantt*",)}), 1)
+			self.assertEqual(affected.audit({"ui": ()}), 0)
+			self.assertEqual(affected.audit({"core": ()}), 1)
