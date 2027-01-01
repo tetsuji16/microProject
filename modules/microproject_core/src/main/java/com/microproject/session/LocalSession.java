@@ -411,6 +411,8 @@ public class LocalSession extends AbstractSession{
 				// The importer keeps the file's embedded project ID.  Local files need
 				// their canonical-path ID instead, otherwise two separately opened MPO
 				// files replace one another in the shared portfolio and cannot be linked.
+				// Open sharers may still name the document by the ID it was saved with.
+				project.setSavedUniqueId(project.getUniqueId());
 				if (opt.getId() > 0L)
 					project.setUniqueId(opt.getId());
 					if (MICROSOFT_PROJECT_IMPORTER.equals(opt.getImporter()))
