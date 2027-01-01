@@ -37,6 +37,12 @@ class ImpactTest(unittest.TestCase):
 		self.assertNotIn("ribbon", selected)
 
 
+	def test_task_commands_consumers(self):
+		selected, _ = affected.select(["modules/microproject_task_commands/src/main/java/com/microproject/task/commands/PastePreflight.java"])
+		self.assertTrue({"task_commands", "ui", "ui"} <= selected)
+		self.assertNotIn("ribbon", selected)
+
+
 	def test_transitive(self):
 		self.assertEqual(affected.select(["modules/microproject_core/src/test/A.java"])[0],
 			{"core", "exchange", "application", "reports", "ui"})

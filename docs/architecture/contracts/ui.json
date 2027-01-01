@@ -6,7 +6,8 @@
 		"exchange",
 		"reports",
 		"ribbon",
-		"gantt_geometry"
+		"gantt_geometry",
+		"task_commands"
 	],
 	"inputs": "User input and document snapshot",
 	"outputs": "Commands, notifications and Swing views",

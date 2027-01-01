@@ -1,0 +1,20 @@
+{
+	"dependencies": ["contracts"],
+	"inputs": "Operation-local root identities, revision and row facts",
+	"outputs": "Task paste eligibility and refusal reasons",
+	"forbidden": "Acquire locks, read Swing, or edit a project",
+	"example": "com.microproject.task.commands.PastePreflightTest",
+	"rules": [
+		{
+			"id": "task_commands.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_task_commands"
+		},
+		{
+			"id": "task_commands.refusalOrder",
+			"kind": "junit",
+			"target": "com.microproject.task.commands.PastePreflightTest",
+			"method": "refusalOrder"
+		}
+	]
+}
