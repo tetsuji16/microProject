@@ -200,4 +200,36 @@ class CriticalChainDailyWorkServiceTest {
 	private static Row sample(long id, Tier tier, int priority, Long fixed) {
 		return new Row(id, "T", List.of(), READY, tier, List.of(), priority, fixed);
 	}
+	@Test
+	void matchingDocumentNamesRevisionsAndTaskIdsDoNotSharePublishedRows() {
+		var a = project(); var b = project();
+		a.setName("Schedule"); b.setName("Schedule");
+		var ta = task(a,"Private A"); ta.setUniqueId(101L);
+		var tb = task(b,"Private B"); tb.setUniqueId(101L);
+		long rev = a.getMutationState().revision();
+		assertEquals(rev,b.getMutationState().revision()); assertEquals(a,b);
+		boolean dirty = b.needsSaving(), undo = b.getUndoController().canUndo();
+		var service = new CriticalChainService();
+		var sa = CriticalChainManagementSnapshot.capture(a,service);
+		var sb = CriticalChainManagementSnapshot.capture(b,service);
+		CriticalChainManagementSnapshot.publish(a,sa);
+		assertNull(CriticalChainManagementSnapshot.current(b));
+		CriticalChainManagementSnapshot.publish(b,sb);
+		assertSame(sa,CriticalChainManagementSnapshot.current(a)); assertSame(sb,CriticalChainManagementSnapshot.current(b));
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+			()->CriticalChainManagementSnapshot.publish(b,sa));
+		assertSame(sb.row(101L),CriticalChainManagementSnapshot.rowFor(tb));
+		a.setName("Renamed"); assertSame(sa,CriticalChainManagementSnapshot.current(a));
+		CriticalChainManagementSnapshot.publish(a,null);
+		assertNull(CriticalChainManagementSnapshot.current(a)); assertSame(sb,CriticalChainManagementSnapshot.current(b));
+		assertEquals(rev,b.getMutationState().revision()); assertEquals(dirty,b.needsSaving()); assertEquals(undo,b.getUndoController().canUndo());
+		a.dispose();
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->CriticalChainManagementSnapshot.publish(a,sa));
+		assertNull(CriticalChainManagementSnapshot.current(a)); assertSame(sb,CriticalChainManagementSnapshot.current(b));
+		b.runModelMutation(begin->{begin.run();tb.setName("revised");return true;});
+		var latest = CriticalChainManagementSnapshot.capture(b,service);
+		CriticalChainManagementSnapshot.publish(b,latest);
+		CriticalChainManagementSnapshot.publish(b,sb);
+		assertSame(latest,CriticalChainManagementSnapshot.current(b));
+	}
 }
