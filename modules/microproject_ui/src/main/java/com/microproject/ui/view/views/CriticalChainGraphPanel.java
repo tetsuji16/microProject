@@ -40,6 +40,8 @@ import com.microproject.ui.theme.ThemeColor;
 public final class CriticalChainGraphPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private final Project project;
+	private CriticalChainService.Analysis displayedAnalysis;
+	private boolean maskedScene;
 	private CriticalChainGraphScene scene = CriticalChainGraphScene.from(null, null);
 	private String selectedNodeKey;
 	private java.util.Set<String> relatedKeys = java.util.Set.of();
@@ -101,6 +103,8 @@ public final class CriticalChainGraphPanel extends JPanel {
 	}
 
 	public void setAnalysis(CriticalChainService.Analysis analysis) {
+		displayedAnalysis = analysis;
+		maskedScene = com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project);
 		scene = CriticalChainGraphScene.from(project, analysis);
 		selectKey(selectedNodeKey);
 		setPreferredSize(scene.preferredSize());
@@ -110,6 +114,22 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	/** Returns the read-only selection identity used by accessibility and Robot tests. */
 	public String getSelectedNodeKey() { return selectedNodeKey; }
+
+	/** Rebuild titles only, not analysis or selection. */
+	public void refreshPrivacyDisplay() {
+		ensurePrivacyScene();
+		javax.swing.ToolTipManager.sharedInstance().mouseExited(new MouseEvent(this,
+			MouseEvent.MOUSE_EXITED, 0L, 0, -1, -1, 0, false));
+		repaint();
+	}
+
+	private void ensurePrivacyScene() {
+		boolean masked = com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project);
+		if (maskedScene != masked) {
+			maskedScene = masked;
+			scene = CriticalChainGraphScene.from(project, displayedAnalysis);
+		}
+	}
 
 	/**
 	 * Returns the physical screen point at the center of a rendered node.  Scene
@@ -136,6 +156,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 	}
 
 	@Override public String getToolTipText(MouseEvent event) {
+		ensurePrivacyScene();
 		CriticalChainGraphScene.Node node = scene.nodeAt(event.getX(), event.getY());
 		return node == null ? super.getToolTipText(event) : node.title() + " (" + node.detail() + ")";
 	}
@@ -152,6 +173,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	@Override protected void paintComponent(Graphics graphics) {
 		super.paintComponent(graphics);
+		ensurePrivacyScene();
 		if (scene.nodes().isEmpty()) return;
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {

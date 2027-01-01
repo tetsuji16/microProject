@@ -10,6 +10,8 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.view.TaskNavigationIdentity;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
+import com.microproject.model.resource.ResourceLevelingService;
 
 /** A read-only navigation receipt for one document and one measured analysis. */
 final class CcpmRelatedTasks {
@@ -28,6 +30,8 @@ final class CcpmRelatedTasks {
 		tasks = TaskNavigationIdentity.unambiguousTasks(project);
 	}
 
+	CriticalChainService.Analysis analysis() { return analysis; }
+
 	boolean current(Project owner) {
 		if (owner != project || project.getMutationState().revision() != revision || baselineId == null) return false;
 		var service = new CriticalChainService();
@@ -40,8 +44,14 @@ final class CcpmRelatedTasks {
 		return TaskNavigationIdentity.resolve(project, task.getUniqueId()) == task ? task : null;
 	}
 
-	record Entry(Task task, String reason) {
-		@Override public String toString() { return "#" + task.getUniqueId() + " " + task.getName() + " · " + reason; }
+	record Entry(Project project, Task task, String reason, List<ResourceLevelingService.Change> changes) {
+		@Override public String toString() {
+			var detail = new StringBuilder("#" + task.getUniqueId() + " " + PrivacyDisplayMode.taskName(project, task) + " · " + reason);
+			for (var change : changes)
+				detail.append(" · ").append(UsabilityStrings.ccpmDuration(change.addedDelayMillis()))
+					.append(" · ").append(PrivacyDisplayMode.resourceLabel(project, change.limitingResource()));
+			return detail.toString();
+		}
 	}
 	List<Entry> related(String key) {
 		var entries = new LinkedHashMap<Long,String>();
@@ -79,13 +89,9 @@ final class CcpmRelatedTasks {
 		entries.forEach((id, reason) -> {
 			Task task = tasks.get(id);
 			if (task == null) return;
-			var detail = new StringBuilder(reason);
-			if (analysis.levelingPlan() != null) {
-				for (var change : analysis.levelingPlan().changes()) if (change.task() == task)
-					detail.append(" · ").append(UsabilityStrings.ccpmDuration(change.addedDelayMillis()))
-						.append(" · ").append(change.limitingResource());
-			}
-			result.add(new Entry(task, detail.toString()));
+			List<ResourceLevelingService.Change> changes = analysis.levelingPlan() == null ? List.of()
+				: analysis.levelingPlan().changes().stream().filter(change -> change.task() == task).toList();
+			result.add(new Entry(project, task, reason, changes));
 		});
 		return List.copyOf(result);
 	}

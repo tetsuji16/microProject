@@ -105,6 +105,7 @@ final class ViewCommandActions {
 			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
 			frame.refreshNamedReportDisplay();
+			frame.refreshCcpmPrivacyDisplay();
 			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();

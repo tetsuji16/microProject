@@ -2364,6 +2364,13 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	/** Refresh only an existing named report; never instantiate an unopened workspace on privacy toggle. */
+	void refreshCcpmPrivacyDisplay() {
+		var dialog = DocumentViewHost.embedded(criticalChainNetworkView,
+			com.microproject.ui.dialog.CriticalChainStatusDialogBox.EMBEDDED_DIALOG_PROPERTY,
+			com.microproject.ui.dialog.CriticalChainStatusDialogBox.class);
+		if (dialog != null) dialog.refreshPrivacyDisplay();
+	}
+
 	void refreshNamedReportDisplay() {
 		if (reportView != null) reportView.refreshNamedReportDisplay();
 	}

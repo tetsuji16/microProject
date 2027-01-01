@@ -268,6 +268,34 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			assertEquals("task:" + original.getUniqueId(), graphRef.get().getSelectedNodeKey());
 		});
 		var graph = graphRef.get();
+		String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy toggle did not apply");
+		SwingUtilities.invokeAndWait(() -> {
+			var point=graph.screenPointForNode("task:" + original.getUniqueId());
+			SwingUtilities.convertPointFromScreen(point,graph);
+			var event=new java.awt.event.MouseEvent(graph,java.awt.event.MouseEvent.MOUSE_MOVED,0L,0,point.x,point.y,0,false);
+			assertFalse(graph.getToolTipText(event).contains(original.getName()));
+			var queue=new ArrayDeque<Component>(); queue.add(view);
+			javax.swing.JComboBox<?> related=null;
+			while(!queue.isEmpty()) {
+				var component=queue.removeFirst();
+				if(component instanceof javax.swing.JComboBox<?> combo && "ccpm.navigation.tasks".equals(combo.getName())) {related=combo; break;}
+				if(component instanceof java.awt.Container parent) java.util.Collections.addAll(queue,parent.getComponents());
+			}
+			assertTrue(related!=null && related.isShowing(), "navigation selector physically attached");
+			assertFalse(related.getToolTipText().contains(original.getName()));
+			assertEquals("task:" + original.getUniqueId(), graph.getSelectedNodeKey());
+		});
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy toggle did not clear");
+		SwingUtilities.invokeAndWait(() -> {
+			var point=graph.screenPointForNode("task:" + original.getUniqueId());
+			SwingUtilities.convertPointFromScreen(point,graph);
+			var event=new java.awt.event.MouseEvent(graph,java.awt.event.MouseEvent.MOUSE_MOVED,0L,0,point.x,point.y,0,false);
+			assertTrue(graph.getToolTipText(event).contains(original.getName()));
+		});
 		AtomicReference<Point> center = new AtomicReference<>();
 		SwingUtilities.invokeAndWait(() -> center.set(graph.screenPointForNode("task:" + target.getUniqueId())));
 		assertTrue(center.get() != null);
@@ -289,6 +317,33 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			assertEquals(dirty, project.needsSaving());
 			assertEquals(undo, project.getUndoController().canUndo());
 		});
+		// Open the separate modal buffer status while the owning document is already masked.
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy mask not set before buffer opening");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_K);
+		robot.keyRelease(KeyEvent.VK_K);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		var bufferDialog = observer.awaitDialog();
+		GuiAcceptanceSupport.await(() -> findButton(bufferDialog, UsabilityStrings.text("ccpm.impact.jump")) != null,
+			"buffer impact selector not attached");
+		SwingUtilities.invokeAndWait(() -> {
+			var jump = findButton(bufferDialog,UsabilityStrings.text("ccpm.impact.jump"));
+			var layout = (java.awt.BorderLayout)((CriticalChainImpactPanel)jump.getParent()).getLayout();
+			var combo = (javax.swing.JComboBox<?>)layout.getLayoutComponent(java.awt.BorderLayout.CENTER);
+			assertTrue(combo.isShowing());
+			assertFalse(combo.getToolTipText().contains(original.getName()));
+			assertFalse(combo.getSelectedItem().toString().contains(target.getName()));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertEquals(undo, project.getUndoController().canUndo());
+		});
+		click(robot,findButton(bufferDialog,UsabilityStrings.text("common.close")));
+		GuiAcceptanceSupport.await(() -> !bufferDialog.isShowing(), "masked buffer did not close");
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy mask not restored after buffer");
 	}
 
 	@Test

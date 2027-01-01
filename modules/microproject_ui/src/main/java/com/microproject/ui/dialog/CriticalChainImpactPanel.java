@@ -13,17 +13,19 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import com.microproject.model.task.Task;
+import com.microproject.model.task.Project;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.schedule.ccpm.CriticalChainService.Analysis;
 
 /** Current analysis only: a merge start delay is not a contribution to the finish delay. */
 final class CriticalChainImpactPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
-	private final JComboBox<Entry> tasks = new JComboBox<>();
+	private final CcpmNavigationComboBox<Entry> tasks = new CcpmNavigationComboBox<>();
+	void refreshPrivacyDisplay() { tasks.refreshPrivacyDisplay(); }
 	private final JLabel summary;
 	private JButton network;
 	private final JButton jump = new JButton(UsabilityStrings.text("ccpm.impact.jump"));
@@ -48,11 +50,19 @@ final class CriticalChainImpactPanel extends JPanel {
 		enableNavigation(true);
 	}
 
-	private record Entry(Task task, String label) {
-		@Override public String toString() { return label; }
+	private record Entry(Project project, Task task, String detail) {
+		@Override public String toString() {
+			return task == null ? detail : detail + " · #" + task.getUniqueId() + " "
+				+ PrivacyDisplayMode.taskName(project == null ? task.getProject() : project, task);
+		}
 	}
 
 	CriticalChainImpactPanel(Analysis analysis, Map<Long, Long> baselineStarts, List<Task> candidates,
+			Predicate<Task> reveal) {
+		this(null, analysis, baselineStarts, candidates, reveal);
+	}
+
+	CriticalChainImpactPanel(Project project, Analysis analysis, Map<Long, Long> baselineStarts, List<Task> candidates,
 			Predicate<Task> reveal) {
 		super(new BorderLayout(6, 2));
 		String finish = MessageFormat.format(UsabilityStrings.text("ccpm.impact.finish"),
@@ -62,7 +72,7 @@ final class CriticalChainImpactPanel extends JPanel {
 		add(summary, BorderLayout.NORTH);
 		var byId = new HashMap<Long, Task>();
 		for (Task task : candidates) byId.put(task.getUniqueId(), task);
-		tasks.setPrototypeDisplayValue(new Entry(null, "M".repeat(24)));
+		tasks.setPrototypeDisplayValue(new Entry(project, null, "M".repeat(24)));
 		tasks.getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.impact.tasks"));
 		for (Long id : analysis.criticalTaskIds()) {
 			Task task = byId.get(id);
@@ -72,14 +82,12 @@ final class CriticalChainImpactPanel extends JPanel {
 				: baselineStarts.getOrDefault(id, 0L) <= 0L || task.getStart() <= 0L ? UsabilityStrings.text("ccpm.impact.unknown")
 				: MessageFormat.format(UsabilityStrings.text("ccpm.impact.merge"),
 					UsabilityStrings.ccpmDuration(buffer.consumedMillis()));
-			tasks.addItem(new Entry(task, detail + " · #" + id + " " + task.getName()));
+			tasks.addItem(new Entry(project, task, detail));
 		}
 		if (tasks.getItemCount() == 0) return;
 		tasks.addActionListener(event -> {
 			summary.setText(finish);
-			tasks.setToolTipText(String.valueOf(tasks.getSelectedItem()));
 		});
-		tasks.setToolTipText(String.valueOf(tasks.getSelectedItem()));
 		jump.addActionListener(event -> {
 			if (!(tasks.getSelectedItem() instanceof Entry entry) || !reveal.test(entry.task()))
 				summary.setText(UsabilityStrings.text("ccpm.impact.hidden"));

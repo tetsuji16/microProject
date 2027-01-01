@@ -140,7 +140,7 @@ public final class CriticalChainGraphScene {
 		if (project == null) return result;
 		for (var iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
 			Task task = iterator.next();
-			result.put(Long.valueOf(task.getUniqueId()), task.getName());
+			result.put(Long.valueOf(task.getUniqueId()), com.microproject.ui.privacy.PrivacyDisplayMode.taskName(project, task));
 		}
 		return result;
 	}
