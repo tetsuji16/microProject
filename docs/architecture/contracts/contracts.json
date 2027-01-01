@@ -1,0 +1,7 @@
+{
+	"dependencies": [],
+	"inputs": "Drawing coordinates, edit status and task IDs",
+	"outputs": "Immutable drawing, command result and CCPM column definitions",
+	"forbidden": "Depend on Swing, persistence, application or scheduling implementations",
+	"example": "com.microproject.contracts.ValueContractTest"
+}

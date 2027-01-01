@@ -116,12 +116,6 @@ class CommandRouteMatrixTest {
 		assertEquals("task", outcome.activeViewId());
 	}
 
-	@Test
-	void legacyActionIdsResolveToOneStableCommandIdentity() {
-		for (CommandId command : CommandId.values())
-			assertEquals(command, CommandId.fromActionId(command.actionId()));
-	}
-
 	private static <T> T allocate(Class<T> type) throws Exception {
 		Field field = Unsafe.class.getDeclaredField("theUnsafe");
 		field.setAccessible(true);

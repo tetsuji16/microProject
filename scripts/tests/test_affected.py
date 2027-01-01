@@ -192,7 +192,17 @@ class ImpactTest(unittest.TestCase):
 			self.assertFalse(affected.package_plan([source, "settings.gradle.kts"], selected))
 			self.assertFalse(affected.package_plan([source + ".deleted"], selected))
 
-	def test_ci_command(self):
+	def test_bytecode_widens_only(self):
+		paths = ["modules/microproject_core/src/main/java/com/microproject/model/Value.java"]
+		report = {"ui": "   com.microproject.view.Editor$Inner -> com.microproject.model.Value core\n"
+			"   com.microproject.other.UnexpectedTest -> com.microproject.view.Editor ui\n"}
+		source = {"ui": {"*Gantt*"}}
+		self.assertEqual(affected.merge_bytecode(source, paths, report)["ui"],
+			{"*Gantt*", "com.microproject.other.*"})
+		self.assertEqual(affected.merge_bytecode({"ui": ()}, paths, report)["ui"], set())
+
+	@patch.object(affected, "with_bytecode", side_effect=lambda plan, *args: plan)
+	def test_ci_command(self, bytecode):
 		with patch.object(affected, "changes", return_value=self.sheet_paths()), patch(
 				"sys.argv", ["affected.py", "--ci"]), patch.object(subprocess, "call", return_value=0) as run:
 			self.assertEqual(affected.main(), 0)

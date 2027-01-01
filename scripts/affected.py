@@ -37,6 +37,8 @@ def ci_plan(plan):
 			result[name] = ()
 		else:
 			result[name] = set(plan.get(name, ())) | {spec["example"]}
+			if name == "contracts":
+				result[name] = ()
 	return result
 
 
@@ -157,6 +159,60 @@ def package_plan(paths, selected):
 	if sum(len(item) + 12 for patterns in result.values() for item in patterns) > 4800:
 		return {}
 	return result
+
+
+def merge_bytecode(plan, paths, reports):
+	"""Widen source filters with reverse class references, including nested types."""
+	users = {}
+	owners = {}
+	for module, report in reports.items():
+		for line in report.splitlines():
+			edge = re.match(r"\s+(com\.microproject\.[^\s]+)\s+->\s+(com\.microproject\.[^\s]+)", line)
+			if not edge:
+				continue
+			user, dependency = (value.split("$")[0] for value in edge.groups())
+			users.setdefault(dependency, set()).add(user)
+			owners[user] = module
+	seen = {path.split("/java/", 1)[1][:-5].replace("/", ".") for path in paths
+		if "/java/" in path and path.endswith(".java")}
+	queue = list(seen)
+	while queue:
+		for user in users.get(queue.pop(), ()):
+			if user not in seen:
+				seen.add(user)
+				queue.append(user)
+	result = {module: set(filters) for module, filters in plan.items()}
+	for name in seen:
+		if name.endswith("Test") and name in owners:
+			module = owners[name]
+			if module not in result or not covered(result[module], name):
+				result.setdefault(module, set()).add(name.rsplit(".", 1)[0] + ".*")
+	if sum(len(pattern) + 12 for patterns in result.values() for pattern in patterns) > 4800:
+		return {}
+	return result
+
+
+def with_bytecode(plan, paths, selected, compile_first):
+	if compile_first:
+		command = gradle() + [f":microproject_{name}:testClasses" for name in sorted(selected)]
+		if subprocess.call(command, cwd=ROOT):
+			raise ValueError("Could not compile classes for impact analysis")
+	reports = {}
+	for module in sorted(selected):
+		root = ROOT / f"modules/microproject_{module}/build/classes/java"
+		directories = [str(root / kind) for kind in ("main", "test") if (root / kind).is_dir()]
+		if not directories:
+			if compile_first:
+				return {}
+			continue
+		reports[module] = subprocess.check_output(
+			["jdeps", "--ignore-missing-deps", "-verbose:class", "-filter:none", *directories],
+			cwd=ROOT, text=True, errors="replace")
+	return merge_bytecode(plan, paths, reports)
+
+
+def gradle():
+	return [".\\gradlew.bat"] if os.name == "nt" else ["bash", "./gradlew"]
 
 
 def covered(patterns, classname):
@@ -281,8 +337,12 @@ def main():
 		check_examples()
 		paths = changes(args.base, args.audit or args.ci)
 		selected, reason = select(sorted(paths))
-		if not args.modules:
+		if "contracts" in selected and any(path.startswith("modules/microproject_contracts/") for path in paths):
+			reason = "shared contracts and all consumers"
+		elif not args.modules:
 			filters = feature_plan(paths) or package_plan(paths, selected)
+			if filters:
+				filters = with_bytecode(filters, paths, selected, args.ci or args.run)
 	except (OSError, ValueError, subprocess.CalledProcessError) as error:
 		selected, reason = set(CONTRACTS), f"cannot determine impact: {error}"
 	plan = filters or dict.fromkeys(selected, ())
@@ -305,7 +365,7 @@ def main():
 	if args.ci:
 		zone = "Asia/Tokyo" if os.name == "nt" else "UTC"
 		tasks = ["build", "installDist", "--console=plain", "-PtestTimeZone=" + zone] + tasks
-	command = ([".\\gradlew.bat"] if os.name == "nt" else ["bash", "./gradlew"]) + tasks
+	command = gradle() + tasks
 	print(" ".join(f'"{arg}"' if "*" in arg else arg for arg in command), flush=True)
 	return subprocess.call(command, cwd=ROOT) if args.run or args.ci else 0
 
