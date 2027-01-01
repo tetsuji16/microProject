@@ -22,6 +22,35 @@ import org.mpxj.mpp.MPPReader;
 
 class Mpp14TasksTest {
 	@Test
+	void manualScheduleTextIsNotAUserTextColumnOrACalculatedDate() throws Exception {
+		ProjectFile file = new ProjectFile();
+		Task task = file.addTask();
+		task.setName("Phase");
+		task.setTaskMode(org.mpxj.TaskMode.MANUALLY_SCHEDULED);
+		var start = LocalDateTime.of(2025,3,3,8,0);
+		task.setStart(start);
+		task.setFinish(start.plusHours(8));
+		task.setStartText("  設計後  ");
+		task.setFinishText("nach Freigabe");
+		task.setDurationText("未定");
+		task.setText(1,"ordinary custom column");
+		Task other = file.addTask();
+		other.setName("other");
+		other.setStartText("");
+		var bytes = new ByteArrayOutputStream();
+		new Mpp14Writer().write(file, bytes);
+		var output = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+		var actual = output.getTaskByUniqueID(task.getUniqueID());
+		assertEquals("  設計後  ",actual.getStartText());
+		assertEquals("nach Freigabe",actual.getFinishText());
+		assertEquals("未定",actual.getDurationText());
+		assertEquals("ordinary custom column",actual.getText(1));
+		assertEquals(start,actual.getStart());
+		assertEquals("",output.getTaskByUniqueID(other.getUniqueID()).getStartText());
+		org.junit.jupiter.api.Assertions.assertNull(output.getTaskByUniqueID(other.getUniqueID()).getDurationText());
+	}
+
+	@Test
 	void taskFieldsSurviveBinaryRoundTrip() throws Exception {
 		ProjectFile project = new ProjectFile();
 		Task parent = project.addTask();

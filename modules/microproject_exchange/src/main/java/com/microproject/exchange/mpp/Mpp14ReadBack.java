@@ -74,6 +74,9 @@ final class Mpp14ReadBack {
 			checkCustom(key, task::getText, actual::getText, task::getFlag, actual::getFlag,
 				task::getNumber, actual::getNumber);
 			check(key + " name", task.getName(), actual.getName());
+			check(key + " start text", task.getStartText(), actual.getStartText());
+			check(key + " finish text", task.getFinishText(), actual.getFinishText());
+			check(key + " duration text", task.getDurationText(), actual.getDurationText());
 			check(key + " start", task.getStart(), actual.getStart());
 			check(key + " finish", task.getFinish(), actual.getFinish());
 			check(key + " parent", task.getParentTaskUniqueID(), actual.getParentTaskUniqueID());
