@@ -19,9 +19,42 @@ import com.microproject.ui.view.views.CcpmCompletion;
 
 class CcpmManagementTest {
 	@Test
+	void standardCalendarCompletionMatchesTypingTheSameDate() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("One")) {
+			var task = fx.tasks.getFirst();
+			fx.select(task);
+			var sheet = fx.sheet();
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertTrue(fx.frame.activateView(MenuActionConstants.ACTION_CCPM_MANAGEMENT));
+				var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+				int column = java.util.stream.IntStream.range(1, model.getColumnCount())
+					.filter(i -> model.getFieldInColumn(i) != null
+						&& "Field.actualFinish".equals(model.getFieldInColumn(i).getId()))
+					.findFirst().orElseThrow();
+				var today = LocalDate.now().atTime(17, 0).toInstant(ZoneOffset.UTC);
+				model.setValueAt(java.util.Date.from(today), sheet.convertRowIndexToModel(sheet.getSelectedRow()), column);
+			});
+			long typed = task.getActualFinish();
+			assertTrue(typed > 0L);
+			fx.undo();
+			assertEquals(0L, task.getActualFinish());
+			fx.select(task);
+			HeadlessDocumentFixture.onEdt(() -> assertTrue(CcpmCompletion.today(sheet)));
+			assertEquals(typed, task.getActualFinish());
+			fx.undo();
+			assertEquals(0L, task.getActualFinish());
+		}
+	}
+	@Test
 	void oneLeafCanBeCompletedUndoneAndCorrectedWithoutResourceOrPredecessor() throws Exception {
 		try (var fx = new HeadlessDocumentFixture("One")) {
 			var task = fx.tasks.getFirst();
+			// A fresh project otherwise schedules weekend work on the next Monday.
+			var calendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+			calendar.setWeekends(calendar.getDerivedWeekDay(java.util.Calendar.WEDNESDAY));
+			fx.project.setWorkCalendar(calendar);
+			fx.project.setStartDate(LocalDate.now().atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli());
+			fx.project.recalculate();
 			fx.select(task);
 			var sheet = fx.sheet();
 			var before = sheet.getFieldArray().stream().map(field -> field.getId()).toList();
