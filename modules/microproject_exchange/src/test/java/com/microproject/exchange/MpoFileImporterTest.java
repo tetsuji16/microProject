@@ -3526,8 +3526,9 @@ class MpoFileImporterTest {
 		long fridayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 8);
 		long fridaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 17);
 		verifySnetFsLagAcrossProjectException(tuesdayEight,
+			mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 8),
 			mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 17), thursdayEight, thursdaySeventeen);
-		verifySnetFsLagAcrossProjectException(fridayEight, fridaySeventeen, fridayEight, fridaySeventeen);
+		verifySnetFsLagAcrossProjectException(fridayEight, fridayEight, fridaySeventeen, fridayEight, fridaySeventeen);
 	}
 
 	@Test
@@ -3910,7 +3911,7 @@ class MpoFileImporterTest {
 		assertSame(restoredDependency, restoredSuccessor.getPredecessorList().iterator().next());
 	}
 
-	private void verifySnetFsLagAcrossProjectException(long snet, long expectedInitialSuccessorFinish,
+	private void verifySnetFsLagAcrossProjectException(long snet, long expectedInitialSuccessorStart, long expectedInitialSuccessorFinish,
 		long expectedSuccessorStart, long expectedSuccessorFinish) throws Exception {
 		Project project = projectForRoundTrip();
 		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
@@ -3934,7 +3935,8 @@ class MpoFileImporterTest {
 		project.recalculate();
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
-		assertEquals(snet, successor.getStart());
+		assertEquals(snet, successor.getConstraintDate(), "retain the authored SNET even on a calendar exception");
+		assertEquals(expectedInitialSuccessorStart, successor.getStart(), "work starts on the next feasible working period");
 		assertEquals(expectedInitialSuccessorFinish, successor.getEnd());
 		var originalEffectiveCalendar = predecessor.getEffectiveWorkCalendar();
 		String originalTuesdayWorkDay = originalEffectiveCalendar.getConcreteInstance().getWorkDay(tuesdayMidnight).toString();
@@ -9160,8 +9162,8 @@ class MpoFileImporterTest {
 				137.5D / com.microproject.datatype.Duration.timeUnitFactor(com.microproject.datatype.TimeUnit.HOURS),
 				com.microproject.datatype.TimeUnit.HOURS), null,
 			com.microproject.node.model.NodeModel.NORMAL);
-		long futureEffectiveDate = java.time.LocalDate.of(2027, 1, 1).atStartOfDay(java.time.ZoneOffset.UTC)
-			.toInstant().toEpochMilli();
+		long futureEffectiveDate = Math.max(com.microproject.util.DateTime.midnightToday(), com.microproject.util.DateTime.dayFloor(original.getFinishDate()))
+			+ java.time.Duration.ofDays(365).toMillis();
 		com.microproject.model.costing.CostRate futureDefaultRate = (com.microproject.model.costing.CostRate)
 			resource.getCostRateTable(0).newValueObject(futureEffectiveDate);
 		futureDefaultRate.setStandardRate(new com.microproject.datatype.Rate(

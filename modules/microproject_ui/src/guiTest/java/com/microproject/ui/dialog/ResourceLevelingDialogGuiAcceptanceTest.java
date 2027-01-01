@@ -379,7 +379,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		var previous = java.util.Locale.getDefault();
 		try {
-			for (var locale : new java.util.Locale[] { java.util.Locale.JAPAN, java.util.Locale.US }) {
+			for (var locale : new java.util.Locale[] { java.util.Locale.JAPAN, java.util.Locale.US, java.util.Locale.GERMANY }) {
 				java.util.Locale.setDefault(locale);
 				ResourceLevelingDialogBox[] dialog = new ResourceLevelingDialogBox[1];
 				Project project = newConflictProject();
@@ -389,6 +389,13 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 				SwingUtilities.invokeAndWait(() -> {
 					laidOut(dialog[0]);
 					String marker = UsabilityStrings.text("ccpm.status");
+					if (locale.equals(java.util.Locale.GERMANY)) {
+						assertEquals("Projektmanagement nach der kritischen Kette", dialog[0].getTitle());
+						assertNotNull(findButton(dialog[0], "Vorschau"));
+						assertNotNull(findButton(dialog[0], "Angleichung anwenden"));
+						assertNotNull(findButton(dialog[0], "Projektmanagement nach der kritischen Kette (CCPM) verwenden"));
+						assertEquals("Kritische Kette: {0} Aufgabe(n); empfohlener Projektpuffer: {1}.", marker);
+					}
 					var status = findText(dialog[0].getContentPane(), marker.substring(0, marker.indexOf('{')));
 					assertNotNull(status, "status text");
 					if (status instanceof javax.swing.JLabel label)
