@@ -36,7 +36,6 @@ import com.microproject.undo.DataFactoryUndoController;
 /** A cost rate keeps its amount, its unit and the cost it causes in every saved format (#3027). */
 class ResourceRateUnitsRoundTripTest {
 	private static final long START = Instant.parse("2026-11-23T08:00:00Z").toEpochMilli();
-	private static final long LATER = Instant.parse("2027-01-01T00:00:00Z").toEpochMilli();
 	private static final double HOUR = 3_600_000D;
 	/** Cost rate tables A to E. */
 	private static final int TABLES = 5;
@@ -57,16 +56,20 @@ class ResourceRateUnitsRoundTripTest {
 	void typedRateSurvivesSavingAndReopening(Format format, double amount, String unit, double hourly) throws Exception {
 		Project project = project();
 		Resource worker = worker(project);
+		// The standard rate scalar is selected according to the real local calendar date.
+		// Keep the dated row strictly after both today and the task schedule.
+		long laterDate = Math.max(com.microproject.util.DateTime.midnightToday(), com.microproject.util.DateTime.dayFloor(project.getFinishDate()))
+			+ java.time.Duration.ofDays(365).toMillis();
 		worker.setStandardRate(rate(amount, unit));
 		worker.setOvertimeRate(rate(amount * 2, unit));
-		CostRate later = (CostRate) worker.getCostRateTable(0).newValueObject(LATER);
+		CostRate later = (CostRate) worker.getCostRateTable(0).newValueObject(laterDate);
 		later.setStandardRate(rate(amount * 3, unit));
 		later.setOvertimeRate(rate(amount * 4, unit));
 		for (int table = 1; table < TABLES; table++) {
 			CostRate other = (CostRate) worker.getCostRateTable(table).getList().getFirst();
 			other.setStandardRate(rate(amount * (4 + table), unit));
 			other.setOvertimeRate(rate(amount * (9 + table), unit));
-			CostRate dated = (CostRate) worker.getCostRateTable(table).newValueObject(LATER);
+			CostRate dated = (CostRate) worker.getCostRateTable(table).newValueObject(laterDate);
 			dated.setStandardRate(rate(amount * (14 + table), unit));
 			dated.setOvertimeRate(rate(amount * (19 + table), unit));
 		}

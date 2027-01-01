@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongUnaryOperator;
 
 import com.microproject.model.task.Project;
 import com.microproject.model.workboard.WorkBoardData;
@@ -320,31 +321,88 @@ public final class WorkBoardCodec {
 				attachments, history);
 	}
 
-	/** Encodes the project's daily-management state, or returns null when it has none. */
-	public static byte[] capture(Project project) throws IOException {
+	/**
+	 * Encodes the project's daily-management state, or returns null when it has none.
+	 * References are written with the ids that content.xml uses (the maps of model id
+	 * to serialized UID); the live data is not changed. Without state, an unreadable
+	 * {@code existing} entry is kept.
+	 */
+	static byte[] capture(Project project, Map<Long, Long> taskIds, Map<Long, Long> resourceIds, byte[] existing)
+			throws IOException {
 		WorkBoardData data = project.findWorkBoardData();
-		if (data == null) return null;
-		WorkBoardData bound = data.withProjectId(project.getUniqueId());
-		if (bound.isEmpty()) return null;
-		return write(bound);
+		if (data != null) {
+			WorkBoardData bound = data.withProjectId(project.getUniqueId());
+			if (!bound.isEmpty()) return write(serialized(bound, taskIds, resourceIds));
+		}
+		return existing != null && decode(existing) == null ? existing.clone() : null;
 	}
 
 	/**
-	 * Restores the sidecar into the project. An absent entry keeps the defaults
-	 * and never creates a model edit.
+	 * Restores the sidecar into the project. An absent or unreadable entry keeps the
+	 * defaults and never creates a model edit.
 	 */
 	public static void restore(Project project, byte[] bytes) throws IOException {
-		if (bytes == null) {
+		WorkBoardData data = decode(bytes);
+		if (data == null) {
 			project.removeTransientDocumentState(WorkBoardData.class);
 			return;
 		}
-		WorkBoardData data = read(bytes);
 		long expected = project.getUniqueId();
 		if (data.projectId() != expected && (data.projectId() != 0L || expected != 0L))
 			throw new IOException("MPO work board project id does not match content.xml");
 		project.removeTransientDocumentState(WorkBoardData.class);
-		WorkBoardData restored = data;
-		project.getOrCreateTransientDocumentState(WorkBoardData.class, () -> restored);
+		project.getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);
+	}
+
+	private static WorkBoardData decode(byte[] bytes) {
+		if (bytes == null) return null;
+		try {
+			return read(bytes);
+		} catch (IOException | RuntimeException unreadable) {
+			return null;
+		}
+	}
+
+	private static WorkBoardData serialized(WorkBoardData data, Map<Long, Long> taskIds, Map<Long, Long> resourceIds) {
+		LongUnaryOperator task = serializedId(taskIds);
+		LongUnaryOperator person = serializedId(resourceIds);
+		return new WorkBoardData(data.projectId(), data.columns(), map(data.visibleTaskIds(), task), data.cardFields(),
+				data.todayLists().stream().map(list -> new WorkBoardData.TodayList(
+						person.applyAsLong(list.assigneeId()), list.date(), map(list.taskIds(), task))).toList(),
+				data.tasks().stream().map(details -> new WorkBoardData.TaskDetails(
+						task.applyAsLong(details.taskId()), details.labelIds(), details.checklist())).toList(),
+				data.labels(),
+				data.sprints().stream().map(sprint -> new WorkBoardData.Sprint(sprint.id(), sprint.name(),
+						sprint.start(), sprint.finish(), map(sprint.taskIds(), task))).toList(),
+				data.actuals().stream().map(actual -> new WorkBoardData.Actual(task.applyAsLong(actual.taskId()),
+						actual.sprintId(), actual.estimate(), actual.actual(), actual.completed(),
+						actual.completedAt())).toList(),
+				data.goals().stream().map(goal -> new WorkBoardData.Goal(goal.id(), goal.name(),
+						map(goal.taskIds(), task))).toList(),
+				data.comments().stream().map(comment -> new WorkBoardData.Comment(comment.id(),
+						task.applyAsLong(comment.taskId()), person.applyAsLong(comment.authorId()), comment.text(),
+						comment.createdAt(), map(comment.mentions(), person), comment.attachmentIds())).toList(),
+				data.attachments(),
+				data.history().stream().map(entry -> new WorkBoardData.HistoryEntry(entry.id(),
+						task.applyAsLong(entry.taskId()), entry.at(), entry.field(), entry.before(),
+						entry.after())).toList());
+	}
+
+	/**
+	 * A reference to a removed object is retained, but moved out of the way when the
+	 * export gives its number to another object.
+	 */
+	private static LongUnaryOperator serializedId(Map<Long, Long> identities) {
+		Set<Long> used = new HashSet<>(identities.values());
+		return id -> {
+			Long mapped = identities.get(id);
+			if (mapped != null) return mapped;
+			return used.contains(id) ? Long.MIN_VALUE + id : id;
+		};
+	}
+
+	private static List<Long> map(List<Long> ids, LongUnaryOperator mapping) {
+		return ids.stream().map(mapping::applyAsLong).toList();
 	}
 
 	private static void longIds(ArrayNode node, List<Long> ids) {

@@ -233,7 +233,7 @@ class WorkBoardCodecTest {
 		}
 	}
 
-	private static void writeArchiveWithEntry(Path source, Path target, byte[] body) throws Exception {
+	static void writeArchiveWithEntry(Path source, Path target, byte[] body) throws Exception {
 		Map<String, byte[]> entries = new LinkedHashMap<>();
 		try (ZipFile archive = new ZipFile(source.toFile(), StandardCharsets.UTF_8)) {
 			var names = archive.entries();

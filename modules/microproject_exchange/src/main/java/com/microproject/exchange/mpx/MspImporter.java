@@ -111,6 +111,8 @@ public class MspImporter {
 
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 	private boolean rawScheduleFromOmitted;
+	// MPXJ returns ASAP for an omitted MSPDI ConstraintType, even in a finish-scheduled file.
+	private Map<Long, RawTaskConstraint> rawTaskConstraints = Map.of();
 	private record RawManualCost(String name, double amount) {}
 	private Map<Long, RawManualCost> rawManualAssignmentCosts = Map.of();
 	private Map<Long, List<ImportedBaselinePeriod>> rawTaskBaselinePeriods = Map.of();
@@ -390,6 +392,34 @@ public class MspImporter {
 		rawManualAssignmentCosts = Map.copyOf(authored);
 	}
 
+	private record RawTaskConstraint(org.mpxj.ConstraintType type, java.time.LocalDateTime date) { }
+
+	/** Read authored wall time before MPXJ can discard it or replace a missing constraint with ASAP. */
+	private static RawTaskConstraint readConstraint(long uid, String rawType, String rawDate,
+			javax.xml.datatype.DatatypeFactory xmlDates) throws IOException {
+		var code = mspdiType(rawType);
+		if (code == null || code.signum() < 0 || code.compareTo(java.math.BigInteger.valueOf(7)) > 0)
+			throw new IOException("Invalid MSPDI ConstraintType for task UID " + uid);
+		var type = org.mpxj.ConstraintType.getInstance(code.intValue());
+		if (code.intValue() < 2) return new RawTaskConstraint(type, null); // Flexible constraints have no date.
+		if (rawDate != null) {
+			try {
+				var date = xmlDates.newXMLGregorianCalendar(rawDate.trim());
+				if (date.isValid() && javax.xml.datatype.DatatypeConstants.DATETIME.equals(date.getXMLSchemaType())
+						// Project desktop's documented calculation range ends in 2149 (2010: 2049).
+						&& date.getEon() == null && date.getYear() >= 1984 && date.getYear() <= 2149
+						// Standalone MSPDI round trips cannot preserve nonzero fractions or leap seconds.
+						&& date.getSecond() < 60
+						&& (date.getFractionalSecond() == null || date.getFractionalSecond().signum() == 0))
+					return new RawTaskConstraint(type, java.time.LocalDateTime.of(date.getYear(), date.getMonth(),
+						date.getDay(), date.getHour(), date.getMinute(), date.getSecond()));
+			} catch (IllegalArgumentException | IllegalStateException invalid) {
+				// Report the task rather than silently changing its schedule.
+			}
+		}
+		throw new IOException("Missing, unsupported or invalid MSPDI ConstraintDate for task UID " + uid + " (type " + code + ")");
+	}
+
 	/** Reads a timephased Type as an XML Schema integer; null when the text is not one. */
 	private static java.math.BigInteger mspdiType(String text) {
 		if (text == null) return null;
@@ -586,6 +616,13 @@ public class MspImporter {
 	private void applyScheduleFromDefault() {
 		if (rawScheduleFromOmitted)
 			mpxProjectFile.getProjectProperties().setScheduleFrom(org.mpxj.ScheduleFrom.START);
+		rawTaskConstraints.forEach((uid, constraint) -> {
+			var task = mpxProjectFile.getTaskByUniqueID(Math.toIntExact(uid));
+			if (task != null) {
+				task.setConstraintType(constraint.type());
+				task.setConstraintDate(constraint.date());
+			}
+		});
 	}
 
 	private void parseWorkbook(byte[] data) throws Exception {
@@ -623,6 +660,7 @@ public class MspImporter {
 		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		rawScheduleFromOmitted = false;
+		rawTaskConstraints = Map.of();
 		rawManualAssignmentCosts = Map.of();
 		mpxProjectFile = null;
 		nativeProject = null;
@@ -785,12 +823,22 @@ public class MspImporter {
 				&& resourceRates.put(Long.valueOf(rawUid), rates) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate resource UIDs with scalar rates");
 		}
+		String scheduleFromStart = xmlChildText(document.getDocumentElement(), "ScheduleFromStart", namespace);
+		boolean fromFinish = scheduleFromStart != null && Set.of("0", "false").contains(scheduleFromStart.trim());
+		Map<Long, RawTaskConstraint> taskConstraints = new HashMap<>();
+		var xmlDates = javax.xml.datatype.DatatypeFactory.newDefaultInstance();
 		org.w3c.dom.NodeList tasks = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Task"));
 		for (int index = 0; index < tasks.getLength(); index++) {
 			org.w3c.dom.Element task = (org.w3c.dom.Element) tasks.item(index);
 			String rawUid = xmlChildText(task, "UID", namespace);
 			if (rawUid == null) continue;
 			long uid = Long.parseLong(rawUid);
+			String rawConstraint = xmlChildText(task, "ConstraintType", namespace);
+			String rawDate = xmlChildText(task, "ConstraintDate", namespace);
+			if (fromFinish && rawConstraint == null)
+				taskConstraints.put(uid, new RawTaskConstraint(org.mpxj.ConstraintType.AS_LATE_AS_POSSIBLE, null));
+			else if (rawConstraint != null && !state.isNativeMpoSnapshot())
+				taskConstraints.put(uid, readConstraint(uid, rawConstraint, rawDate, xmlDates));
 			readOwnerBaselinePeriods(task, namespace, MpxImportState::taskBaselineWorkType, uid, taskBaselinePeriods,
 				misplacedTaskBaselineRows);
 			Map<Integer, MpxImportState.RawMspdiTaskBaseline> baselines = new HashMap<>();
@@ -974,6 +1022,7 @@ public class MspImporter {
 				assignmentStart, assignmentFinish, assignmentStop, work, actual, remaining, intervals, "-65535".equals(rawResourceUid))) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs");
 		}
+		rawTaskConstraints = Map.copyOf(taskConstraints);
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
 			Map.copyOf(taskBaselinePeriods), Map.copyOf(resourceBaselinePeriods),

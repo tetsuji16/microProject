@@ -4,6 +4,7 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -11,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.text.ChoiceFormat;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.Locale;
@@ -61,10 +63,38 @@ class UsabilityTranslationsTest {
 			assertEquals(expected, arguments(value), key);
 			if (!expected.isEmpty()) {
 				var format = new MessageFormat(value, locale);
+				if (language.equals("de"))
+					assertGermanFormats(key, new MessageFormat(base.getString(key), Locale.US), format);
 				assertEquals(expected.size(), format.getFormatsByArgumentIndex().length, key);
 				for (int count : new int[] { 0, 1, 2 })
 					assertEquals(List.of(), arguments(format.format(new Object[] { count, 10, 20, 30, 40, 50 })), key);
 			}
 		}
+	}
+
+	private static void assertGermanFormats(String key, MessageFormat base, MessageFormat german) {
+		var expected = base.getFormatsByArgumentIndex();
+		var actual = german.getFormatsByArgumentIndex();
+		assertEquals(expected.length, actual.length, key);
+		for (int i = 0; i < expected.length; i++) {
+			assertEquals(expected[i] == null ? null : expected[i].getClass(),
+				actual[i] == null ? null : actual[i].getClass(), key + " argument " + i);
+			if (expected[i] instanceof ChoiceFormat choice) {
+				var translated = (ChoiceFormat) actual[i];
+				assertArrayEquals(choice.getLimits(), translated.getLimits(), key);
+				for (int branch = 0; branch < choice.getFormats().length; branch++) {
+					String original = choice.getFormats()[branch].toString();
+					String text = translated.getFormats()[branch].toString();
+					assertFalse(text.isBlank(), key);
+					assertEquals(arguments(original), arguments(text), key);
+					assertEquals(numberArguments(original), numberArguments(text), key);
+				}
+			}
+		}
+	}
+
+	private static List<String> numberArguments(String pattern) {
+		return Pattern.compile("\\{[0-9]+,number(?:,[^}]+)?}").matcher(pattern).results()
+			.map(match -> match.group()).sorted().toList();
 	}
 }

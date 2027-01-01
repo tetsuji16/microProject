@@ -140,7 +140,8 @@ public class MpoFileImporter extends FileImporter {
 		MpoGanttBarFormats.ENTRY,
 		TASK_MARKED_ENTRY, SHEET_TEXT_STYLES_ENTRY, SHEET_COLUMN_WRAPS_ENTRY, MpoReportPresets.ENTRY,
 		MpoProjectNotes.ENTRY, MpoProjectFields.ENTRY, MpoDependencyLags.ENTRY, MpoCivilFinishDay.ENTRY,
-		MpoProjectSummaryVisibility.ENTRY);
+		MpoProjectSummaryVisibility.ENTRY,
+		WorkBoardCodec.ENTRY);
 	/** Exact native schedule values needed when MSPDI import recalculates assignments. */
 	// This historical MSPDI snapshot contains contradictory calendar definitions.
 	// Identify the payload read from the validated ZIP, not its path or title.
@@ -1395,7 +1396,11 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
 			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
-		byte[] workBoard = WorkBoardCodec.capture(project);
+		MpoExtensions retained = project.findTransientDocumentState(MpoExtensions.class);
+		byte[] workBoard = WorkBoardCodec.capture(project, MpoSidecarJson.readTaskIdentities(
+				taskIdentities.getBytes(StandardCharsets.UTF_8)),
+				project.findWorkBoardData() == null ? java.util.Map.of() : MpoSidecarJson.resourceIdentitiesForMpo(project),
+				retained == null ? null : retained.entries.get(WorkBoardCodec.ENTRY));
 		if (workBoard != null) entries.put(WorkBoardCodec.ENTRY, workBoard);
 		byte[] calendarOptions = MpoCalendarOptions.capture(project, projectXml);
 		if (calendarOptions != null) entries.put(MpoCalendarOptions.ENTRY, calendarOptions);
@@ -1809,6 +1814,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 				// copy must describe the captured local project, not revive the remote slot.
 				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
 					|| MpoProjectFields.ENTRY.equals(entry.getKey())
+					|| WorkBoardCodec.ENTRY.equals(entry.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
 					|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
 				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
