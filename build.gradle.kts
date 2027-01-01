@@ -401,6 +401,7 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
         val expectedProjectDependencies = mapOf<String, Set<String>>(
             "microproject_contrib" to emptySet(),
             "microproject_contracts" to emptySet(),
+            "microproject_task_commands" to setOf("microproject_contracts"),
             "microproject_gantt_geometry" to emptySet(),
             "microproject_ccpm" to emptySet(),
             "microproject_core" to setOf("microproject_ccpm", "microproject_contrib", "microproject_contracts"),
@@ -409,6 +410,7 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
             "microproject_reports" to setOf("microproject_contrib", "microproject_core"),
             "microproject_ribbon" to emptySet(),
             "microproject_ui" to setOf(
+                "microproject_task_commands",
                 "microproject_gantt_geometry",
                 "microproject_application", "microproject_contrib", "microproject_core",
                 "microproject_exchange", "microproject_reports", "microproject_ribbon"
@@ -451,6 +453,7 @@ abstract class VerifyArchitectureBoundariesTask : DefaultTask() {
             // third-party implementation details must not leak to consumers.
             "microproject_contrib" to emptySet(),
             "microproject_contracts" to emptySet(),
+            "microproject_task_commands" to emptySet(),
             "microproject_gantt_geometry" to emptySet(),
             "microproject_ccpm" to emptySet(),
             "microproject_core" to setOf(":microproject_contracts"),
@@ -898,6 +901,7 @@ abstract class VerifyNamingConventionsTask : DefaultTask() {
             "microproject_contrib",
             "microproject_core",
             "microproject_contracts",
+            "microproject_task_commands",
             "microproject_gantt_geometry",
             "microproject_ccpm",
             "microproject_application",
@@ -1329,7 +1333,7 @@ project(":microproject_ui") {
 }
 
 val architectureBoundaryTask = tasks.register<VerifyArchitectureBoundariesTask>("verifyArchitectureBoundaries") {
-    dependsOn(":microproject_ccpm:compileJava", ":microproject_gantt_geometry:compileJava", ":microproject_ui:verifyUiExchangeClasspath",
+    dependsOn(":microproject_ccpm:compileJava", ":microproject_task_commands:compileJava", ":microproject_gantt_geometry:compileJava", ":microproject_ui:verifyUiExchangeClasspath",
         ":microproject_contracts:compileJava")
     group = "verification"
     description = "Verifies module dependencies, API exposure, and namespace boundaries."
