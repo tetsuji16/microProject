@@ -1617,10 +1617,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return findTransientDocumentState(WorkBoardData.class);
 	}
 
-	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving. */
+	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving.
+	 * The data of another project is refused: its task and person IDs mean something else here. */
 	public void setWorkBoardData(WorkBoardData data) {
 		WorkBoardData empty = WorkBoardData.empty(getUniqueId());
 		WorkBoardData current = findWorkBoardData();
+		if (data != null && data.projectId() != 0L && !isKnownByUniqueId(data.projectId())
+				&& (current == null || current.projectId() != data.projectId()))
+			throw new IllegalArgumentException("The work board belongs to another project");
 		if ((current == null ? empty : current.withProjectId(getUniqueId()))
 				.equals(data == null ? empty : data.withProjectId(getUniqueId()))) return;
 		removeTransientDocumentState(WorkBoardData.class);
@@ -4160,6 +4164,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	public void setOpenedFileIdentity(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) {
 		this.openedFileBinding = identity == null ? null : new OpenedFileBinding(identity, selectedSidecar);
+	}
+	/** The UID the opened file was saved with; the running document may use one derived from its path instead. */
+	private transient long savedUniqueId;
+
+	public void setSavedUniqueId(long savedUniqueId) {
+		this.savedUniqueId = savedUniqueId;
+	}
+
+	/** Whether {@code uid}, recorded earlier by another document, can mean this one. Zero means no UID was recorded. */
+	public boolean isKnownByUniqueId(long uid) {
+		return uid != 0L && (uid == getUniqueId() || uid == savedUniqueId);
 	}
 	protected transient CollaborationSession collaborationSession;
 	protected transient WorkspaceSetting collaborationWorkspace;

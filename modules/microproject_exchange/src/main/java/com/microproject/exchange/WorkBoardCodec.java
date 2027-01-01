@@ -295,7 +295,7 @@ public final class WorkBoardCodec {
 			String text = requiredText(item, "text");
 			long createdAt = requiredNonNegativeLong(item, "createdAt");
 			List<Long> mentions = uniqueNonZeroLongs(array(item, "mentions"), "mention");
-			Set<String> references = new HashSet<>();
+			Set<String> references = new LinkedHashSet<>();
 			for (JsonNode value : array(item, "attachmentIds")) {
 				String attachmentId = requiredTextValue(value, "attachment reference");
 				if (!attachmentIds.contains(attachmentId)) throw new IOException("Dangling work board attachment reference");
