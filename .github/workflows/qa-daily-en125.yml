@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 719b61b4012262e9b68a13df2c10b68a6b783c17
+          ref: 3fa1fdbf6e51087fbe65cf6513b2c48c2e1d7b65
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -25,7 +25,7 @@ jobs:
         run: .\gradlew.bat installDist --console=plain
       - shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -ne '719b61b4012262e9b68a13df2c10b68a6b783c17') { throw 'Unexpected product revision' }
+          if ((git rev-parse HEAD) -ne '3fa1fdbf6e51087fbe65cf6513b2c48c2e1d7b65') { throw 'Unexpected product revision' }
           .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter com.microproject.ui.frame.CcpmManagementGuiAcceptanceTest.dailyWorkUsesTheActiveDocumentAndClosesWithoutEditingIt -Locale en -Scale '1.25'
           $xml = [xml](Get-Content -Raw modules/microproject_ui/build/test-results/guiTest/TEST-com.microproject.ui.frame.CcpmManagementGuiAcceptanceTest.xml)
           $case = @($xml.testsuite.testcase | Where-Object { $_.name -like 'dailyWorkUsesTheActiveDocumentAndClosesWithoutEditingIt*' })
