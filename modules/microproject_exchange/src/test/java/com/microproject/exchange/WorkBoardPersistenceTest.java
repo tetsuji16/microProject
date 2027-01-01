@@ -141,6 +141,34 @@ class WorkBoardPersistenceTest {
 	}
 
 	@Test
+	void commentAttachmentsKeepTheirOrder() throws Exception {
+		List<String> order = List.of("z", "a", "m", "b");
+		var attachments = order.stream().map(id -> new WorkBoardData.Attachment(id, id + ".txt", "text/plain")).toList();
+		var data = new WorkBoardData(1L, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+			List.of(), List.of(), List.of(new WorkBoardData.Comment("c", 1L, 2L, "text", 0L, List.of(), order)),
+			attachments, List.of());
+		assertEquals(order, WorkBoardCodec.read(WorkBoardCodec.write(data)).comments().getFirst().attachmentIds());
+	}
+
+	@Test
+	void theBoardOfAnotherProjectIsRefusedBeforeAnythingChanges() throws Exception {
+		Project project = open(savedBoard("owner.mpo"));
+		WorkBoardData own = project.getWorkBoardData();
+		project.setGroupDirty(false);
+		assertThrows(IllegalArgumentException.class,
+			() -> project.setWorkBoardData(own.withProjectId(project.getUniqueId() - 1L)));
+		assertEquals(own, project.findWorkBoardData());
+		assertFalse(project.isGroupDirty());
+
+		// The normal open replaces the saved UID of the project; its own board must still be editable and undoable.
+		project.setSavedUniqueId(project.getUniqueId());
+		project.setUniqueId(987654321L);
+		project.setWorkBoardData(null);
+		project.setWorkBoardData(own);
+		assertEquals(own.comments(), project.findWorkBoardData().comments());
+	}
+
+	@Test
 	void committedFixtureIsReadable() throws Exception {
 		Project project = open(Path.of("testdata", "mpo", "work-board-v1.mpo"));
 		assertReferences(project);

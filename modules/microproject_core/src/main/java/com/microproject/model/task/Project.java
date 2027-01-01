@@ -1617,10 +1617,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return findTransientDocumentState(WorkBoardData.class);
 	}
 
-	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving. */
+	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving.
+	 * The data of another project is refused: its task and person IDs mean something else here. */
 	public void setWorkBoardData(WorkBoardData data) {
 		WorkBoardData empty = WorkBoardData.empty(getUniqueId());
 		WorkBoardData current = findWorkBoardData();
+		if (data != null && data.projectId() != 0L && !isKnownByUniqueId(data.projectId())
+				&& (current == null || current.projectId() != data.projectId()))
+			throw new IllegalArgumentException("The work board belongs to another project");
 		if ((current == null ? empty : current.withProjectId(getUniqueId()))
 				.equals(data == null ? empty : data.withProjectId(getUniqueId()))) return;
 		removeTransientDocumentState(WorkBoardData.class);
