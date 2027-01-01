@@ -81,6 +81,15 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | 定期監査 | full の機能テストをクラス単位で分割し、表示倍率・言語の検査を別枠で実行。画面レビュー、別プロセスでの再起動、monkey も個別に確認 | [Windows GUI gate](.github/workflows/windows-gui-gate.yml) と [実行スクリプト](.github/scripts/run-gui-acceptance.ps1) |
 | リリース | 安定版は full 必須。長時間応答試験は専用ランナーで確認。その他の候補は既定で smoke | [リリース判定](.github/workflows/release-and-pages.yml) |
 
+### クライアント翻訳の軽量予備検査
+
+JDK 25 のみで以下を実行し、言語・不足キー・空値・引数不一致を早期に確認できる。Build では JDK 準備直後に実行し、Gradle やフォントの準備、選択テストに進む前に問題を検知する。
+同じ判定を `ClientTranslationsTest` が使用するため、正式テストの言語数・検証範囲は変わらない。
+
+~~~sh
+java modules/microproject_core/src/test/java/com/microproject/i18n/ClientTranslationContract.java modules/microproject_core/src/main/resources/com/microproject/i18n
+~~~
+
 Linux の gradle-test-evidence 成果物に台帳を含める。ローカルでは次のコマンドで同じ JSON を作る。
 
 ~~~sh
