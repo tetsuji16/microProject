@@ -1,0 +1,139 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.ui.view.spreadsheet;
+
+import static org.junit.jupiter.api.Assertions.*;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import javax.swing.SwingUtilities;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.field.FieldContext;
+import com.microproject.field.FieldParseException;
+import com.microproject.i18n.Messages;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.ResourceType;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.time.ImmutableInterval;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.undo.DataFactoryUndoController;
+
+/** The assignment column on either usage sheet must not silently replace the entered date. */
+class UsageActualStartAdmissionTest {
+	private static final long HOUR = 3_600_000L;
+	private static final long DAY = 24 * HOUR;
+	private static final long MON = Instant.parse("2030-03-04T00:00:00Z").toEpochMilli();
+
+	@ParameterizedTest
+	@CsvSource({"false,0,false", "false,2,false", "true,0,false", "true,2,false",
+		"false,0,true", "false,2,true", "true,0,true", "true,2,true"})
+	void invalidInputAndPasteLeaveActualsHistoryAndSavedScheduleAlone(boolean byResource, int units, boolean material) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			try { checkUsage(byResource, units, material); }
+			catch (Exception e) { throw new AssertionError(e); }
+		});
+	}
+
+	private static void checkUsage(boolean byResource, int units, boolean material) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("actual-start-test", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setStart(MON + 8 * HOUR); project.setStartConstraint(MON + 8 * HOUR);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName("Usage task"); task.setDuration(16 * HOUR);
+		var resource = pool.createScriptedResource(); resource.setName(material ? "Steel" : "Worker");
+		if (material) resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
+		if (material) {
+			var worker = pool.createScriptedResource(); worker.setName("Worker");
+			AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, project);
+		}
+		AssignmentService.getInstance().newAssignments(List.of(task), List.of(resource), material ? 2.5D : 1D, 0L, project, false);
+		var a = task.getAssignments().stream().map(Assignment.class::cast).filter(rowAssignment -> rowAssignment.getResource() == resource).findFirst().orElseThrow();
+		project.recalculate();
+		long actual = material ? 0L : units * HOUR;
+		if (units != 0) {
+			if (material) task.setPercentComplete(0.25D);
+			else a.setActualWork(actual, null);
+			project.recalculate();
+		}
+		var reference = byResource ? NodeModelCacheFactory.createResourceNodeModelCache(pool, project.getResourceModel())
+			: NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference,
+			byResource ? "ResourceUsageDetail" : "TaskUsageDetail", null);
+		var sheet = new SpreadSheet();
+		try {
+			cache.update();
+			var category = byResource ? com.microproject.view.configuration.SpreadSheetCategories.resourceAssignmentSpreadsheetCategory
+				: com.microproject.view.configuration.SpreadSheetCategories.taskAssignmentSpreadsheetCategory;
+			String table = byResource ? "Spreadsheet.Assignment.resourceUsage" : "Spreadsheet.Assignment.taskUsage";
+			sheet.setSpreadSheetCategory(category);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, category, table, !byResource);
+			var field = Configuration.getFieldFromId("Field.actualStart");
+			var fields = new ArrayList<>(sheet.getFieldArray()); if (!fields.contains(field)) fields.add(field);
+			sheet.setFieldArray(fields);
+			var model = (SpreadSheetModel) sheet.getModel();
+			int row = java.util.stream.IntStream.range(0,model.getRowCount()).filter(r -> model.getObjectInRow(r) == a).findFirst().orElse(-1), column = model.getModelColumnForField(field);
+			assertTrue(row >= 0 && column > 0, "assignment row, Actual Start column");
+			assertTrue(model.isCellEditable(row, column));
+			undo.clear(); project.markSaved();
+			var expected = state(a);
+			assertEquals(material ? 2.5D : 1D, a.getUnits());
+			assertEquals(MON + 8 * HOUR, a.getStart());
+			assertEquals(units == 0 ? 0L : MON + 8 * HOUR, a.getActualStart());
+			assertEquals(actual, Duration.millis(a.getActualWork(null)));
+			long revision = project.getMutationState().revision();
+			for (long requested : List.of(MON - 3 * DAY + 8 * HOUR, MON + 7 * HOUR, MON + 12 * HOUR + HOUR/2,
+					MON + 17 * HOUR, MON + 5 * DAY + 8 * HOUR)) {
+				var date = new Date(requested);
+				for (boolean validate : List.of(true, false)) {
+					var failure = assertThrows(RuntimeException.class, () -> {
+						if (validate) model.validateValueAt(date, row, column);
+						else model.setValueAt(date, row, column);
+					});
+					assertInstanceOf(FieldParseException.class, failure.getCause());
+					assertEquals(Messages.getString("Message.assignmentActualStartNotRepresentable"), failure.getCause().getMessage());
+					assertEquals(expected, state(a));
+					assertEquals(revision, project.getMutationState().revision());
+					assertFalse(project.needsSaving()); assertFalse(undo.canUndo()); assertFalse(undo.canRedo());
+				}
+			}
+			var nativeFile = new MpoFileImporter();
+			var out = new ByteArrayOutputStream();
+			assertTrue(nativeFile.saveProject(project, out));
+			var reopened = nativeFile.loadProject(new ByteArrayInputStream(out.toByteArray()));
+			try {
+				var reloaded = (NormalTask) reopened.getTaskList().stream().filter(t -> "Usage task".equals(t.getName())).findFirst().orElseThrow();
+				assertEquals(material ? 2 : 1, reloaded.getAssignments().size());
+				var after = reloaded.getAssignments().stream().map(Assignment.class::cast)
+					.filter(rowAssignment -> resource.getName().equals(rowAssignment.getResource().getName())).findFirst().orElseThrow();
+				assertEquals(material ? 2.5D : 1D, after.getUnits());
+				assertEquals(expected, state(after));
+			} finally { reopened.dispose(); }
+			// A normal, representable working instant still reaches the actual field writer.
+			var valid = new Date(MON + 10 * HOUR);
+			model.validateValueAt(valid, row, column);
+			model.setValueAt(valid, row, column);
+			assertEquals(valid.getTime(), a.getActualStart()); assertTrue(undo.canUndo());
+		} finally { sheet.cleanUp(); cache.close(); reference.close(); project.dispose(); }
+	}
+
+	private static List<Long> state(Assignment a) {
+		var day = new FieldContext(); day.setInterval(new ImmutableInterval(MON, MON + DAY));
+		return List.of(a.getStart(), a.getEnd(), a.getStop(), a.getActualStart(), a.getActualFinish(),
+			Duration.millis(a.getWork(null)), Duration.millis(a.getActualWork(null)), Duration.millis(a.getRemainingWork(null)),
+			Duration.millis(a.getActualWork(day)), a.getTask().getStart(), a.getTask().getEnd());
+	}
+}
