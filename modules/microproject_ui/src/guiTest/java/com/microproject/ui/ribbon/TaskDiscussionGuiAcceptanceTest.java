@@ -44,6 +44,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			Dialog discussion = dialog(f, before);
 			var history = named(f, discussion, "discussionHistory", JTextArea.class);
 			assertEquals(Messages.getString("TaskDiscussion.empty"), f.onEdt(history::getText));
+			DialogScreenshotArtifacts.capture(discussion, "issue-4070-task-discussion-before");
 			select(f, named(f, discussion, "discussionMentions", JList.class), 1);
 			f.click(named(f, discussion, "discussionText", JTextArea.class));
 			type(f, "ready");
@@ -71,6 +72,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			Dialog afterUndo = dialog(f, before);
 			assertEquals(Messages.getString("TaskDiscussion.empty"),
 					f.onEdt(named(f, afterUndo, "discussionHistory", JTextArea.class)::getText));
+			DialogScreenshotArtifacts.capture(afterUndo, "issue-4070-task-discussion-undo");
 			f.pressKey(KeyEvent.VK_ESCAPE);
 			f.click(named(f, board, "taskBoardClose", JButton.class));
 		}

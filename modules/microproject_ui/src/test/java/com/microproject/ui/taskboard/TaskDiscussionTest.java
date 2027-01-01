@@ -112,7 +112,10 @@ class TaskDiscussionTest {
 		var comment = data.comments().getFirst();
 		assertEquals("確認してください", comment.text());
 		assertEquals(1, comment.mentions().size());
-		assertNotEquals(comment.authorId(), comment.mentions().getFirst());
+		var importedPeople = TaskDiscussion.people(imported);
+		assertEquals(importedPeople.getFirst().id(), comment.authorId());
+		assertEquals(List.of(importedPeople.getLast().id()), comment.mentions());
+		assertEquals(importedPeople.getFirst().name(), importedPeople.getLast().name());
 		assertEquals("evidence/plan.pdf", data.attachments().getFirst().path());
 		var reopenedTask = imported.getTaskList().stream().filter(t -> t.getName().equals("Design")).findFirst().orElseThrow();
 		assertEquals(reopenedTask.getUniqueId(), comment.taskId());
