@@ -4135,6 +4135,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public void setOpenedFileIdentity(OpenProjectFileIdentity identity, SelectedSidecarIdentity selectedSidecar) {
 		this.openedFileBinding = identity == null ? null : new OpenedFileBinding(identity, selectedSidecar);
 	}
+	/** The UID the opened file was saved with; the running document may use one derived from its path instead. */
+	private transient long savedUniqueId;
+
+	public void setSavedUniqueId(long savedUniqueId) {
+		this.savedUniqueId = savedUniqueId;
+	}
+
+	/** Whether {@code uid}, recorded earlier by another document, can mean this one. Zero means no UID was recorded. */
+	public boolean isKnownByUniqueId(long uid) {
+		return uid != 0L && (uid == getUniqueId() || uid == savedUniqueId);
+	}
 	protected transient CollaborationSession collaborationSession;
 	protected transient WorkspaceSetting collaborationWorkspace;
 	public String getFileName(){
