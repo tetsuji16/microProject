@@ -333,8 +333,12 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertTrue(onEdt(first::isTimelineVisible));
 		assertFalse(onEdt(second::isTimelineVisible));
 		assertFalse(onEdt(this::timelineChecked), "background restoration must not check the front document's ribbon");
-		onEdt(() -> { manager.setCurrentFrame(first); return null; });
-		GuiAcceptanceSupport.await(() -> onEdt(this::timelineChecked), "returning to the first document must restore its check");
+		// The logical frame alone does not bring its native window forward (#4206 CI).
+		// A real caption click must precede an on-screen click in the first document.
+		var ownerWindow = onEdt(() -> SwingUtilities.getWindowAncestor(first));
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ownerWindow, sheet, robot, false, "first document before Timeline Close");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && timelineChecked()),
+			"physically returning to the first document must restore its check");
 		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
 		var close = onEdt(() -> find(first.getTimelineView(), javax.swing.JButton.class).stream()
@@ -343,9 +347,24 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		var beforeRow = onEdt(sheet::getSelectedRow);
 		var dirty = onEdt(() -> first.getProject().isDirty());
 		var undo = onEdt(() -> first.getProject().getUndoController().getUndoNames(100));
-		click(robot, screenBounds(close));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !first.isTimelineVisible() && !timelineChecked()
-			&& sheet.isFocusOwner()), "close must hide the pane, clear its ribbon check, and return the sheet keyboard");
+		var closeBounds = screenBounds(close);
+		var closePoint = new Point(closeBounds.x + closeBounds.width / 2, closeBounds.y + closeBounds.height / 2);
+		robot.mouseMove(closePoint.x, closePoint.y);
+		robot.waitForIdle();
+		var pointer = java.awt.MouseInfo.getPointerInfo();
+		assertTrue(pointer != null && Math.abs(pointer.getLocation().x - closePoint.x) <= 1
+			&& Math.abs(pointer.getLocation().y - closePoint.y) <= 1, "pointer must reach the owning Close button");
+		assertTrue(onEdt(() -> {
+			var active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+			var origin = ownerWindow.getLocationOnScreen();
+			var hit = SwingUtilities.getDeepestComponentAt(ownerWindow, closePoint.x - origin.x, closePoint.y - origin.y);
+			return active == ownerWindow && (hit == close || hit != null && SwingUtilities.isDescendingFrom(hit, close));
+		}), "the foreground document's actual Close control must own the click");
+		click(robot, closeBounds);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !first.isTimelineVisible()), "close must hide the owning pane");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && !timelineChecked()),
+			"close must clear its owning ribbon check");
+		GuiAcceptanceSupport.await(() -> onEdt(sheet::isFocusOwner), "close must return the sheet keyboard");
 		org.junit.jupiter.api.Assertions.assertSame(beforeView, onEdt(first::getActiveTopView));
 		assertEquals(beforeRow, onEdt(sheet::getSelectedRow));
 		assertEquals(dirty, onEdt(() -> first.getProject().isDirty()));
