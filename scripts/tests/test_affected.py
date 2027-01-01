@@ -1,6 +1,8 @@
 # Copyright (c) 2026 microProject
 # SPDX-License-Identifier: MIT
+import os
 import subprocess
+import xml.etree.ElementTree as ET
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,3 +86,56 @@ class ImpactTest(unittest.TestCase):
 			self.assertEqual(affected.audit({"ui": ("*Gantt*",)}), 1)
 			self.assertEqual(affected.audit({"ui": ()}), 0)
 			self.assertEqual(affected.audit({"core": ()}), 1)
+
+	def sheet_paths(self):
+		root = "modules/microproject_ui/src/"
+		package = "java/com/microproject/ui/view/spreadsheet/"
+		source = root + "main/" + package + "SpreadSheet.java"
+		test = root + "test/" + package + "TaskSheetBulkEditRollbackTest.java"
+		return [test, source]
+
+	def test_sheet_regression(self):
+		plan = affected.feature_plan(self.sheet_paths())
+		self.assertEqual(set(plan), {"ui"})
+		for example in affected.FEATURES["sheet"][2]:
+			self.assertTrue(affected.covered(plan["ui"], "com.microproject.ui.view.spreadsheet." + example))
+		self.assertIn(":microproject_ui:test", affected.tasks_for(plan))
+
+	def test_related_regressions(self):
+		for module, package, example in [
+			("core", "schedule/ccpm", "CriticalChainServiceTest"),
+			("ui", "ui/view/gantt", "GanttSelectionGeometrySupportTest"),
+		]:
+			base = f"modules/microproject_{module}/src/"
+			path = f"java/com/microproject/{package}/"
+			source = base + "main/" + path + "A.java"
+			test = base + "test/" + path + example + ".java"
+			self.assertEqual(affected.feature_plan([source, test]), affected.feature_plan([source]))
+			with patch.dict(affected.FEATURES, {
+				name: (owner, effect, examples, {module: ("*Unrelated*",)})
+				for name, (owner, effect, examples, _) in affected.FEATURES.items()
+			}):
+				self.assertFalse(affected.feature_plan([source, test]))
+
+	def test_wide_scope(self):
+		root = "modules/microproject_ui/src/"
+		source = root + "main/java/com/microproject/ui/view/gantt/A.java"
+		for other in ["test/java/com/microproject/ui/view/gantt/Fixture.java",
+				"test/java/com/microproject/ui/view/spreadsheet/GanttTest.java",
+				"test/resources/example.xml", "main/java/com/microproject/ui/Shared.java"]:
+			self.assertFalse(affected.feature_plan([source, root + other]))
+		self.assertFalse(affected.feature_plan([source.replace("/main/", "/test/").replace("A.java", "ATest.java")]))
+
+	@unittest.skipUnless(os.environ.get("RUN_AFFECTED_GRADLE") == "1", "requires Gradle and JDK 25")
+	def test_sheet_regression_with_gradle(self):
+		with patch.object(affected, "changes", return_value=self.sheet_paths()), patch(
+				"sys.argv", ["affected.py", "--run"]):
+			self.assertEqual(affected.main(), 0)
+		reports = affected.ROOT / "modules/microproject_ui/build/test-results/test"
+		executed = set()
+		for report in reports.glob("TEST-*.xml"):
+			for case in ET.parse(report).iter("testcase"):
+				if case.find("skipped") is None:
+					executed.add(case.attrib["classname"].split(".")[-1])
+		for required in affected.FEATURES["sheet"][2]:
+			self.assertIn(required, executed)
