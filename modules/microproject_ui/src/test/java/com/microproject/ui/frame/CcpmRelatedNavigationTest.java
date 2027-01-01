@@ -76,6 +76,26 @@ class CcpmRelatedNavigationTest {
 	}
 
 	@Test
+	void restoringTemporaryRevealNeverSelectsAReplacementWithTheDeletedTasksUid() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("Original", "Target", "Replacement")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.select(fx.task(0));
+				var sheet = fx.frame.getTopSpreadSheet();
+				long id = fx.task(0).getUniqueId();
+				assertTrue(fx.frame.revealCcpmTask(fx.task(1)));
+				fx.project.getTaskModel().remove(fx.project.getTaskModel().search(fx.task(0)), NodeModel.NORMAL);
+				var replacement = fx.task(2);
+				replacement.setUniqueId(id);
+				((ViewNodeModelCache)sheet.getCache()).update();
+				assertTrue(sheet.taskNodeToViewRow(fx.project.getTaskModel().search(replacement)) >= 0);
+				fx.frame.endCcpmNavigation();
+				assertEquals(0, sheet.getSelectedRowCount());
+				assertEquals(-1, sheet.getSelection().getActiveRow());
+			});
+		}
+	}
+
+	@Test
 	void readOnlyNavigationDoesNotEditScheduleAndRejectsDetachedTask() throws Exception {
 		try (var fx = new HeadlessDocumentFixture("A", "B")) {
 			HeadlessDocumentFixture.onEdt(() -> {

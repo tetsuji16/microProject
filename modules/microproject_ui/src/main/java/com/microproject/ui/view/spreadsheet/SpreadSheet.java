@@ -207,40 +207,50 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		viewCache.update();
 	}
 
-	/** Snapshot the original selection using projection keys; never restore by a shifted row index. */
+	private record NavigationRow(ProjectionRowKey key, Object identity) { }
+
+	private Object navigationIdentity(int viewRow) {
+		Node node = getNodeAtViewRow(viewRow);
+		return node != null && node.getImpl() instanceof Task task ? task : node;
+	}
+
+	/** Snapshot original selection by projection key AND actual model identity. The
+	 * key alone could select a replacement that acquired the deleted task's UID. */
 	public Runnable rememberNavigationSelection() {
-		List<ProjectionRowKey> rows = captureSelectedProjectionRowKeys();
 		int[] columns = getSelectedColumns();
 		boolean rowHeader = isRowHeaderSelectionActive();
 		boolean columnHeader = isHeaderColumnSelectionActive();
-		int activeRow = getSelection().getActiveRow();
 		int activeColumn = getSelection().getActiveColumn();
 		var projection = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
-		java.util.function.IntFunction<ProjectionRowKey> keyAt = row -> row < 0 || row >= getRowCount()
-			? null : projection.keyAt(convertRowIndexToModel(row));
-		ProjectionRowKey activeKey = keyAt.apply(activeRow);
-		ProjectionRowKey anchorKey = keyAt.apply(getSelectionModel().getAnchorSelectionIndex());
-		ProjectionRowKey leadKey = keyAt.apply(getSelectionModel().getLeadSelectionIndex());
+		java.util.function.IntFunction<NavigationRow> rowAt = row -> row < 0 || row >= getRowCount()
+			? null : new NavigationRow(projection.keyAt(convertRowIndexToModel(row)), navigationIdentity(row));
+		var rows = java.util.Arrays.stream(getSelectedRows()).mapToObj(rowAt).toList();
+		NavigationRow active = rowAt.apply(getSelection().getActiveRow());
+		NavigationRow anchor = rowAt.apply(getSelectionModel().getAnchorSelectionIndex());
+		NavigationRow lead = rowAt.apply(getSelectionModel().getLeadSelectionIndex());
 		return () -> {
-			restoreSelectionByProjectionRowKeys(rows);
+			var current = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
+			java.util.function.ToIntFunction<NavigationRow> rowFor = remembered -> {
+				if (remembered == null || remembered.identity() == null) return -1;
+				int modelRow = current.rowForKey(remembered.key());
+				int viewRow = modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
+				return viewRow >= 0 && navigationIdentity(viewRow) == remembered.identity() ? viewRow : -1;
+			};
+			clearSelection();
+			restoreSelectedRows(rows.stream().mapToInt(rowFor).filter(row -> row >= 0).toArray());
 			getColumnModel().getSelectionModel().clearSelection();
 			for (int column : columns)
 				if (column >= 0 && column < getColumnCount())
 					getColumnModel().getSelectionModel().addSelectionInterval(column, column);
-			setRowHeaderSelectionActive(rowHeader);
-			setHeaderColumnSelectionActive(columnHeader);
-			var current = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
-			java.util.function.ToIntFunction<ProjectionRowKey> rowFor = key -> {
-				int modelRow = key == null ? -1 : current.rowForKey(key);
-				return modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
-			};
-			int row = rowFor.applyAsInt(activeKey);
+			setRowHeaderSelectionActive(rowHeader && getSelectedRowCount() > 0);
+			setHeaderColumnSelectionActive(columnHeader && getSelectedColumnCount() > 0);
+			int row = rowFor.applyAsInt(active);
 			if (row >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
 				getSelection().setActiveCell(row, activeColumn);
 			else getSelection().clearActiveCell();
 			if (getSelectionModel() instanceof javax.swing.DefaultListSelectionModel selectionModel) {
-				selectionModel.setAnchorSelectionIndex(rowFor.applyAsInt(anchorKey));
-				selectionModel.moveLeadSelectionIndex(rowFor.applyAsInt(leadKey));
+				selectionModel.setAnchorSelectionIndex(rowFor.applyAsInt(anchor));
+				selectionModel.moveLeadSelectionIndex(rowFor.applyAsInt(lead));
 			}
 		};
 	}
