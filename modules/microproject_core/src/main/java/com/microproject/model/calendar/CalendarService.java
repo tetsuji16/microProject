@@ -617,12 +617,6 @@ public class CalendarService {
 		return cal.dump();
 	}
 
-	public WorkingCalendar getStandardBasedInstance() {
-		WorkingCalendar wc = WorkingCalendar.getStandardBasedInstance();
-		add(wc);
-		return wc;
-	}
-
 	public WorkingCalendar getStandardInstance() {
 		WorkingCalendar wc = WorkingCalendar.getStandardInstance();
 		return wc;

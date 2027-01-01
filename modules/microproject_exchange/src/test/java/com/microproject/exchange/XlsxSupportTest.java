@@ -1095,8 +1095,9 @@ public class XlsxSupportTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		com.microproject.model.task.Project source = com.microproject.model.task.Project.createProject(
 				ResourcePool.createRourcePool("calendar-round-trip", undo), undo);
-		WorkingCalendar calendar = CalendarService.getInstance().getStandardBasedInstance();
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
 		calendar.setName("MSP custom project calendar");
+		CalendarService.getInstance().add(calendar);
 		source.setBaseCalendar(calendar);
 		org.mpxj.ProjectFile exported = new MSPDISerializer().serializeProject(source);
 		assertNotNull(exported.getProjectProperties().getDefaultCalendar());

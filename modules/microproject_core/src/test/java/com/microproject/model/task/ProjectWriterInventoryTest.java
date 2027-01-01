@@ -22,7 +22,6 @@ import com.microproject.configuration.Configuration;
 import com.microproject.document.DomainChangeSet;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
-import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -104,7 +103,7 @@ class ProjectWriterInventoryTest {
 			}),
 			new Writer("project start", t -> t.project.setStartDate(t.project.getStart() + 7L * 24L * 60L * 60L * 1000L)),
 			new Writer("project calendar", t -> Configuration.getFieldFromId("Field.baseCalendar")
-				.setValue(t.project, t, CalendarService.getInstance().getStandardBasedInstance(), null)),
+				.setValue(t.project, t, com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance(), null)),
 			new Writer("recalculation", t -> t.project.recalculate()),
 			new Writer("schedule transaction", t -> {
 				int id = t.project.fireMultipleTransaction(0, true);
