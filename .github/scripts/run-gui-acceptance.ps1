@@ -1071,6 +1071,7 @@ try {
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
+      'com.microproject.ui.view.views.PortfolioGuiAcceptanceTest.projectRibbonOpensReadOnlyOverviewAndRestoresAfterClose',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
