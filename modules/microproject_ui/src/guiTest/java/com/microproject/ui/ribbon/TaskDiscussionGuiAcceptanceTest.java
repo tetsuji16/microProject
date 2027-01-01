@@ -78,6 +78,40 @@ class TaskDiscussionGuiAcceptanceTest {
 		}
 	}
 
+	@Test void maskingBeforeOpeningBoardHidesCardAndDiscussionUntilUnmasked() throws Exception {
+		try (var f = RibbonCommandGuiFixture.open(2)) {
+			f.activateWindow();
+			var project = f.onEdt(() -> f.manager.getCurrentFrame().getProject());
+			Set<Window> original = f.showingWindows();
+			f.click(f.showCommand("RibbonPrivacyMask"));
+			assertTrue(f.onEdt(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project)));
+			f.click(f.showCommand("RibbonTaskBoard"));
+			Dialog masked = dialog(f, original);
+			assertEquals(Dialog.ModalityType.APPLICATION_MODAL, masked.getModalityType());
+			var cards = named(f, masked, "taskBoardCards-todo", JList.class);
+			var value = f.onEdt(() -> cards.getModel().getElementAt(0).toString());
+			assertFalse(value.contains("Ribbon acceptance task"));
+			assertTrue(value.contains(f.onEdt(() -> com.microproject.ui.privacy.PrivacyDisplayMode.taskName(project,
+					project.getTaskList().getFirst()))));
+			select(f, cards, 0);
+			Set<Window> before = f.showingWindows();
+			f.click(named(f, masked, "taskBoardDiscussion-todo", JButton.class));
+			Dialog hidden = dialog(f,before);
+			assertFalse(hidden.getTitle().contains("Ribbon acceptance task"));
+			assertNotNull(named(f,hidden,"discussionMasked",javax.swing.JLabel.class));
+			DialogScreenshotArtifacts.capture(hidden,"issue-4193-discussion-masked");
+			f.pressKey(KeyEvent.VK_ESCAPE);
+			f.click(named(f,masked,"taskBoardClose",JButton.class));
+			f.click(f.showCommand("RibbonPrivacyMask"));
+			assertFalse(f.onEdt(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project)));
+			f.click(f.showCommand("RibbonTaskBoard"));
+			Dialog restored = dialog(f,original);
+			var unmasked = named(f,restored,"taskBoardCards-todo",JList.class);
+			assertTrue(f.onEdt(() -> unmasked.getModel().getElementAt(0).toString().contains("Ribbon acceptance task")));
+			f.click(named(f,restored,"taskBoardClose",JButton.class));
+		}
+	}
+
 	private static Dialog dialog(RibbonCommandGuiFixture f, Set<Window> before) throws Exception {
 		GuiAcceptanceSupport.await(() -> {
 			try { return f.newWindow(before) instanceof Dialog; }
