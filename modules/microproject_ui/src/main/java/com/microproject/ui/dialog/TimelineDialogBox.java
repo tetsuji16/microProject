@@ -34,6 +34,12 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.Polygon;
+import java.awt.Rectangle;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -196,13 +202,18 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	/** Selects the given tasks in the chooser. */
 	public void selectTasks(List<Task> toSelect) {
-		chooser.clearSelection();
-		for (Task task : toSelect) {
-			int row = tasks.indexOf(task);
-			if (row < 0) continue;
-			int viewRow = chooser.convertRowIndexToView(row);
-			if (viewRow >= 0) chooser.addRowSelectionInterval(viewRow, viewRow);
-		}
+		var selection = chooser.getSelectionModel();
+		selection.setValueIsAdjusting(true);
+		try {
+			chooser.clearSelection();
+			var requested = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+			requested.addAll(toSelect);
+			for (int row = 0; row < tasks.size() && !requested.isEmpty(); row++) {
+				if (!requested.remove(tasks.get(row))) continue;
+				int viewRow = chooser.convertRowIndexToView(row);
+				if (viewRow >= 0) chooser.addRowSelectionInterval(viewRow, viewRow);
+			}
+		} finally { selection.setValueIsAdjusting(false); }
 	}
 
 	private void refreshChooserActions() {
@@ -370,16 +381,33 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
+		private TimelineHitIndex<Task> screenHits;
 		TimelineCanvas() {
+			setName("timelineCanvas");
+			addMouseListener(new MouseAdapter() {
+				@Override public void mousePressed(MouseEvent event) {
+					if (!javax.swing.SwingUtilities.isLeftMouseButton(event)) return;
+					if (screenHits == null) return; // never interpret pre-layout coordinates
+					Task hit = screenHits.hit(event.getPoint(), TimelineCanvas.this::isLiveShownTask);
+					selectTasks(TimelineHitIndex.selection(getSelectedTasks(), hit, event.isControlDown()));
+				}
+			});
 			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			setPreferredSize(new Dimension(900, 520));
 			// The room for the names, and so the number of lanes, depends on the width.
 			addComponentListener(new ComponentAdapter() {
-				@Override public void componentResized(ComponentEvent event) { updatePreferredSize(); revalidate(); }
+				@Override public void componentResized(ComponentEvent event) {
+					screenHits = null; updatePreferredSize(); revalidate();
+				}
 			});
 		}
-		void refresh() { updatePreferredSize(); revalidate(); repaint(); }
+		private boolean isLiveShownTask(Task task) {
+			return task.isDisplayOnTimeline() && task.getOwningProject() == project
+				&& project.getTasks().stream().anyMatch(candidate -> candidate == task);
+		}
+
+		void refresh() { screenHits = null; updatePreferredSize(); revalidate(); repaint(); }
 
 		private int contentWidth() { return Math.max(300, (int) Math.round(900 * zoomSlider.getValue() / 100D)); }
 
@@ -465,13 +493,15 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 		@Override protected void paintComponent(Graphics graphics) {
 			super.paintComponent(graphics);
-			paintTimeline((Graphics2D) graphics.create(), getWidth());
+			var hits = new TimelineHitIndex<Task>();
+			paintTimeline((Graphics2D) graphics.create(), getWidth(), hits);
+			screenHits = hits;
 		}
 
 		void paintForPicture(Graphics2D g, int width, int height) {
 			g.setColor(getBackground());
 			g.fillRect(0, 0, width, height);
-			paintTimeline((Graphics2D) g.create(), width);
+			paintTimeline((Graphics2D) g.create(), width, null);
 		}
 
 		private Font styled(TimelineViewSettings.TextItem item) {
@@ -481,7 +511,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			return style.bold() ? font.deriveFont(Font.BOLD) : font;
 		}
 
-		private void paintTimeline(Graphics2D g, int width) {
+		private void paintTimeline(Graphics2D g, int width, TimelineHitIndex<Task> hits) {
 			try {
 				g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 				Font labelFont = styled(TimelineViewSettings.TextItem.LABEL);
@@ -515,7 +545,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 					int laneIndex = 0;
 					for (List<PlacedTask> lane : lanes) {
 						int y = axisY + 26 + laneIndex++ * lanePitch();
-						for (PlacedTask placed : lane) paintTask(g, placed, y, min, max, right, selected.contains(placed.task()), labelFont, dateFont);
+						for (PlacedTask placed : lane) paintTask(g, placed, y, min, max, right, selected.contains(placed.task()), labelFont, dateFont, hits);
 					}
 					if (settings.isShowToday()) {
 						long now = DateTime.localNow();
@@ -563,7 +593,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 		private static Color progressColor(Color bar) { return bar.darker().darker(); }
 
-		private void paintTask(Graphics2D g, PlacedTask placed, int y, long min, long max, int right, boolean selected, Font labelFont, Font dateFont) {
+		private void paintTask(Graphics2D g, PlacedTask placed, int y, long min, long max, int right, boolean selected, Font labelFont, Font dateFont, TimelineHitIndex<Task> hits) {
 			Task task = placed.task();
 			int barHeight = settings.laneHeight();
 			int x1 = position(task.getStart(), min, max, right);
@@ -571,17 +601,21 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			Color color = barColor(task);
 			g.setColor(color);
 			int top = y - barHeight / 2;
+			Shape barShape;
 			if (task.isMilestone()) {
 				int half = barHeight / 2;
-				g.fillPolygon(new int[] { x1, x1 + half, x1, x1 - half }, new int[] { y - half, y, y + half, y }, 4);
+				barShape = new Polygon(new int[] { x1, x1 + half, x1, x1 - half }, new int[] { y - half, y, y + half, y }, 4);
+				g.fill(barShape);
 			} else {
-				g.fillRoundRect(x1, top, x2 - x1, barHeight, 8, 8);
+				barShape = new RoundRectangle2D.Double(x1, top, x2 - x1, barHeight, 8, 8);
+				g.fill(barShape);
 				if (hasProgressBar(task)) {
 					int done = (int) Math.round((x2 - x1) * Math.min(1D, task.getPercentComplete()));
 					g.setColor(progressColor(color));
 					g.fillRoundRect(x1, top, Math.max(2, done), barHeight, 8, 8);
 				}
 			}
+			if (hits != null) hits.record(task, barShape);
 			if (selected) {
 				g.setColor(FlatUiSupport.accentColor()); g.setStroke(new BasicStroke(2F));
 				g.drawRoundRect(x1 - 2, top - 2, Math.max(4, x2 - x1) + 4, barHeight + 4, 10, 10);
@@ -598,6 +632,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				int textHeight = lines.size() * fm.getHeight();
 				int textX = callout ? Math.max(LEFT, Math.min(x1, right - textWidth - 8)) : name.x();
 				int textY = callout ? below + 10 + fm.getAscent() : y - textHeight / 2 + fm.getAscent();
+				if (hits != null && (callout || textWidth > 0)) {
+					// Names outside bars, and callout boxes, select the same task as their bar.
+					var label = callout
+						? new RoundRectangle2D.Double(textX - 4, textY - fm.getAscent() - 2, textWidth + 8, textHeight + 4, 6, 6)
+						: new Rectangle(textX - 2, textY - fm.getAscent(), textWidth + 4, textHeight);
+					hits.record(task, label);
+				}
 				if (callout) {
 					g.setColor(FlatUiSupport.headerForeground()); g.setStroke(new BasicStroke(1F));
 					g.drawLine(x1, below, x1, below + 10);

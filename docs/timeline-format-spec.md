@@ -46,6 +46,18 @@ read-only or foreign-project tasks are left unchanged and create no history entr
 identical setting creates no history entry. These rules are exercised by
 `TimelineTeamPlannerRibbonGuiAcceptanceTest` (select, command, Undo/Redo, read-only and foreign task).
 
+## Selecting a displayed Timeline object (#4224)
+
+Microsoft's Timeline workflow selects the task directly before applying Format. Click a rendered
+bar/diamond, label or callout box to replace the selection; Ctrl-click toggles that item's membership.
+An ordinary click on empty space clears the selection. The chooser and canvas share one selection,
+including the contextual ribbon. In intersecting hit shapes the last-painted visible object wins.
+The input geometry is the last completed on-screen paint, invalidated on layout/contents refresh;
+a detached/hidden or foreign task cannot be selected by a stale hit. Clipboard pictures never
+publish hit geometry. This is selection only, not a task edit, and posts no history step or saved data.
+Dragging items, independent timelines' date axes, and individual background colours are separate
+features; this does not claim those MSP capabilities.
+
 ## Report object formatting
 
 Selecting the table of a **named custom Table report** shows Table Design. Its Banded Rows

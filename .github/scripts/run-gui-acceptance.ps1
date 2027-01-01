@@ -1070,6 +1070,7 @@ try {
       'com.microproject.ui.dialog.assignment.ReplacementAssignmentLifecycleGuiAcceptanceTest.replaceAcceptCancelAndWindowCloseReleaseTheOneShotPane',
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
+      'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.physicalTimelineObjectsShareTheRibbonSelectionAndHistory',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList',

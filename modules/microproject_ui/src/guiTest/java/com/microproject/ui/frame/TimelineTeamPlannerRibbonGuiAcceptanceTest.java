@@ -387,6 +387,116 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
 	}
 
+	@Test void physicalTimelineObjectsShareTheRibbonSelectionAndHistory() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		var project = project();
+		var tasks = project.getTasks();
+		var bar = tasks.get(0);
+		var milestone = tasks.get(1);
+		var hidden = tasks.get(2);
+		long start = Instant.parse("2027-01-04T08:00:00Z").toEpochMilli();
+		long hour = 3_600_000L, finish = start + 96 * hour;
+		bar.setManualDates(start + 8 * hour, start + 24 * hour);
+		bar.setDisplayOnTimeline(true);
+		milestone.setDuration(0);
+		milestone.setManualDates(start + 40 * hour, start + 40 * hour);
+		milestone.setDisplayOnTimeline(true);
+		project.recalculate();
+		showProject(project);
+		var robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		var sheet = onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet());
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window, sheet, robot, false, "Timeline task selection");
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(viewTab));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline not shown");
+		var pane = onEdt(() -> manager.getCurrentFrame().getTimelineView());
+		var timeline = onEdt(() -> manager.getCurrentFrame().getEmbeddedTimelineDialog());
+		var canvas = onEdt(() -> find(pane, JPanel.class).stream()
+			.filter(c -> "timelineCanvas".equals(c.getName())).findFirst().orElseThrow());
+		var history = project.getUndoController();
+		var datesBefore = onEdt(() -> tasks.stream().map(t -> java.util.List.of(t.getStart(), t.getEnd())).toList());
+		onEdt(() -> {
+			timeline.getSettings().setDateRange(start, finish);
+			timeline.getSettings().setBarLabels(false);
+			timeline.settingsChanged();
+			project.markSaved();
+			canvas.paintImmediately(0,0,canvas.getWidth(),canvas.getHeight());
+			return null;
+		});
+		var steps = onEdt(() -> history.getUndoNames(100));
+		// Independent expected geometry: the timeline starts 80 px from the left and the
+		// first task lane is centred at y=82. Use a point strictly in the rendered shape.
+		int width = onEdt(canvas::getWidth);
+		var barPoint = new Point(80 + (width - 120) / 6,82);
+		var milestonePoint = new Point(80 + (int)Math.round((width - 120) * (40D / 96D)),82);
+		clickTimelinePoint(robot, canvas, barPoint);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSelectedTasks().equals(java.util.List.of(bar))),
+			"physical bar must select its task (not the chooser or another row)");
+		assertEquals(timeline,onEdt(manager::getActiveTimelineDialog));
+		// Copy renders a differently sized picture: it must not replace on-screen hit geometry.
+		onEdt(() -> { timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL); return null; });
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		try { clickTimelinePoint(robot, canvas, milestonePoint); }
+		finally { robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL); }
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSelectedTasks().containsAll(java.util.List.of(bar,milestone))
+			&& timeline.getSelectedTasks().size()==2), "Ctrl-click on milestone must add its task");
+		assertFalse(onEdt(project::needsSaving));
+		assertEquals(steps,onEdt(() -> history.getUndoNames(100)));
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TimelineFormat.contextualTitle"));
+		if (!onEdt(tab::isSelected)) click(robot, screenBounds(tab));
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Timeline Format must follow visible item selection");
+		var original = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		clickCommand(robot, "RibbonTimelineCallout");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().isCallout(bar.getUniqueId())
+			&& timeline.getSettings().isCallout(milestone.getUniqueId())), "the command applies to both visible selections");
+		assertFalse(onEdt(() -> timeline.getSettings().isCallout(hidden.getUniqueId())));
+		var changed = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		assertFalse(Arrays.equals(original,changed));
+		// The callout text box begins above the baseline at y=100 (bar bottom + 10 - 2).
+		// Force the actual viewport to include that location rather than clicking its clipped edge.
+		int currentWidth = onEdt(canvas::getWidth);
+		var callout = new Point(80 + (int)Math.round((currentWidth-120)*(8D/96D)) + 5,104);
+		clickTimelinePoint(robot, canvas, callout);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSelectedTasks().equals(java.util.List.of(bar))), "clicking callout selects its own task");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		try { clickTimelinePoint(robot, canvas, callout); }
+		finally { robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL); }
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSelectedTasks().isEmpty()), "Ctrl-click toggles selection off");
+		assertFalse(onEdt(() -> manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE_DISPLAY_AS_CALLOUT).isEnabled()));
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(() -> timeline.getSettings().isCallout(bar.getUniqueId())));
+		assertFalse(onEdt(() -> timeline.getSettings().isCallout(milestone.getUniqueId())));
+		onEdt(() -> { history.redo(); return null; });
+		assertTrue(onEdt(() -> timeline.getSettings().isCallout(bar.getUniqueId()) && timeline.getSettings().isCallout(milestone.getUniqueId())));
+		assertEquals(datesBefore,onEdt(() -> tasks.stream().map(t -> java.util.List.of(t.getStart(),t.getEnd())).toList()));
+		assertFalse(onEdt(hidden::isDisplayOnTimeline));
+		clickTimelinePoint(robot,canvas,callout);
+		assertEquals(java.util.List.of(bar),onEdt(timeline::getSelectedTasks));
+		clickTimelinePoint(robot,canvas,new Point(5,82));
+		assertTrue(onEdt(() -> timeline.getSelectedTasks().isEmpty()));
+	}
+
+	private static void clickTimelinePoint(Robot robot, JPanel canvas, Point point) throws Exception {
+		var bounds=onEdt(() -> {
+			Rectangle target=new Rectangle(point.x,point.y,1,1);
+			canvas.scrollRectToVisible(target);
+			canvas.paintImmediately(canvas.getVisibleRect());
+			assertTrue(canvas.getVisibleRect().contains(point), "target must not be clipped by the pane");
+			Point origin=canvas.getLocationOnScreen();
+			target.translate(origin.x,origin.y);
+			return target;
+		});
+		click(robot,bounds);
+	}
+
 	/** Run in the already open document: physical controls, repaint after history, and read-only replay. */
 	private void verifyTimelineChooserEdits(Robot robot, TimelineDialogBox timeline) throws Exception {
 		var pane = onEdt(() -> manager.getCurrentFrame().getTimelineView());
