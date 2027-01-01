@@ -251,6 +251,19 @@
 			</field>
 			<field property="critical" id="Field.critical"
 				readOnly="true" />
+			<field property="ccpmManagementStatus" id="Field.ccpmManagementStatus" readOnly="true" />
+			<field property="ccpmCriticalChain" id="Field.ccpmCriticalChain" readOnly="true" />
+			<field property="ccpmFixedFinish" id="Field.ccpmFixedFinish" date="true" endValue="true" readOnly="true" />
+			<field property="ccpmPlanDifference" id="Field.ccpmPlanDifference" duration="true" readOnly="true" />
+			<field property="ccpmBufferDelta" id="Field.ccpmBufferDelta" duration="true" readOnly="true" />
+			<field property="ccpmBufferRemaining" id="Field.ccpmBufferRemaining" duration="true" readOnly="true" />
+			<field property="ccpmBufferPercent" id="Field.ccpmBufferPercent" percent="true" readOnly="true" />
+			<field property="ccpmResourcePredecessors" id="Field.ccpmResourcePredecessors" readOnly="true" />
+			<field property="ccpmCompetingTasks" id="Field.ccpmCompetingTasks" readOnly="true" />
+			<field property="ccpmResourceConflictCount" id="Field.ccpmResourceConflictCount" readOnly="true" />
+			<field property="ccpmMergeBuffer" id="Field.ccpmMergeBuffer" duration="true" readOnly="true" />
+			<field property="ccpmMergeBufferRemaining" id="Field.ccpmMergeBufferRemaining" duration="true" readOnly="true" />
+			<field property="ccpmActionableReason" id="Field.ccpmActionableReason" readOnly="true" />
 			
 		</class>
 		<class name="com.microproject.model.snapshot.BaselineScheduleFields">

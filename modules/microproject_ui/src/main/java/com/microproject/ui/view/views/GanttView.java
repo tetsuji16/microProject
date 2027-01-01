@@ -27,6 +27,7 @@ import java.awt.Component;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
+import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
@@ -36,8 +37,14 @@ import java.awt.event.AdjustmentListener;
 import java.util.function.BooleanSupplier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import javax.swing.JScrollPane;
+import javax.swing.JPanel;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JPopupMenu;
+import java.awt.BorderLayout;
 import javax.swing.SwingUtilities;
 import javax.swing.JViewport;
 import javax.swing.table.TableColumnModel;
@@ -52,6 +59,7 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
+import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ViewNodeModelCache;
@@ -73,10 +81,12 @@ import com.microproject.timescale.TimeScaleListener;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
 import com.microproject.configuration.Dictionary;
+import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
+import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.model.NodeModel;
 import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
@@ -86,6 +96,11 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.undo.UndoController;
 import com.microproject.workspace.WorkspaceSetting;
+import com.microproject.schedule.ccpm.CriticalChainManagementSnapshot;
+import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.schedule.ccpm.CriticalChainManagementFields;
+import com.microproject.ui.view.spreadsheet.CcpmTaskFilterMode;
+import com.microproject.node.Node;
 
 /**
  *
@@ -132,6 +147,14 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private ComponentAdapter initialProjectFitListener;
 	private ComponentAdapter workspaceRestoreLayoutListener;
 	private boolean workspaceRestoreLayoutPending;
+	private boolean ccpmManagement;
+	private SpreadSheetFieldArray standardTaskLayout;
+	private SpreadSheetFieldArray ccpmTaskLayout;
+	private CcpmManagementPanel ccpmManagementPanel;
+	private CriticalChainManagementSnapshot ccpmManagementSnapshot;
+	private boolean ccpmHintDismissed;
+	private boolean ccpmRefreshPending;
+	private boolean suppressCcpmSnapshotRefresh;
 	private long initialProjectFitGeneration;
 	/** True from the initial fit until the user changes the scale or position. */
 	private boolean followProjectRange;
@@ -259,6 +282,11 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		project=null;
 		documentFrame=null;
 		fieldContext=null;
+		ccpmManagement = false;
+		ccpmManagementPanel = null;
+		ccpmManagementSnapshot = null;
+		standardTaskLayout = null;
+		ccpmTaskLayout = null;
 	}
 
 	public void setBarStyles(String styleName) {
@@ -302,7 +330,14 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			if (spreadSheet != null)
 				((SpreadSheetColumnModel) spreadSheet.getColumnModel()).ensureMinimumReadableWidths();
 		});
-		return SpreadSheetUtils.makeSpreadsheetScrollPane(spreadSheet);
+		JScrollPane sheetScrollPane = SpreadSheetUtils.makeSpreadsheetScrollPane(spreadSheet);
+		ccpmManagementPanel = new CcpmManagementPanel(project, this::setCcpmFilterMode, this::showCcpmColumns,
+			this::resetCcpmColumns, this::completeSelectedTaskToday, this::refreshCcpmManagementSnapshot,
+			this::openCcpmPlanDialog, () -> documentFrame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK),
+			this::openCcpmHistory, this::dismissCcpmHint);
+		ccpmManagementPanel.setVisible(false);
+		spreadSheet.getModel().addTableModelListener(event -> queueCcpmManagementRefresh());
+		return sheetScrollPane;
    }
    protected JScrollPane createRightScrollPane() {
 		gantt = new Gantt(project, "Gantt");
@@ -547,10 +582,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			// on screen until a pointer event. Invalidate the view on the schedule event.
 			if (gantt != null)
 				gantt.repaint();
+			queueCcpmManagementRefresh();
 			return;
 		}
 		if (eventType == ScheduleEvent.BASELINE) {
 			updateHeight(project);
+			queueCcpmManagementRefresh();
 			//Warning: listeners order is important.
 			//This one must be before GanttModel one which calls updateAll after the height is setted
 		}
@@ -1188,6 +1225,217 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		rightScrollPane.setVisible(!sheet);
 		revalidate();
 		repaint();
+	}
+
+	/** Switches the task sheet to its transient CCPM management presentation. */
+	public void setCcpmManagement(boolean enabled) {
+		if (ccpmManagement == enabled)
+			return;
+		if (spreadSheet == null) {
+			ccpmManagement = enabled;
+			return;
+		}
+		spreadSheet.putClientProperty("ccpm.management", Boolean.valueOf(enabled));
+		List<Node> selected = selectedTaskNodes();
+		if (enabled) {
+			standardTaskLayout = spreadSheet.getFieldArrayWithWidths(null);
+			if (ccpmTaskLayout == null)
+				ccpmTaskLayout = createCcpmLayout(savedCcpmColumns());
+			ccpmManagement = true;
+			spreadSheet.setFieldArrayWithWidths(ccpmTaskLayout);
+			// JTable replaces the scroll pane header when it becomes displayable.
+			// Keep management controls outside the scrolling table and its row header.
+			JPanel management = new JPanel(new BorderLayout());
+			management.setMinimumSize(new java.awt.Dimension(0, 0));
+			management.add(ccpmManagementPanel, BorderLayout.NORTH);
+			management.add(leftScrollPane, BorderLayout.CENTER);
+			setLeftComponent(management);
+			ccpmManagementPanel.setVisible(true);
+			ccpmManagementPanel.setWritable(!project.isReadOnly());
+			refreshCcpmManagementSnapshot();
+		} else {
+			ccpmTaskLayout = spreadSheet.getFieldArrayWithWidths(null);
+			ccpmManagement = false;
+			spreadSheet.setCcpmTaskFilterMode(CcpmTaskFilterMode.ALL, null);
+			ccpmManagementPanel.setFilter(CcpmTaskFilterMode.ALL);
+			if (standardTaskLayout != null)
+				spreadSheet.setFieldArrayWithWidths(standardTaskLayout);
+			ccpmManagementPanel.setVisible(false);
+			setLeftComponent(leftScrollPane);
+			ccpmManagementSnapshot = null;
+			CriticalChainManagementSnapshot.publish(project, null);
+		}
+		spreadSheet.restoreTaskRowSelection(selected);
+		if (leftScrollPane != null) {
+			leftScrollPane.revalidate();
+			leftScrollPane.repaint();
+		}
+	}
+
+	/** The management preset is a local view, never the document's normal task layout. */
+	public SpreadSheetFieldArray documentTaskLayout() {
+		return ccpmManagement && standardTaskLayout != null
+			? standardTaskLayout.clone() : spreadSheet.getFieldArrayWithWidths(null);
+	}
+
+	public void restoreDocumentTaskLayout(SpreadSheetFieldArray fields) {
+		if (ccpmManagement) standardTaskLayout = fields == null ? null : fields.clone();
+		else spreadSheet.setFieldArrayWithWidths(fields);
+	}
+
+	public boolean isCcpmManagement() { return ccpmManagement; }
+
+	private List<Node> selectedTaskNodes() {
+		if (spreadSheet == null) return List.of();
+		List<Node> selected = new ArrayList<>();
+		for (int row : spreadSheet.getSelectedRows()) {
+			Node node = spreadSheet.getNodeAtViewRow(row);
+			if (node != null) selected.add(node);
+		}
+		return selected;
+	}
+
+	private SpreadSheetFieldArray createCcpmLayout(List<String> fieldIds) {
+		SpreadSheetFieldArray fields = new SpreadSheetFieldArray();
+		for (String id : fieldIds) {
+			Field field = FieldDictionary.getInstance().getFieldFromId(id);
+			if (field != null && fields.stream().noneMatch(existing -> id.equals(existing.getId()))) fields.add(field);
+		}
+		return fields;
+	}
+
+	private static final String CCPM_COLUMNS = "ccpm.management.columns";
+	private static final List<String> CCPM_INPUT_COLUMNS = List.of("Field.resourceNames", "Field.predecessors",
+		"Field.remainingDuration", "Field.percentComplete", "Field.actualStart");
+
+	private static List<String> savedCcpmColumns() {
+		List<String> ids = new ArrayList<>(CriticalChainManagementFields.DEFAULT_TASK_FIELD_IDS);
+		String saved = java.util.prefs.Preferences.userNodeForPackage(GanttView.class).get(CCPM_COLUMNS, "");
+		for (String id : saved.split(",")) {
+			if ((CCPM_INPUT_COLUMNS.contains(id) || CriticalChainManagementFields.OPTIONAL_FIELD_IDS.contains(id))
+					&& !ids.contains(id)) ids.add(id);
+		}
+		return ids;
+	}
+
+	public boolean finishCcpmCellEdit() {
+		return spreadSheet == null || !spreadSheet.isEditing() || spreadSheet.getCellEditor().stopCellEditing();
+	}
+
+	private void showCcpmColumns() {
+		if (!ccpmManagement || spreadSheet == null) return;
+		var options = new java.util.LinkedHashMap<String, String>();
+		for (String id : CCPM_INPUT_COLUMNS) {
+			Field field = FieldDictionary.getInstance().getFieldFromId(id);
+			if (field != null) options.put(id, field.getName());
+		}
+		for (String id : CriticalChainManagementFields.OPTIONAL_FIELD_IDS) {
+			Field field = FieldDictionary.getInstance().getFieldFromId(id);
+			if (field != null) options.put(id, field.getName());
+		}
+		Set<String> present = spreadSheet.getFieldArray().stream().map(Field::getId).collect(java.util.stream.Collectors.toSet());
+		JPopupMenu menu = new JPopupMenu();
+		options.forEach((id, label) -> {
+			JCheckBoxMenuItem item = new JCheckBoxMenuItem(label, present.contains(id));
+			item.addActionListener(event -> {
+				Set<String> selected = new LinkedHashSet<>(present);
+				if (item.isSelected()) selected.add(id); else selected.remove(id);
+				applyCcpmLayout(selected);
+			});
+			menu.add(item);
+		});
+		menu.show(ccpmManagementPanel, 0, ccpmManagementPanel.getHeight());
+	}
+
+	private void resetCcpmColumns() {
+		if (!ccpmManagement) return;
+		ccpmHintDismissed = false;
+		applyCcpmLayout(new LinkedHashSet<>(CriticalChainManagementFields.DEFAULT_TASK_FIELD_IDS));
+	}
+
+	private void applyCcpmLayout(Set<String> selectedFields) {
+		if (!finishCcpmCellEdit()) return;
+		List<String> ordered = new ArrayList<>(CriticalChainManagementFields.DEFAULT_TASK_FIELD_IDS);
+		for (String id : CriticalChainManagementFields.OPTIONAL_FIELD_IDS)
+			if (selectedFields.contains(id) && !ordered.contains(id)) ordered.add(id);
+		for (String id : selectedFields)
+			if (!ordered.contains(id)) ordered.add(id);
+		ccpmTaskLayout = createCcpmLayout(ordered);
+		java.util.prefs.Preferences.userNodeForPackage(GanttView.class).put(CCPM_COLUMNS, String.join(",", ordered));
+		List<Node> selected = selectedTaskNodes();
+		spreadSheet.setFieldArrayWithWidths(ccpmTaskLayout);
+		spreadSheet.restoreTaskRowSelection(selected);
+	}
+
+	private void setCcpmFilterMode(CcpmTaskFilterMode mode) {
+		if (!ccpmManagement) return;
+		if (!finishCcpmCellEdit()) {
+			ccpmManagementPanel.setFilter(spreadSheet.getCcpmTaskFilterMode());
+			return;
+		}
+		if (spreadSheet != null) {
+			suppressCcpmSnapshotRefresh = true;
+			try {
+				spreadSheet.setCcpmTaskFilterMode(mode, mode == CcpmTaskFilterMode.ALL ? null : ccpmManagementSnapshot);
+			} finally {
+				suppressCcpmSnapshotRefresh = false;
+			}
+		}
+	}
+
+	private void completeSelectedTaskToday() {
+		if (ccpmManagement && CcpmCompletion.today(spreadSheet)) refreshCcpmManagementSnapshot();
+	}
+
+	private void openCcpmPlanDialog() {
+		GraphicManager manager = documentFrame.getGraphicManager();
+		if (manager != null) manager.getAction(MenuActionConstants.ACTION_CCPM_SETTINGS).actionPerformed(
+			new ActionEvent(this, ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_CCPM_SETTINGS));
+	}
+
+	private void openCcpmHistory() {
+		GraphicManager manager = documentFrame.getGraphicManager();
+		if (manager != null) manager.getAction(MenuActionConstants.ACTION_CCPM_BUFFER_STATUS).actionPerformed(
+			new ActionEvent(this, ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_CCPM_BUFFER_STATUS));
+	}
+
+	private void dismissCcpmHint() { ccpmHintDismissed = true; }
+
+	private void refreshCcpmManagementSnapshot() {
+		if (!SwingUtilities.isEventDispatchThread()) {
+			queueCcpmManagementRefresh();
+			return;
+		}
+		if (!ccpmManagement || project == null || ccpmManagementPanel == null) return;
+		ccpmManagementSnapshot = CriticalChainManagementSnapshot.capture(project, new CriticalChainService());
+		CriticalChainManagementSnapshot.publish(project, ccpmManagementSnapshot);
+		if (CriticalChainManagementSnapshot.current(project) != ccpmManagementSnapshot) {
+			queueCcpmManagementRefresh();
+			return;
+		}
+		ccpmManagementPanel.setWritable(!project.isReadOnly());
+		spreadSheet.repaint();
+		ccpmManagementPanel.refreshSummary(ccpmManagementSnapshot);
+		CcpmTaskFilterMode mode = spreadSheet.getCcpmTaskFilterMode();
+		if (mode != CcpmTaskFilterMode.ALL) {
+			suppressCcpmSnapshotRefresh = true;
+			try {
+				spreadSheet.setCcpmTaskFilterMode(mode, ccpmManagementSnapshot);
+			} finally {
+				suppressCcpmSnapshotRefresh = false;
+			}
+		}
+		if (!ccpmHintDismissed) ccpmManagementPanel.setHint(CcpmManagementPanel.label(
+			ccpmManagementSnapshot.rows().isEmpty() ? "empty" : "hint"));
+	}
+
+	private void queueCcpmManagementRefresh() {
+		if (suppressCcpmSnapshotRefresh || !ccpmManagement || ccpmRefreshPending) return;
+		ccpmRefreshPending = true;
+		SwingUtilities.invokeLater(() -> {
+			ccpmRefreshPending = false;
+			refreshCcpmManagementSnapshot();
+		});
 	}
 	public void setTracking(boolean tracking) {
 		if (gantt != null) {

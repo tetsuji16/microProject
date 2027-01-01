@@ -835,7 +835,7 @@ public class DocumentFrame extends NamedFrame implements
 	public boolean canNavigateToNextOverallocatedTask() {
 		if (project == null || getActiveSpreadSheet() == null) return false;
 		return switch (getTopViewId()) {
-			case ACTION_GANTT, ACTION_TRACKING_GANTT, ACTION_TASK_SHEET, ACTION_NETWORK, ACTION_WBS,
+			case ACTION_GANTT, ACTION_TRACKING_GANTT, ACTION_TASK_SHEET, ACTION_CCPM_MANAGEMENT, ACTION_NETWORK, ACTION_WBS,
 				ACTION_TASK_USAGE, ACTION_TASK_USAGE_DETAIL -> true;
 			default -> false;
 		};
