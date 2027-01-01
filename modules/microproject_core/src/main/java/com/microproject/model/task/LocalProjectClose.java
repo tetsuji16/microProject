@@ -102,7 +102,7 @@ final class LocalProjectClose {
 			&& branch.owners().getFirst().parent() == model.getHierarchy().getRoot()
 			&& root.isLocal() && !root.isOpenedAsSubproject() && !root.isResourcePoolProject()
 			&& root.getContainingSubprojectTask() == null && root.getReferringSubprojectTasks().isEmpty()
-			&& root.getSharedResourcePoolProjectId() <= 0L && !root.isSharedResourcePoolUnresolved()
+			&& root.getSharedResourcePoolProjectId() == 0L && !root.isSharedResourcePoolUnresolved()
 			&& branch.documents().getFirst().fileIdentity() != null
 			&& FileHelper.isMpoFile(branch.documents().getFirst().fileName())
 			&& branch.documents().getFirst().pool() != null
@@ -116,7 +116,7 @@ final class LocalProjectClose {
 		long rootId = root.getUniqueId();
 		for (var nodes = model.iterator(); nodes.hasNext();) {
 			if (!(nodes.next().getImpl() instanceof Project other) || other == root) continue;
-			if (other.getResourcePool() == pool || (rootId > 0L && other.getSharedResourcePoolProjectId() == rootId))
+			if (other.getResourcePool() == pool || (rootId != 0L && other.getSharedResourcePoolProjectId() == rootId))
 				return true;
 			// A persisted pool pathname is not necessarily represented by the current
 			// ResourcePool or numeric ID. Do not resolve it on this standalone path.

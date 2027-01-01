@@ -223,7 +223,7 @@ final class TaskDependencySpreadsheet extends SpreadSheet {
 		if (!project.isLocal() || project.isReadOnly() || project.isOpenedAsSubproject()
 				|| project.getContainingSubprojectTask() != null || !project.getReferringSubprojectTasks().isEmpty()
 				|| project.isResourcePoolProject() || project.isSharedResourcePoolUnresolved()
-				|| project.getSharedResourcePoolProjectId() > 0
+				|| project.getSharedResourcePoolProjectId() != 0L
 				|| (project.getSharedResourcePoolFile() != null && !project.getSharedResourcePoolFile().isBlank()))
 			return null;
 		var pool = project.getResourcePool();

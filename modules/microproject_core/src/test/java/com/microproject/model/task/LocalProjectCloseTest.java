@@ -87,6 +87,29 @@ class LocalProjectCloseTest {
 	}
 
 	@Test
+	void aPoolLinkWithANegativeUidIsNotAStandaloneDocument(@TempDir Path temp) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var model = factory.getPortfolio().getNodeModel();
+		Project project = project(temp.resolve("project.mpo"));
+		Project other = project(temp.resolve("other.mpo"));
+		factory.addProject(project, false, false);
+		factory.addProject(other, false, false);
+		project.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(project.getFileName()));
+		for (long uid : new long[] { 4101L, -4101L }) {
+			project.setUniqueId(uid);
+			project.setLocal(true);
+			project.setDirty(true);
+			assertTrue(LocalProjectClose.captureConsent(model, project).coversDeferredStandaloneSave(), "unlinked " + uid);
+			project.setSharedResourcePoolProjectId(uid - 1L);
+			assertFalse(LocalProjectClose.captureConsent(model, project).coversDeferredStandaloneSave(), "sharer " + uid);
+			project.setSharedResourcePoolProjectId(0L);
+			other.setSharedResourcePoolProjectId(uid);
+			assertFalse(LocalProjectClose.captureConsent(model, project).coversDeferredStandaloneSave(), "pool " + uid);
+			other.setSharedResourcePoolProjectId(0L);
+		}
+	}
+
+	@Test
 	void acceptedCleanupFinishesBeforeUndoCanReopenTheSameModelEvenWithoutAJobWait(@TempDir Path temp)
 			throws Exception {
 		var factory = ProjectFactory.createInstance();
