@@ -28,7 +28,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.MpoFileImporter;
-import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -57,6 +56,32 @@ class TaskDiscussionTest {
 		project.recalculate();
 		undo.clear();
 		return opened.open(project);
+	}
+
+	@Test void everySupportedLanguageDefinesEveryDiscussionLabelAndOtherLanguagesUseTheBase() throws Exception {
+		var sets = new java.util.ArrayList<java.util.Properties>();
+		for (String suffix : List.of("", "_ja", "_de")) {
+			var props = new java.util.Properties();
+			try (var stream = TaskDiscussion.class.getResourceAsStream("TaskDiscussionLabels" + suffix + ".properties")) {
+				assertNotNull(stream);
+				props.load(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8));
+			}
+			sets.add(props);
+		}
+		var base = sets.getFirst();
+		assertEquals(17, base.size());
+		for (var props : sets) {
+			assertEquals(base.keySet(), props.keySet());
+			for (String key : base.stringPropertyNames()) {
+				String pattern = props.getProperty(key);
+				assertFalse(pattern.isBlank(), key);
+				assertEquals(new java.text.MessageFormat(base.getProperty(key), java.util.Locale.ROOT).getFormatsByArgumentIndex().length,
+						new java.text.MessageFormat(pattern, java.util.Locale.ROOT).getFormatsByArgumentIndex().length,key);
+			}
+		}
+		assertEquals("Comments", TaskDiscussion.text("title",java.util.Locale.FRANCE));
+		assertEquals(sets.get(1).getProperty("title"),TaskDiscussion.text("title",java.util.Locale.JAPAN));
+		assertEquals(sets.get(2).getProperty("title"),TaskDiscussion.text("title",java.util.Locale.GERMANY));
 	}
 
 	@Test void sameNameMentionsSurviveUndoRedoAndMpoWithoutAttachment() throws Exception {
@@ -91,7 +116,7 @@ class TaskDiscussionTest {
 			assertTrue(board.redo());
 			assertEquals(data, p.getWorkBoardData());
 			var other = board.discussionFor(p.getTaskList().getLast().getUniqueId());
-			assertEquals(Messages.getString("TaskDiscussion.empty"), component(other, "discussionHistory", JTextArea.class).getText());
+			assertEquals(TaskDiscussion.text("empty"), component(other, "discussionHistory", JTextArea.class).getText());
 			var writer = new MpoFileImporter();
 			writer.setProject(p);
 			writer.setFileName(saved.toString());

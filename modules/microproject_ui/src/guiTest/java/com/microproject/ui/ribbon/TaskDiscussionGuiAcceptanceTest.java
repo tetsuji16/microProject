@@ -20,13 +20,15 @@ import javax.swing.JTextField;
 
 import org.junit.jupiter.api.Test;
 
-import com.microproject.i18n.Messages;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 
 /** Physical route from View through two modal windows. The MPO contract is tested separately. */
 class TaskDiscussionGuiAcceptanceTest {
+	private static String expected(String key) {
+		return java.util.ResourceBundle.getBundle("com.microproject.ui.taskboard.TaskDiscussionLabels").getString(key);
+	}
 	@Test void commentOnSelectedCardThenReturnToBoardAndUndo() throws Exception {
 		try (var f = RibbonCommandGuiFixture.open(2)) {
 			f.activateWindow();
@@ -45,7 +47,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			Dialog discussion = dialog(f, before);
             assertOnScreen(f, discussion);
 			var history = named(f, discussion, "discussionHistory", JTextArea.class);
-			assertEquals(Messages.getString("TaskDiscussion.empty"), f.onEdt(history::getText));
+			assertEquals(expected("empty"), f.onEdt(history::getText));
 			DialogScreenshotArtifacts.capture(discussion, "issue-4070-task-discussion-before");
 			select(f, named(f, discussion, "discussionMentions", JList.class), 1);
 			f.click(named(f, discussion, "discussionText", JTextArea.class));
@@ -56,9 +58,9 @@ class TaskDiscussionGuiAcceptanceTest {
 			var transcript = f.onEdt(history::getText);
 			assertTrue(transcript.contains(": ready"), transcript);
 			assertTrue(transcript.contains("@Ribbon acceptance resource 2 (#"), transcript);
-			assertTrue(transcript.contains("absent.pdf [" + Messages.getString("TaskDiscussion.unchecked") + "]"), transcript);
+			assertTrue(transcript.contains("absent.pdf [" + expected("unchecked") + "]"), transcript);
 			f.click(named(f, discussion, "discussionCheck", JButton.class));
-			var missing = "absent.pdf [" + Messages.getString("TaskDiscussion.missing") + "]";
+			var missing = "absent.pdf [" + expected("missing") + "]";
 			GuiAcceptanceSupport.await(() -> {
 				try { return f.onEdt(history::getText).contains(missing); }
 				catch (Exception failure) { throw new AssertionError(failure); }
@@ -72,7 +74,7 @@ class TaskDiscussionGuiAcceptanceTest {
 			assertEquals(0, (int) f.onEdt(same::getSelectedIndex));
 			f.click(named(f, board, "taskBoardDiscussion-todo", JButton.class));
 			Dialog afterUndo = dialog(f, before);
-			assertEquals(Messages.getString("TaskDiscussion.empty"),
+			assertEquals(expected("empty"),
 					f.onEdt(named(f, afterUndo, "discussionHistory", JTextArea.class)::getText));
 			DialogScreenshotArtifacts.capture(afterUndo, "issue-4070-task-discussion-undo");
 			f.pressKey(KeyEvent.VK_ESCAPE);

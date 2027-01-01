@@ -20,7 +20,6 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
-import com.microproject.i18n.Messages;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.model.task.Project;
 import com.microproject.model.workboard.WorkBoardData;
@@ -114,7 +113,7 @@ final class TaskDiscussionPanel extends JPanel {
 		refresh();
 	}
 
-	private static String label(String key) { return Messages.getString("TaskDiscussion." + key); }
+	private static String label(String key) { return TaskDiscussion.text(key); }
 	private static JPanel row(String key, javax.swing.JComponent component) {
 		return row(key, component, component);
 	}

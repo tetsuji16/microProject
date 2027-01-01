@@ -582,7 +582,7 @@ public final class TaskBoard extends JPanel {
 		});
 		JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
 		String visibleName = PrivacyDisplayMode.isMasked(project)
-				? java.text.MessageFormat.format(Messages.getString("TaskBoard.maskedColumn"), columns().indexOf(column) + 1)
+				? java.text.MessageFormat.format(TaskDiscussion.text("maskedColumn"), columns().indexOf(column) + 1)
 				: column.name();
 		JLabel name = new JLabel();
 		name.putClientProperty("html.disable", Boolean.TRUE);
@@ -594,7 +594,7 @@ public final class TaskBoard extends JPanel {
 		add.addActionListener(e -> promptAddCard(column.id()));
 		header.add(name);
 		header.add(add);
-		JButton discussion = new JButton(Messages.getString("TaskDiscussion.title"));
+		JButton discussion = new JButton(TaskDiscussion.text("title"));
 		discussion.setName("taskBoardDiscussion-" + column.id());
 		discussion.setEnabled(false);
 		list.addListSelectionListener(e -> discussion.setEnabled(list.getSelectedIndex() >= 0));
@@ -618,7 +618,7 @@ public final class TaskBoard extends JPanel {
 
     private void showDiscussion(long taskId, Task task) {
         var owner = javax.swing.SwingUtilities.getWindowAncestor(this);
-        var title = Messages.getString("TaskDiscussion.title") + ": " + PrivacyDisplayMode.taskName(project, task);
+        var title = TaskDiscussion.text("title") + ": " + PrivacyDisplayMode.taskName(project, task);
         var dialog = new com.microproject.ui.util.FlatLafDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setName("taskDiscussionDialog");
         dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);

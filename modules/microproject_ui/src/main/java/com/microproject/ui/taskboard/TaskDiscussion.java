@@ -22,6 +22,17 @@ import com.microproject.model.workboard.WorkBoardData.Comment;
 
 /** One document's discussion. References are data, never executable links or copied files. */
 final class TaskDiscussion {
+	static final String BUNDLE = "com.microproject.ui.taskboard.TaskDiscussionLabels";
+
+	static String text(String key) {
+		return text(key, java.util.Locale.getDefault());
+	}
+
+	static String text(String key, java.util.Locale language) {
+		return java.util.ResourceBundle.getBundle(BUNDLE, language,
+				java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES)).getString(key);
+	}
+
 	record Person(long id, String name) {
 		@Override public String toString() { return name + " (#" + id + ")"; }
 	}
