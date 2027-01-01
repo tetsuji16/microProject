@@ -184,7 +184,7 @@ final class RibbonCommandCatalog {
 		register(result, CommandScope.PROJECT, PROJECT,
 			"RibbonProjectInformation", "RibbonProjectsDialog", "RibbonChangeWorkingTime",
 			"RibbonCalendarOptions", "RibbonStatusDate", "RibbonUpdateProject", "RibbonMoveProject", "RibbonRecalculate", "RibbonRefreshSubprojects", "RibbonOpenSubproject", "RibbonRemoveSubproject", "RibbonSaveBaseline", "RibbonClearBaseline",
-			"RibbonCCPMSettings", "RibbonCCPMClear");
+			"RibbonCCPMSettings", "RibbonCCPMManagement", "RibbonCCPMClear");
 	register(result, CommandScope.VIEW, VIEW,
 			"RibbonGantt", "RibbonTrackingGantt", "RibbonTaskSheet", "RibbonNetwork", "RibbonWBS", "RibbonResources", "RibbonRBS",
 			"RibbonTimeline", "RibbonCalendarView", "RibbonProjects", "RibbonTaskUsageDetail", "RibbonResourceUsageDetail", "RibbonDetails", "RibbonDetailsViewPicker", "RibbonResourceForm", "RibbonReportDetailGantt", "RibbonNoTextNoSubWindow",

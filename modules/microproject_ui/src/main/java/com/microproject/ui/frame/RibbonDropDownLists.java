@@ -126,6 +126,7 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		// First scope: the task table beside the Gantt chart and the Task Sheet.
 		ViewConfiguration view = !ACTION_GANTT.equals(viewId)
 			&& !ACTION_TRACKING_GANTT.equals(viewId) && !ACTION_TASK_SHEET.equals(viewId)
+			&& !com.microproject.ui.menu.MenuActionConstants.ACTION_CCPM_MANAGEMENT.equals(viewId)
 			? null : frame.topTransformConfiguration();
 		TransformList list = TransformList.getInstance("user_filters");
 		if (view == null || view.getTransform() == null || list == null)

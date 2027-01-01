@@ -180,6 +180,7 @@ final class RibbonStateSynchronizer {
 		menu().setActionEnabled(ACTION_CCPM_CLEAR,!readOnly && hasCcpmPlan);
 		menu().setActionEnabled(ACTION_CCPM_BUFFER_STATUS,project != null);
 		menu().setActionEnabled(ACTION_CCPM_NETWORK,project != null);
+		menu().setActionEnabled(ACTION_CCPM_MANAGEMENT, project != null);
 		menu().setActionEnabled(ACTION_TEAM_PLANNER, project != null);
 		menu().setActionEnabled(ACTION_RECENT_REPORTS, project != null);
 		menu().setActionEnabled(ACTION_TOGGLE_CRITICAL_CHAIN,hasCcpmPlan && manager.isActiveGanttView());

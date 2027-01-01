@@ -310,6 +310,7 @@ public interface MenuActionConstants {
 	/** Canonical command id for retracting one selected CCPM buffer observation. */
 	public static final String ACTION_CCPM_BUFFER_OBSERVATION_RETRACT = "CCPM_BUFFER_OBSERVATION_RETRACT";
 	public static final String ACTION_CCPM_NETWORK            = "CCPMNetwork";
+	public static final String ACTION_CCPM_MANAGEMENT         = "CCPMManagement";
 	public static final String ACTION_TOGGLE_CRITICAL_CHAIN   = "ToggleCriticalChain";
 	public static final String ACTION_TOGGLE_CCPM_BUFFERS     = "ToggleCcpmBuffers";
 	public static final String ACTION_TRACKING                = "Tracking";
