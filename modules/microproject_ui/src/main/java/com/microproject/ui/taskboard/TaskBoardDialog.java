@@ -33,6 +33,15 @@ public final class TaskBoardDialog extends FlatLafDialog {
 		close.setName("taskBoardClose");
 		close.addActionListener(e -> dispose());
 		JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+		JButton history = new JButton(Messages.getString("TaskHistory.title"));
+		history.setEnabled(!com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project));
+		history.addActionListener(e -> {
+			if (com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project)) return;
+			javax.swing.JOptionPane.showMessageDialog(this,
+				new TaskHistoryPanel(project, board::apply), Messages.getString("TaskHistory.title"),
+				javax.swing.JOptionPane.PLAIN_MESSAGE);
+		});
+		south.add(history);
 		south.add(close);
 		content.add(south, BorderLayout.SOUTH);
 		setContentPane(content);

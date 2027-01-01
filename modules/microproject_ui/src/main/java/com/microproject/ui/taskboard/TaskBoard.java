@@ -233,9 +233,11 @@ public final class TaskBoard extends JPanel {
 			} else tasks.add(details);
 		}
 		if (!replaced) tasks.add(new WorkBoardData.TaskDetails(taskId, targetColumnId, List.of(), List.of()));
-		return apply(new WorkBoardData(data.projectId(), data.columns(), data.visibleTaskIds(), data.cardFields(),
+		var next = new WorkBoardData(data.projectId(), data.columns(), data.visibleTaskIds(), data.cardFields(),
 				data.todayLists(), tasks, data.labels(), data.sprints(), data.actuals(), data.goals(),
-				data.comments(), data.attachments(), data.history()));
+				data.comments(), data.attachments(), data.history());
+		return apply(com.microproject.model.workboard.TaskHistory.record(project, next, task, "board.column",
+				current, targetColumnId, java.time.Clock.systemUTC()));
 	}
 
 	/** Keyboard move: -1 is the previous column, +1 is the next column. */
@@ -426,7 +428,7 @@ public final class TaskBoard extends JPanel {
 
 	// ----- undo and storage -----
 
-	private boolean apply(WorkBoardData after) {
+	boolean apply(WorkBoardData after) {
 		WorkBoardData before = project.getWorkBoardData();
 		if (before.equals(after)) return false;
 		project.setWorkBoardData(after);

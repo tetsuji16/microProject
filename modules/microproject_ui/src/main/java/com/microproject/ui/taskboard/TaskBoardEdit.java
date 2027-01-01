@@ -32,13 +32,13 @@ final class TaskBoardEdit extends AbstractUndoableEdit {
 
 	@Override public void undo() throws CannotUndoException {
 		super.undo();
-		project.setWorkBoardData(before);
+		project.setWorkBoardData(com.microproject.model.workboard.TaskHistory.preserveHistory(before, project.getWorkBoardData()));
 		if (afterRestore != null) afterRestore.run();
 	}
 
 	@Override public void redo() throws CannotRedoException {
 		super.redo();
-		project.setWorkBoardData(after);
+		project.setWorkBoardData(com.microproject.model.workboard.TaskHistory.preserveHistory(after, project.getWorkBoardData()));
 		if (afterRestore != null) afterRestore.run();
 	}
 }

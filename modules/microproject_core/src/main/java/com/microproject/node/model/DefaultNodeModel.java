@@ -952,7 +952,18 @@ public class DefaultNodeModel implements NodeModel {
 			if (resourceOwner != null && ordinaryActualWorkOwner(field, node, editContext, actionType) != resourceOwner)
 				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.progressHistoryKeptNewerEdits"));
 			markApplied.run();
+			var historyTask = node != null && node.getImpl() instanceof NormalTask task
+					&& ("Field.name".equals(field.getId()) || "Field.percentComplete".equals(field.getId()))
+					&& isUndo(actionType) && !EditSupport.isUndoEditSource(eventSource)
+					&& (editContext == null || !editContext.isNoDirty()) && !field.isHidden(task, editContext)
+					? task : null;
+			var historyOwner = historyTask == null ? null : historyTask.getOwningProject();
+			String historyBefore = historyTask == null || historyOwner != dataFactory ? null :
+				com.microproject.model.workboard.TaskHistory.fieldValue(historyTask, field.getId());
 			setFieldValueWithinBoundary(field, node, eventSource, value, editContext, actionType, topLevelEntry);
+			if (historyBefore != null)
+				historyOwner.afterCurrentScheduleSettlement(() ->
+					com.microproject.model.workboard.TaskHistory.appendCommitted(historyOwner, historyTask, field.getId(), historyBefore));
 			return false; // the facts of the edit say whether anything changed
 		};
 		try {
