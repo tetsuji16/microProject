@@ -111,6 +111,75 @@ class NonworkingActualWorkRoundTripTest {
 		}
 	}
 
+	/** A recorded working day must not be moved by a later change to the plan calendar (#4109). */
+	@Test
+	void recordedMondayStaysMondayAfterTheResourceCalendarChanges(@TempDir Path directory) throws Exception {
+		Project project = project(Rest.RESOURCE_HOLIDAY, 4, 1);
+		enter(project, 0, 1, 8);
+		WorkingCalendar calendar = onEdt(() -> (WorkingCalendar) assignment(project, TASK).getResource().getEffectiveWorkCalendar());
+		// Prove the original day is working and the intended historical work is already recorded.
+		onEdt(() -> {
+			assertEquals(8 * HOUR, calendar.compare(MIDNIGHT + DAY, MIDNIGHT, false));
+			assertRecordedMonday(project);
+			return null;
+		});
+		var service = CalendarService.getInstance();
+		onEdt(() -> {
+			var staged = service.makeScratchCopy(calendar);
+			staged.addOrReplaceException(new WorkDay(MIDNIGHT));
+			assertEquals(8 * HOUR, calendar.compare(MIDNIGHT + DAY, MIDNIGHT, false),
+				"preparing a calendar edit must not change its live definition");
+			project.getUndoController().clear();
+			assertEquals(true, service.commitCalendars(Map.of(calendar, staged), project.getUndoController().getEditSupport()));
+			assertEquals(0L, calendar.compare(MIDNIGHT + DAY, MIDNIGHT, false), "live Monday now nonworking");
+			return null;
+		});
+		recalculate(project);
+		onEdt(() -> {
+			assertRecordedMonday(project);
+			var recorded = assignment(project, TASK);
+			assertEquals(0L, recorded.remainingWork(MIDNIGHT, MIDNIGHT + DAY), "future work must not use historic Monday");
+			assertEquals(8 * HOUR, recorded.remainingWork(MIDNIGHT + DAY, MIDNIGHT + 2 * DAY), "future Tuesday work");
+			project.getUndoController().undo();
+			assertRecordedMonday(project);
+			assertEquals(8 * HOUR, calendar.compare(MIDNIGHT + DAY, MIDNIGHT, false));
+			project.getUndoController().redo();
+			assertRecordedMonday(project);
+			assertEquals(0L, calendar.compare(MIDNIGHT + DAY, MIDNIGHT, false));
+			return null;
+		});
+		Project current = project;
+		for (int pass = 0; pass < 2; pass++) {
+			Path file = directory.resolve("historic-" + pass + ".mpo");
+			save(current, file);
+			current = open(file);
+			recalculate(current);
+			Project reopened = current;
+			onEdt(() -> {
+				assertRecordedMonday(reopened);
+				var recorded = assignment(reopened, TASK);
+				assertEquals(0L, recorded.getResource().getEffectiveWorkCalendar().compare(MIDNIGHT + DAY, MIDNIGHT, false));
+				assertEquals(0L, recorded.remainingWork(MIDNIGHT, MIDNIGHT + DAY));
+				assertEquals(8 * HOUR, recorded.remainingWork(MIDNIGHT + DAY, MIDNIGHT + 2 * DAY));
+				return null;
+			});
+		}
+	}
+
+	private static void assertRecordedMonday(Project project) {
+		var recorded = assignment(project, TASK);
+		org.junit.jupiter.api.Assertions.assertAll(
+			() -> assertEquals(MONDAY, recorded.getActualStart(), "recorded actual start"),
+			() -> assertEquals(MONDAY + 9 * HOUR, recorded.getStop(), "recorded stop at 17:00"),
+			() -> assertEquals(8 * HOUR, actual(recorded, 0, 1), "recorded Monday work"),
+			() -> assertEquals(0L, actual(recorded, 1, 1), "Tuesday's actual work was never entered"),
+			() -> assertEquals(8 * HOUR, Duration.millis(recorded.getActualWork(null)), "actual total"),
+			() -> assertEquals(32 * HOUR, Duration.millis(recorded.getRemainingWork()), "remaining total"),
+			() -> assertEquals(0L, recorded.getActualFinish(), "partial work has no actual finish"),
+			() -> assertEquals(0L, assignment(project, OTHER).getActualStart(), "unstarted assignment remains unstarted"),
+			() -> assertEquals(0L, Duration.millis(assignment(project, OTHER).getActualWork(null)), "no invented actual work"));
+	}
+
 	@Test
 	void clearedAndLaterActualWorkReopens(@TempDir Path directory) throws Exception {
 		Project project = project(Rest.TASK_HOLIDAY, 2, 1);
