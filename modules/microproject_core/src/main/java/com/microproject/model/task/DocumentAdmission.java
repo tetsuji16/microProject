@@ -21,7 +21,8 @@ import com.microproject.transaction.ProjectMutationState;
  * when it attaches the project. An admission that closes without being accepted leaves no trace, so a
  * refusal, an exception and a copy for internal use are all the same case.
  *
- * <p>An admission belongs to the thread that began it. An inner one that is accepted joins the outer one.
+ * <p>An admission belongs to the thread that began it; {@link #onBehalfOfThisThread} lends it to the event
+ * thread. An inner one that is accepted joins the outer one.
  */
 public final class DocumentAdmission implements AutoCloseable {
 	/** What one registry holds back for a document that is not open. Called in a coordinated section. */
@@ -61,6 +62,22 @@ public final class DocumentAdmission implements AutoCloseable {
 		DocumentAdmission admission = new DocumentAdmission(CURRENT.get());
 		CURRENT.set(admission);
 		return admission;
+	}
+
+	/** @return {@code work} that another thread does for the admission of this one, which waits for it meanwhile */
+	public static Runnable onBehalfOfThisThread(Runnable work) {
+		DocumentAdmission reading = CURRENT.get();
+		if (reading == null) return work;
+		return () -> {
+			DocumentAdmission previous = CURRENT.get();
+			CURRENT.set(reading);
+			try {
+				work.run();
+			} finally {
+				if (previous == null) CURRENT.remove();
+				else CURRENT.set(previous);
+			}
+		};
 	}
 
 	/** Hands everything registered since {@link #begin} to {@code project}, which can now be opened. */

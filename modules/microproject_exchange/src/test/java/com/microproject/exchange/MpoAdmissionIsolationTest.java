@@ -24,21 +24,27 @@ import java.util.Map;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import javax.swing.SwingUtilities;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.job.JobQueue;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.calendar.BaseCalendarChoicesFixture;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.node.NodeFactory;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.util.UiDispatch;
+import com.microproject.util.UiDispatcher;
 
 /** Issue #4115: reading, merging and recovering one MPO never moves what another open document owns. */
 class MpoAdmissionIsolationTest {
@@ -147,6 +153,53 @@ class MpoAdmissionIsolationTest {
 			assertEquals("peer note", OpenDocumentProbe.task(result).getNotes());
 			assertEquals("peer note", OpenDocumentProbe.task(local).getNotes());
 			a.assertUntouched(local);
+		}
+	}
+
+	/** The desktop replays the operations of a peer on the event thread, not on the one that saves. */
+	@Test void mergeReplayOnTheEventThreadPublishesNoCandidate() throws Exception {
+		Project seed = open(shared);
+		var extra = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+		extra.setName("Extra");
+		extra.setUniqueId(77L);
+		save(seed, shared);
+		Project local = open(shared);
+		Project peer = open(shared);
+		var resource = peer.getResourcePool().newResourceInstance();
+		resource.setName("Peer engineer");
+		peer.getResourcePool().setResourceUniqueId(resource, 55L);
+		AssignmentService.getInstance().newAssignment((NormalTask) peer.findByUniqueId(77L), resource, 1D, 0L, null, false);
+		save(peer, shared);
+		UiDispatch.setDispatcher(new UiDispatcher() {
+			@Override public void invokeLater(Runnable task) { SwingUtilities.invokeLater(task); }
+			@Override public boolean isDispatchThread() { return SwingUtilities.isEventDispatchThread(); }
+			@Override public void invokeAndWait(Runnable task)
+					throws InterruptedException, java.lang.reflect.InvocationTargetException {
+				SwingUtilities.invokeAndWait(task);
+			}
+		});
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			local.setName("Renamed locally");
+			local.setDirty(true);
+			int[] checks = { 0 };
+			var writer = new MpoFileImporter() {
+				@Override protected void moveTemporary(Path temporary, Path target) throws IOException {
+					try { a.assertUntouched(local); } catch (Exception failure) { throw new AssertionError(failure); }
+					checks[0]++;
+					super.moveTemporary(temporary, target);
+				}
+			};
+			writer.setProject(local);
+			writer.setFileName(shared.toString());
+			writer.exportFile();
+			assertEquals(1, checks[0]);
+			a.assertUnchanged();
+			var merged = ResourcePool.findResourceByName("Peer engineer", local.getResourcePool());
+			assertNotNull(merged);
+			assertTrue(CalendarService.getInstance().getDerivedCalendars().contains(merged.getWorkCalendar()),
+				"the live document keeps its registration");
+		} finally {
+			UiDispatch.setDispatcher(null);
 		}
 	}
 

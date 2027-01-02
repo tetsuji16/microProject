@@ -1162,13 +1162,14 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			return;
 		}
 		try {
-			UiDispatch.invokeAndWait(() -> {
+			// A detached candidate is changed there too, and what that registers stays unpublished.
+			UiDispatch.invokeAndWait(DocumentAdmission.onBehalfOfThisThread(() -> {
 				try {
 					action.run();
 				} catch (IOException exception) {
 					throw new UncheckedIOException(exception);
 				}
-			});
+			}));
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
 			throw new IOException("Interrupted while applying merged MPO operations", exception);
