@@ -105,4 +105,37 @@ class GanttCommandLifetimeTest {
             });
         }
     }
+    @Test
+    void modalScaleChoiceCannotAffectAnotherLiveDocument() throws Exception {
+        try (var fixture = new HeadlessDocumentFixture("First")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                var manager = fixture.manager;
+                var command = new TimescaleCommands(manager);
+                GanttView owner = fixture.frame.getGanttViewIfInitialized();
+                int original = owner.getScale();
+                int next = owner.canZoomOut() ? original + 1 : original - 1;
+
+                var undo = new DataFactoryUndoController();
+                var project = Project.createProject(ResourcePool.createRourcePool("second", undo), undo);
+                project.initialize(false, false);
+                project.createScriptedTask().setName("Second");
+                project.recalculate();
+                var other = manager.addProjectFrame(project);
+                other.activateGanttView();
+                GanttView otherView = other.getGanttViewIfInitialized();
+                int otherScale = otherView.getScale();
+                assertSame(other, manager.getCurrentFrame());
+                assertFalse(command.chooseGanttScale(owner, next));
+                assertEquals(original, owner.getScale());
+                assertEquals(otherScale, otherView.getScale());
+
+                manager.setCurrentFrame(fixture.frame);
+                assertSame(owner, manager.getActiveGanttView());
+                assertTrue(command.chooseGanttScale(owner, next));
+                assertEquals(next, owner.getScale());
+                assertEquals(otherScale, otherView.getScale());
+            });
+        }
+    }
+
 }
