@@ -58,7 +58,10 @@ class ReportPdfExportSafetyTest {
 			assertNotNull(input);
 			Files.copy(input, fixture);
 		}
-		var font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, fixture.toFile());
+		java.awt.Font font;
+		try (var input = Files.newInputStream(fixture)) {
+			font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, input);
+		}
 		assertTrue(font.canDisplay('A'));
 		assertFalse(font.canDisplay(omega));
 		var writer = new PageablePdfWriter(java.io.FileOutputStream::new, () -> new LocalPdfFonts(List.of(fixture)));
@@ -77,6 +80,8 @@ class ReportPdfExportSafetyTest {
 		assertThrows(UnsupportedReportPdfGlyph.class, () -> writer.write(report, absent.toFile(), ignored -> { }));
 		assertFalse(Files.exists(absent));
 		try (var files = Files.list(directory)) { assertEquals(java.util.Set.of(fixture, target), new java.util.HashSet<>(files.toList())); }
+		Files.delete(fixture); // The source font must not remain locked on Windows.
+		try (var files = Files.list(directory)) { assertEquals(List.of(target), files.toList()); }
 	}
 
 	private static ReportModel asciiModel(String title) {

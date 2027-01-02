@@ -128,8 +128,10 @@ final class LocalPdfFonts extends DefaultFontMapper {
 	}
 
 	private static Font[] inspect(Path path) {
-		try {
-			return Font.createFonts(path.toFile());
+		try (var input = Files.newInputStream(path)) {
+			// File-backed AWT fonts can retain native handles until GC on Windows.
+			// A stream transfers font storage to AWT without locking the source file.
+			return Font.createFonts(input);
 		} catch (IOException | FontFormatException | RuntimeException ignored) {
 			return new Font[0];
 		}
