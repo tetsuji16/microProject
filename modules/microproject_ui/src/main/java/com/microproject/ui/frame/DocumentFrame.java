@@ -601,7 +601,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	/** A new plan may move no task and so announce no change, while the chart draws its buffers. */
-	private void planChanged() {
+	public void planChanged() {
 		getGraphicManager().setButtonState(getSelectedImpl(), project);
 		repaint();
 	}

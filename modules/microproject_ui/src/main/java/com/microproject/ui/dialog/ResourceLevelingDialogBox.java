@@ -118,12 +118,31 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		return new ResourceLevelingDialogBox(owner, project, true, onApply);
 	}
 
+	/** Set when the dialog only chooses settings and scope for the task sheet comparison. */
+	private final java.util.function.BiConsumer<List<Resource>, CriticalChainService.Settings> chosen;
+
+	/**
+	 * Settings for the comparison above the task sheet: confirming hands back the settings and scope and applies nothing.
+	 * {@code initial} is null to open with the saved values.
+	 */
+	static ResourceLevelingDialogBox forSettings(Frame owner, Project project, CriticalChainService.Settings initial,
+			List<Resource> initialScope, java.util.function.BiConsumer<List<Resource>, CriticalChainService.Settings> chosen) {
+		return new ResourceLevelingDialogBox(owner, project, true, null, initial, initialScope, chosen);
+	}
+
 	private ResourceLevelingDialogBox(Frame owner, Project project, boolean startInCriticalChainMode, Runnable onApply) {
+		this(owner, project, startInCriticalChainMode, onApply, null, null, null);
+	}
+
+	private ResourceLevelingDialogBox(Frame owner, Project project, boolean startInCriticalChainMode, Runnable onApply,
+			CriticalChainService.Settings initial, List<Resource> initialScope,
+			java.util.function.BiConsumer<List<Resource>, CriticalChainService.Settings> chosen) {
 		super(owner, UsabilityStrings.text(startInCriticalChainMode ? "ccpm.settingsTitle" : "leveling.title"), true);
 		HelpUtil.addDocHelp(getRootPane(), "Resource_Leveling");
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("leveling.slackOnly"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		this.chosen = chosen;
 		changes = new ChangeTableModel(project);
 		table = new JTable(changes);
 		unresolved = new UnresolvedPanel(project);
@@ -132,7 +151,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		session = new ApplySession(project, criticalChainService);
 		criticalChainGraph = new CriticalChainGraphPanel(project);
 		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
-		CriticalChainService.Settings settings = criticalChainService.findSettings(project);
+		CriticalChainService.Settings settings = initial != null ? initial : criticalChainService.findSettings(project);
 		workingSettings = settings == null ? new CriticalChainService.Settings() : settings.copy();
 		ccpm.setSelected(startInCriticalChainMode || workingSettings.isEnabled());
 		bufferPercent.setValue(Integer.valueOf((int) Math.round(workingSettings.getBufferFraction() * 100D)));
@@ -153,6 +172,16 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		resources.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 		resources.setSelectedIndices(scope.selected());
 		if (scope.selected().length > 0) resources.ensureIndexIsVisible(scope.selected()[0]);
+		if (initial != null) {
+			resources.clearSelection();
+			if (initialScope != null) for (int row = 0; row < scope.listed().size(); row++)
+				if (initialScope.contains(scope.listed().get(row))) resources.addSelectionInterval(row, row);
+		}
+		if (chosen != null) {
+			ccpm.setEnabled(false);
+			apply.setText(CcpmLevelingPanel.text("useSettings"));
+			apply.setName("ccpm.leveling.useSettings");
+		}
 		scopeNote.setText(scope.note());
 		scopeNote.setVisible(!scope.note().isEmpty());
 		scopeNote.setFocusable(false);
@@ -231,7 +260,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		unresolved.setPlan(null);
 		criticalChainGraph.setAnalysis(null);
 		criticalChainBufferChart.setAnalysis(null, false);
-		apply.setEnabled(false);
+		apply.setEnabled(chosen != null);
 		status.setText(UsabilityStrings.text(isEmptyCcpmPlan() ? "ccpm.addTaskBeforeApply" : "ccpm.analysisStale"));
 	}
 
@@ -319,7 +348,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		close.addActionListener(event -> dispose());
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING));
 		buttons.add(preview);
-		buttons.add(clear);
+		if (chosen == null) buttons.add(clear);
 		buttons.add(apply);
 		buttons.add(close);
 
@@ -437,7 +466,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	/** Read-only tables must not trap the focus: Tab moves on instead of walking the cells. */
-	private static void leaveTableWithTab(JTable table) {
+	static void leaveTableWithTab(JTable table) {
 		table.getActionMap().put("selectNextColumnCell", new javax.swing.AbstractAction() {
 			private static final long serialVersionUID = 1L;
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) { table.transferFocus(); }
@@ -462,15 +491,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		bufferPercent.setValue(percent);
 		List<Resource> selected = resourceScope(resources.getSelectedValuesList());
-		workingSettings.setEnabled(ccpm.isSelected());
-		workingSettings.setBufferFraction(((Number) bufferPercent.getValue()).doubleValue() / 100D);
-		workingSettings.setLevelingOrder((ResourceLevelingService.Order) order.getSelectedItem());
-		workingSettings.setSensitivity((ResourceLevelingService.Sensitivity) sensitivity.getSelectedItem());
-		workingSettings.setOnlyWithinAvailableSlack(slackOnly.isSelected());
-		workingSettings.setAllowTaskSplits(allowSplits.isSelected());
-		workingSettings.setLevelAssignments(levelAssignments.isSelected());
-		workingSettings.setIncludeProposedResources(includeProposed.isSelected());
-		workingSettings.setLevelManuallyScheduledTasks(includeManual.isSelected());
+		readControls();
 		CriticalChainService.Analysis analysis;
 		try {
 			analysis = session.preview(selected, workingSettings);
@@ -497,6 +518,32 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			currentPlan.changes().size() + currentPlan.assignmentChanges().size(),
 			currentPlan.splits().size() + currentPlan.assignmentSplits().size(), currentPlan.unresolved().size())
 			+ (ccpm.isSelected() ? " " + ccpmPreviewText(analysis) : ""));
+	}
+
+	private void readControls() {
+		workingSettings.setEnabled(ccpm.isSelected());
+		workingSettings.setBufferFraction(((Number) bufferPercent.getValue()).doubleValue() / 100D);
+		workingSettings.setLevelingOrder((ResourceLevelingService.Order) order.getSelectedItem());
+		workingSettings.setSensitivity((ResourceLevelingService.Sensitivity) sensitivity.getSelectedItem());
+		workingSettings.setOnlyWithinAvailableSlack(slackOnly.isSelected());
+		workingSettings.setAllowTaskSplits(allowSplits.isSelected());
+		workingSettings.setLevelAssignments(levelAssignments.isSelected());
+		workingSettings.setIncludeProposedResources(includeProposed.isSelected());
+		workingSettings.setLevelManuallyScheduledTasks(includeManual.isSelected());
+	}
+
+	/** Hands the typed settings back to the comparison; an invalid percentage stays in the field. */
+	private void chooseSettings() {
+		Integer percent = typedBufferPercent();
+		if (percent == null) {
+			preview();
+			return;
+		}
+		bufferPercent.setValue(percent);
+		readControls();
+		List<Resource> scope = resourceScope(resources.getSelectedValuesList());
+		dispose();
+		chosen.accept(scope, workingSettings.copy());
 	}
 
 	static String projectInputsText(Project project, CriticalChainService.Baseline baseline) {
@@ -551,6 +598,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void apply() {
+		if (chosen != null) { chooseSettings(); return; }
 		if (project.isReadOnly()) { showReadOnlyGuidance(); return; }
 		session.result.hideResult();
 		if (!bufferPercent.getValue().equals(typedBufferPercent())) {
@@ -566,11 +614,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		int conflicts = currentPlan.unresolved().size();
 		try {
-			if (!session.apply(currentPlan, ccpm.isSelected(),
-					() -> PopupDialogSupport.showConfirmDialog(this,
-						MessageFormat.format(UsabilityStrings.text("leveling.partial"), conflicts),
-						UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
-						JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION))
+			if (!session.apply(currentPlan, ccpm.isSelected(), () -> confirmPartial(this, conflicts)))
 				return;
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
@@ -590,6 +634,14 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		if (onApply != null) {
 			onApply.run();
 		}
+	}
+
+	/** Asks before a plan with conflicts left is applied. */
+	static boolean confirmPartial(java.awt.Component parent, int conflicts) {
+		return PopupDialogSupport.showConfirmDialog(parent,
+			MessageFormat.format(UsabilityStrings.text("leveling.partial"), conflicts),
+			UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
+			JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
 	}
 
 	private void showDuplicateTaskIdentityWarning() {
@@ -706,6 +758,9 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 
 		private CriticalChainService.Proposal proposal;
+		/** The Critical Chain proposal of the last preview, or null. */
+		CriticalChainService.Proposal proposal() { return proposal; }
+
 		CriticalChainService.Analysis preview(List<Resource> scope, CriticalChainService.Settings settings) {
 			proposal = null;
 			if (!settings.isEnabled()) return service.preview(project, scope, settings);
