@@ -43,6 +43,8 @@ class ActualFinishFieldVerifierUndoTest {
 			DataFactoryUndoController undo = new DataFactoryUndoController();
 			Project project = Project.createProject(ResourcePool.createRourcePool("actual-finish-dialog", undo), undo);
 			project.initialize(false, false);
+			// A Monday, so the results do not depend on the day the test runs.
+			project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
 			List<NormalTask> tasks = new ArrayList<>();
 			for (int i = 0; i < selected; i++) {
 				NormalTask task = project.createScriptedTask();
@@ -77,6 +79,8 @@ class ActualFinishFieldVerifierUndoTest {
 			DataFactoryUndoController undo = new DataFactoryUndoController();
 			Project project = Project.createProject(ResourcePool.createRourcePool("early-finish-dialog", undo), undo);
 			project.initialize(false, false);
+			// A Monday, so the results do not depend on the day the test runs.
+			project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
 			List<NormalTask> tasks = new ArrayList<>();
 			for (int i = 0; i < 2; i++) {
 				NormalTask task = project.createScriptedTask();
@@ -84,8 +88,8 @@ class ActualFinishFieldVerifierUndoTest {
 				tasks.add(task);
 			}
 			project.recalculate();
-			tasks.get(1).setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET,
-				tasks.get(0).getStart() + 30L * 24 * 3_600_000L);
+			// The second task was started after the finish that is about to be entered.
+			tasks.get(1).setActualStart(tasks.get(0).getStart() + 28L * 24 * 3_600_000L);
 			project.recalculate();
 			Field field = Configuration.getFieldFromId("Field.actualFinish");
 			List<String> before = state(tasks);
@@ -99,6 +103,41 @@ class ActualFinishFieldVerifierUndoTest {
 			assertFalse(input.getInputVerifier().verify(input));
 			assertEquals(before, state(tasks));
 			assertFalse(undo.canUndo());
+		});
+	}
+
+	@Test
+	void aFinishBeforeThePlannedStartsIsEnteredForTheWholeSelection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("planned-later-dialog", undo), undo);
+			project.initialize(false, false);
+			project.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+			List<NormalTask> tasks = new ArrayList<>();
+			for (int i = 0; i < 2; i++) {
+				NormalTask task = project.createScriptedTask();
+				project.connectTask(task);
+				task.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET,
+					java.time.Instant.parse("2030-07-01T08:00:00Z").toEpochMilli());
+				tasks.add(task);
+			}
+			project.recalculate();
+			List<String> before = state(tasks);
+			undo.discardAllEdits();
+
+			JTextField input = new JTextField();
+			input.setInputVerifier(new FieldVerifier(Configuration.getFieldFromId("Field.actualFinish"),
+				objectRef(tasks, project), null));
+			input.setText(EditOption.getInstance().getDateFormat()
+				.format(new Date(java.time.Instant.parse("2030-06-05T17:00:00Z").toEpochMilli())));
+
+			assertTrue(input.getInputVerifier().verify(input));
+			for (NormalTask task : tasks) {
+				assertEquals(1D, task.getPercentComplete());
+				assertEquals(java.time.Instant.parse("2030-06-05T08:00:00Z").toEpochMilli(), task.getActualStart());
+			}
+			undo.undo();
+			assertEquals(before, state(tasks), "Undo");
 		});
 	}
 

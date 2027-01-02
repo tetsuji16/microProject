@@ -15,6 +15,7 @@ import java.util.List;
 
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -95,6 +96,67 @@ class PasteActualPairTest {
 			assertEquals("2030-04-03", day(task.getActualStart()));
 			assertEquals("2030-04-04", day(task.getActualFinish()), "finish");
 			assertEquals(2L * 8L * 3_600_000L, task.getDurationMillis());
+		});
+	}
+
+	@Test
+	void aFinishPastedAloneCountsTheStartBack() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = project(START);
+			NormalTask task = planned(project);
+			SpreadSheet sheet = sheet(project);
+			project.getUndoController().clear();
+
+			assertTrue(NodeListTransferable.pasteString(text("2030-04-04", 17), sheet, 0, column(sheet, "Field.actualFinish")));
+
+			assertEquals("2030-04-03", day(task.getActualStart()));
+			assertEquals("2030-04-04", day(task.getActualFinish()));
+			project.getUndoController().undo();
+			assertEquals(PLANNED, task.getStart());
+		});
+	}
+
+	@Test
+	void aFinishNotAfterTheRecordedStartIsRefused() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = project(START);
+			NormalTask task = planned(project);
+			task.setActualStart(at("2030-04-05T08:00:00Z"));
+			project.recalculate();
+			SpreadSheet sheet = sheet(project);
+			project.getUndoController().clear();
+
+			assertFalse(NodeListTransferable.pasteString(text("2030-04-03", 17), sheet, 0, column(sheet, "Field.actualFinish")));
+
+			assertEquals(0L, task.getActualFinish());
+			assertFalse(project.getUndoController().canUndo());
+		});
+	}
+
+	/** Fill copies both actuals to a task planned later, also with the finish column left of the start column. */
+	@ParameterizedTest
+	@CsvSource({ "false", "true" })
+	void fillDownCopiesTheActualPair(boolean finishFirst) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = project(START);
+			NormalTask source = planned(project);
+			NormalTask target = planned(project);
+			source.setActualStart(at("2030-04-01T08:00:00Z"));
+			project.recalculate();
+			source.setActualFinish(at("2030-04-03T17:00:00Z"));
+			project.recalculate();
+			SpreadSheet sheet = sheet(project);
+			int column = arrange(sheet, finishFirst);
+			sheet.setRowSelectionInterval(0, 1);
+			sheet.setColumnSelectionInterval(column, column + 1);
+
+			sheet.fillDownSelection();
+			project.recalculate();
+
+			assertEquals("2030-04-01", day(target.getActualStart()));
+			assertEquals("2030-04-01", day(target.getStart()));
+			assertEquals("2030-04-03", day(target.getActualFinish()));
+			assertEquals(3L * 8L * 3_600_000L, target.getDurationMillis());
 		});
 	}
 

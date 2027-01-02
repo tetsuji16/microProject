@@ -57,6 +57,7 @@ import com.microproject.model.task.Task;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.node.model.NodeModel;
+import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.ModelFieldEdit;
 
@@ -185,6 +186,96 @@ class TaskSheetUndoRoundTripTest {
 		assertFalse(undo.canUndo());
 		undo.redo();
 		assertEquals(after, state(project), "Redo");
+	}
+
+	/** A finish before the planned start, entered in the sheet while the predecessor is still open. */
+	@ParameterizedTest
+	@CsvSource({
+		// assignments, manually scheduled, duration entered, estimated, finish day entered, day it counts as
+		"0, false, 2d, false, 4, 4",
+		"1, false, 2d, false, 4, 4",
+		"2, false, 2d, false, 4, 4",
+		"1, true, 2d, false, 4, 4",
+		"1, false, 2d, true, 4, 4",
+		"1, false, 2ed, false, 7, 7",
+		"1, false, 2d, false, 8, 7",
+	})
+	void anEarlyFinishIsOneUndoStepAndSurvivesSaving(int assignments, boolean manual, String entered, boolean estimated,
+			int day, int counted) throws Exception {
+		NormalTask task = createProject(0, false, false);
+		project.setStartDate(date(3, 8));
+		NormalTask first = (NormalTask) project.getTaskList().get(0);
+		NormalTask successor = (NormalTask) project.getTaskList().get(1);
+		assertTrue(task == first);
+		first.setDuration(5 * 8 * HOUR);
+		for (int i = 0; i < assignments; i++) {
+			var worker = project.getResourcePool().newResourceInstance();
+			worker.setName("Worker" + i);
+			AssignmentService.getInstance().newAssignment(successor, worker, 1D, 0L, this);
+		}
+		successor.setEffortDriven(false);
+		edit(successor, "Field.duration", entered);
+		successor.setEstimated(estimated);
+		if (manual) successor.setManuallyScheduled(true);
+		project.recalculate();
+		assertTrue(successor.getStart() > date(counted, 17), "planned to start after the finish");
+		long duration = successor.getDurationMillis();
+		long work = successor.getWork(null);
+		String shown = durationText(successor);
+		List<String> before = state(project);
+		undo.discardAllEdits();
+
+		edit(successor, "Field.actualFinish", new Date(date(day, 17)));
+
+		assertEquals(date(counted, 17), successor.getActualFinish(), "actual finish");
+		assertTrue(successor.getActualStart() > 0L && successor.getActualStart() < successor.getActualFinish());
+		assertEquals(duration, successor.getDurationMillis(), "duration");
+		assertEquals(shown, durationText(successor), "the entered unit and the estimate mark stay");
+		assertEquals(work, successor.getWork(null), "work");
+		assertEquals(assignments == 0 ? 1 : assignments, successor.getAssignments().size());
+		List<String> after = state(project);
+		undo.undo();
+		assertEquals(before, state(project), "Undo");
+		assertFalse(undo.canUndo(), "one entry is one Undo step");
+		undo.redo();
+		assertEquals(after, state(project), "Redo");
+
+		Project reloaded = reload(project);
+		reloaded.recalculate();
+		NormalTask read = (NormalTask) reloaded.getTaskList().get(1);
+		assertEquals(successor.getStart(), read.getStart(), "saved start");
+		assertEquals(successor.getActualStart(), read.getActualStart(), "saved actual start");
+		assertEquals(successor.getActualFinish(), read.getActualFinish(), "saved finish");
+		assertEquals(duration, read.getDurationMillis(), "saved duration");
+		assertEquals(work, read.getWork(null), "saved work");
+	}
+
+	@Test
+	void anEarlyFinishReconstructsWithoutNegativeConsumption() throws Exception {
+		NormalTask first = createProject(0, false, false);
+		project.setStartDate(date(3, 8));
+		NormalTask successor = (NormalTask) project.getTaskList().get(1);
+		var worker = project.getResourcePool().newResourceInstance();
+		worker.setName("Worker");
+		for (NormalTask task : List.of(first, successor)) {
+			task.setDuration(5 * 8 * HOUR);
+			AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		}
+		project.recalculate();
+		var service = new CriticalChainService();
+		service.settings(project).setEnabled(true);
+		service.settings(project).setBufferFraction(0.5D);
+		service.apply(project, List.of(worker));
+
+		edit(successor, "Field.actualFinish", new Date(date(4, 17)));
+
+		var points = service.reconstructHistory(project).points();
+		assertFalse(points.isEmpty());
+		for (var point : points) assertTrue(point.consumptionPercent() >= 0D, point.toString());
+	}
+
+	private static String durationText(NormalTask task) {
+		return Configuration.getFieldFromId("Field.duration").getText(task, new FieldContext());
 	}
 
 	@ParameterizedTest

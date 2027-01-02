@@ -68,6 +68,25 @@ public final class FillCommand {
 	/** One resolved copy of a fill: the source value read before any write, and the target to write it to. */
 	private record Resolved(SheetCellResolver.Cell target, Object targetObject, Object value) { }
 
+	/** A finish is judged against the actual start, so a finish filled left of its start is written right after it. */
+	private static void writeActualStartsFirst(List<Resolved> resolved) {
+		for (Resolved finish : List.copyOf(resolved)) {
+			if (!isField(finish, "Field.actualFinish")) continue;
+			for (int later = resolved.indexOf(finish) + 1; later < resolved.size(); later++) {
+				Resolved start = resolved.get(later);
+				if (start.target().node() == finish.target().node() && isField(start, "Field.actualStart")) {
+					resolved.remove(finish);
+					resolved.add(later, finish);
+					break;
+				}
+			}
+		}
+	}
+
+	private static boolean isField(Resolved step, String id) {
+		return step.target().field() != null && id.equals(step.target().field().getId());
+	}
+
 	/**
 	 * Fills the block in {@code direction}, skipping cells that cannot be resolved or are not editable.
 	 * Every source value and target is resolved before the first write: a written value can hide or re-sort
@@ -84,6 +103,7 @@ public final class FillCommand {
 		}
 		if (resolved.isEmpty())
 			return 0;
+		writeActualStartsFirst(resolved);
 		return access.applyFillBatch(resolved.stream().map(Resolved::target).toList(), () -> {
 			int written = 0;
 			for (Resolved step : resolved) {
