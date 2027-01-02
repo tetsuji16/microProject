@@ -1,0 +1,136 @@
+name: '4270 V5 frozen POD and offhours point evidence'
+on:
+  push:
+    branches: ['qa/4270-v5-pod-and-point-9e7c8144']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Verify exact baseline and V5 POD/native semantics and old zero-point fixtures
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          diag='modules/microproject_exchange/src/test/java/com/microproject/exchange/Pod4270SiblingProbeTest.java'
+          cp "$diag" "$out/probe.java"
+          sha256sum "$out/probe.java" | tee "$out/probe.sha256"
+          java -version 2>&1 | tee "$out/jdk.txt"
+          cat > "$RUNNER_TEMP/qa4270.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language', System.getProperty('qa.language'))
+                t.systemProperty('user.country', System.getProperty('qa.country'))
+                t.systemProperty('qa.expectedLocale', System.getProperty('qa.language'))
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          common=(--no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4270.gradle" --console=plain)
+          git fetch --depth=1 origin '94717bc77777c9dde9bf4c1a9f3acabfd5727e85'
+          git checkout --detach '94717bc77777c9dde9bf4c1a9f3acabfd5727e85'
+          test "$(git rev-parse HEAD)" = '94717bc77777c9dde9bf4c1a9f3acabfd5727e85'
+          echo '94717bc77777c9dde9bf4c1a9f3acabfd5727e85' > "$out/base.source"
+          cp "$out/probe.java" "$diag"
+          test "$(git status --porcelain)" = "?? $diag"
+          set +e
+          bash gradlew "${common[@]}" -Dqa.language=en -Dqa.country=US -PtestTimeZone=UTC :microproject_exchange:test --tests '*Pod4270SiblingProbeTest' > "$out/base.log" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$out/base.exit"
+          tail -40 "$out/base.log"
+          mkdir -p "$out/base"
+          cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/base/" || true
+          rm "$diag"
+          git fetch --depth=1 origin '9e7c8144a251dfc900689fcc2d4c9118adc5d9a7'
+          git checkout --detach '9e7c8144a251dfc900689fcc2d4c9118adc5d9a7'
+          test "$(git rev-parse HEAD)" = '9e7c8144a251dfc900689fcc2d4c9118adc5d9a7'
+          echo '9e7c8144a251dfc900689fcc2d4c9118adc5d9a7' > "$out/green.source"
+          cp "$out/probe.java" "$diag"
+          test "$(git status --porcelain)" = "?? $diag"
+          for lang in en ja de; do
+            case "$lang" in en) country=US; zone=UTC;; ja) country=JP; zone=Asia/Tokyo;; de) country=DE; zone=Europe/Berlin;; esac
+            set +e
+            bash gradlew "${common[@]}" -Dqa.language="$lang" -Dqa.country="$country" -PtestTimeZone="$zone" :microproject_exchange:test --tests '*NonworkingProjectStartImportTest' --tests '*CcpmSampleImportTest' --tests '*MpoProjectDatesRoundTripTest' --tests '*PodRoundTripTest' --tests '*Pod4270SiblingProbeTest' :microproject_core:test --tests '*TaskScheduleTest' --tests '*Contour*' > "$out/$lang.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$out/$lang.exit"
+            tail -50 "$out/$lang.log"
+            for m in core exchange; do
+              mkdir -p "$out/$lang/$m"
+              cp modules/microproject_$m/build/test-results/test/TEST-*.xml "$out/$lang/$m/" || true
+            done
+          done
+          rm "$diag"
+          git diff --exit-code
+          python - "$out" <<'PY'
+          import sys,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1]); errors=[]
+          def xmls(p): return [ET.parse(x).getroot() for x in p.glob('TEST-*.xml')]
+          def one(rows, suffix):
+              return [x for x in rows if x.attrib['name'].endswith('.'+suffix)]
+          def counts(rows): return {k:sum(int(x.attrib[k]) for x in rows) for k in ('tests','failures','errors','skipped')}
+          def receipts(rows, phase):
+              p=one(rows,'Pod4270SiblingProbeTest')
+              if len(p)!=1: errors.append(phase+' probe XML'); return []
+              r=p[0].findtext('system-out','').splitlines()
+              for line in r:
+                  if 'POD4270-SIBLING' in line or 'POD4304 ' in line: print(phase,line)
+              siblings=sorted(l for l in r if l.startswith('POD4270-SIBLING '))
+              if len(siblings)!=16: errors.append(phase+' sibling receipts '+str(len(siblings)))
+              added=[l for l in r if l.startswith('POD4304 before ') and 'work=28800000 ' in l]
+              if not added: errors.append(phase+' missing actual 8h diagnostic input')
+              return siblings
+          old=xmls(out/'base')
+          print('base',counts(old))
+          if counts(old)!=dict(tests=2,failures=0,errors=0,skipped=0) or (out/'base.exit').read_text().strip()!='0':
+              errors.append('base probe failed')
+          baseline=receipts(old,'base')
+          for lang,zone in [('en','UTC'),('ja','Asia/Tokyo'),('de','Europe/Berlin')]:
+              if (out/f'{lang}.exit').read_text().strip()!='0': errors.append(lang+' Gradle failed')
+              for m in ['core','exchange']:
+                  rows=xmls(out/lang/m); c=counts(rows); print(lang,m,c)
+                  for x in rows:
+                      print(lang,m,x.attrib['name'],x.attrib['tests'],x.attrib['failures'],x.attrib['errors'],x.attrib['skipped'])
+                      for t in x.findall('testcase'):
+                          f=t.find('failure')
+                          if f is not None: print('FAILURE',t.attrib['name'],f.attrib.get('message'))
+                  if any(c[k] for k in ('failures','errors','skipped')): errors.append(lang+' '+m+' test failures')
+                  if m=='core':
+                      if c['tests']!=46: errors.append(lang+' core count')
+                      continue
+                  for cls,n in [('NonworkingProjectStartImportTest',29),('CcpmSampleImportTest',9),('MpoProjectDatesRoundTripTest',15)]:
+                      q=one(rows,cls)
+                      if len(q)!=1 or int(q[0].attrib['tests'])!=n: errors.append(lang+' '+cls+' count')
+                  p=one(rows,'PodRoundTripTest')
+                  if len(p)!=1 or not any(t.attrib['name'].startswith('frozenPodStartedZeroEffortWindowDoesNotInventAssignmentWork') for t in p[0].findall('testcase')): errors.append(lang+' frozen source test absent')
+                  sibling=receipts(rows,lang)
+                  if lang=='en' and sibling!=baseline:
+                      print('SIBLING DIFF removed:',[x for x in baseline if x not in sibling])
+                      print('SIBLING DIFF added:',[x for x in sibling if x not in baseline])
+                      errors.append('EN sibling semantics differed from baseline')
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4270-v5-pod-and-point-9e7c8144-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
