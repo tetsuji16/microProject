@@ -1,0 +1,43 @@
+name: QA only original admission V1 active-link failure
+on:
+  push:
+    branches: ['qa/4130-v1-active-link-rollback-red-75382f75']
+    paths: ['.github/workflows/qa-4130-v1-active-link-red.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '75382f753720792700dd5de06e554a2d68562dad'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute four exact V4 active-link tests on prior admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '75382f753720792700dd5de06e554a2d68562dad'
+          status=0
+          bash gradlew :microproject_core:test --tests '*DocumentAdmissionTest.failedAdmissionRestoresActiveExternalLinksInBothOwnersAndRetry' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa.log 2>&1 || status=$?
+          grep -A 6 'error:' /tmp/qa.log || true
+          tail -n 40 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          paths=list(pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*DocumentAdmissionTest.xml'))
+          assert len(paths)==1,paths
+          root=ET.parse(paths[0]).getroot()
+          print(root.attrib)
+          for testcase in root.findall('testcase'):
+              for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                  print('FAIL',testcase.attrib['name'],fail.attrib.get('message'),(fail.text or '')[:1800])
+          assert int(root.attrib['tests'])==4 and int(root.attrib['skipped'])==0
+          assert int(root.attrib['failures'])==4
+          assert int(os.environ['QA_EXIT'])!=0
+          PY
