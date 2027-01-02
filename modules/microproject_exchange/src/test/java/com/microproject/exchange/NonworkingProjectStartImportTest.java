@@ -268,6 +268,37 @@ class NonworkingProjectStartImportTest {
         assertEquals(start, task.getEnd());
     }
 
+    @ParameterizedTest
+    @CsvSource({"duration,500", "percentComplete,0.25", "delay,3600000", "levelingDelay,3600000"})
+    void laterExactAssignmentEvidenceCannotContradictRecoveredMoment(String field, double value) throws Exception {
+        Path source = folder.resolve("source.mpo");
+        try (var in = getClass().getResourceAsStream("/legacy-zero-duration/assigned.mpo")) {
+            assertNotNull(in);
+            Files.copy(in, source);
+        }
+        byte[] before = Files.readAllBytes(source);
+        byte[] raw;
+        try (var zip = new java.util.zip.ZipFile(source.toFile())) {
+            raw = zip.getInputStream(zip.getEntry(MpoAssignmentExactValues.ENTRY)).readAllBytes();
+        }
+        var root = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(raw);
+        var row = (tools.jackson.databind.node.ObjectNode) root.path("assignments").get(0);
+        assertEquals(0D, row.path(field).doubleValue());
+        if (field.equals("percentComplete")) row.put(field, value);
+        else row.put(field, (long) value);
+        Path corrupted = folder.resolve("contradictory.mpo");
+        MpoArchives.rewrite(source, corrupted, MpoAssignmentExactValues.ENTRY, MpoFileImporter.jsonBytes(root));
+        byte[] corruptedBefore = Files.readAllBytes(corrupted);
+        var failure = assertThrows(Exception.class, () -> load(corrupted));
+        boolean contradiction = false;
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause.toString().contains("Conflicting exact values")) { contradiction = true; break; }
+        }
+        assertTrue(contradiction, failure.toString());
+        assertArrayEquals(before, Files.readAllBytes(source));
+        assertArrayEquals(corruptedBefore, Files.readAllBytes(corrupted));
+    }
+
     private static void save(Project project, Path file) throws Exception {
         try (var stream = new FileOutputStream(file.toFile())) {
             assertTrue(new MpoFileImporter().saveProject(project, stream));

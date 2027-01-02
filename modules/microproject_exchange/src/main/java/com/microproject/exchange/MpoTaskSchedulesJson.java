@@ -134,7 +134,7 @@ final class MpoTaskSchedulesJson {
 		return dates;
 	}
 
-	static void restoreTaskSchedules(Project project, byte[] bytes, byte[] projectXml) throws IOException {
+	static Map<NormalTask, Long> restoreTaskSchedules(Project project, byte[] bytes, byte[] projectXml) throws IOException {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray())
@@ -147,6 +147,7 @@ final class MpoTaskSchedulesJson {
 		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		java.util.ArrayList<TaskScheduleSnapshot> snapshots = new java.util.ArrayList<>();
 		Map<Long, LegacyMoment> legacyZeroDurationDates = null;
+		Map<NormalTask, Long> repaired = new java.util.IdentityHashMap<>();
 		for (JsonNode taskNode : tasks) {
 			if (snapshots.size() >= MAX_RECORD_COUNT) throw new IOException("MPO contains too many task schedule records");
 			JsonNode uidNode = taskNode.path("taskUid");
@@ -214,6 +215,7 @@ final class MpoTaskSchedulesJson {
 							throw new IOException("MPO legacy assignment contains historical work");
 					}
 					repairDefaultAssignment = original.defaultAssignment();
+					repaired.put(normalTask, start);
 					finish = start;
 				} else throw new IOException("Invalid mpo task schedule boundaries");
 			}
@@ -266,6 +268,7 @@ final class MpoTaskSchedulesJson {
 				}
 			}
 		}
+		return repaired;
 	}
 
 	/** Read the independent MSPDI declaration, and only on a malformed native schedule. */
