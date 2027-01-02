@@ -93,9 +93,8 @@ class RibbonMeasuredPriorityCompactionTest {
 				com.microproject.ui.theme.ThemeManager.applyTheme(false);
 				FlatLightLaf.setup();
 				String family = System.getProperty("microproject.ribbon.testFontFamily", "Dialog");
-				var font = new javax.swing.plaf.FontUIResource(family, java.awt.Font.PLAIN, 13);
-				assertEquals(family, font.getFamily(), "the requested regression font must actually be available");
-				for (String key : new String[] {"defaultFont", "Label.font", "Button.font", "CheckBox.font", "RadioButton.font", "ToggleButton.font", "ComboBox.font", "TextField.font", "Spinner.font"})
+				var font = regressionFont(family);
+				for (String key : REGRESSION_FONT_KEYS)
 					oldFonts.put(key, UIManager.put(key, font));
 				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.forLanguageTag(language));
 				var buttons = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles);
@@ -170,7 +169,7 @@ class RibbonMeasuredPriorityCompactionTest {
 				}
 				// A typography change must invalidate already built inactive tab bodies.
 				for (int size : new int[] {18, 13}) {
-					var changedFont = new javax.swing.plaf.FontUIResource(family, java.awt.Font.PLAIN, size);
+					var changedFont = new javax.swing.plaf.FontUIResource(font.deriveFont((float) size));
 					oldFonts.keySet().forEach(key -> UIManager.put(key, changedFont));
 					SwingUtilities.updateComponentTreeUI(desktop);
 					assertTrue(ribbon.selectTab("TaskRibbonTask"));
@@ -246,6 +245,30 @@ class RibbonMeasuredPriorityCompactionTest {
 		} catch (ReflectiveOperationException failure) {
 			throw new AssertionError("read actual ribbon control targets", failure);
 		}
+	}
+
+	/** Test-only font selection. Explicitly supplied font bytes work on hosted
+	 * Windows without relying on whether another process sees an HKCU registration. */
+	static final String[] REGRESSION_FONT_KEYS = { "defaultFont", "Label.font", "Button.font",
+		"CheckBox.font", "RadioButton.font", "ToggleButton.font", "ComboBox.font", "TextField.font", "Spinner.font" };
+
+	static javax.swing.plaf.FontUIResource regressionFont(String family) {
+		var file = System.getProperty("microproject.ribbon.testFontFile");
+		java.awt.Font face;
+		try {
+			if (file == null) face = new java.awt.Font(family, java.awt.Font.PLAIN, 13);
+			else {
+				face = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new java.io.File(file));
+				java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(face);
+				face = face.deriveFont(java.awt.Font.PLAIN, 13f);
+			}
+		} catch (java.awt.FontFormatException | java.io.IOException problem) {
+			throw new AssertionError("unable to load the explicit regression font", problem);
+		}
+		assertEquals(family, face.getFamily(), "the requested regression font must actually be available");
+		assertEquals(13f, face.getSize2D(), "the requested regression font must be 13pt");
+		System.out.println("ribbon regression font=" + face.getFamily() + " face=" + face.getPSName() + " pt=" + face.getSize2D());
+		return new javax.swing.plaf.FontUIResource(face);
 	}
 
 	/** Count actual registered objects rather than the deduplicated reachability set. */
