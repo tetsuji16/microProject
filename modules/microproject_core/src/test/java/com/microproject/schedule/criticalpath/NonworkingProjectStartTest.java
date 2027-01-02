@@ -112,6 +112,26 @@ class NonworkingProjectStartTest {
         } finally { project.dispose(); }
     }
 
+    @ParameterizedTest
+    @EnumSource(value=ConstraintType.Kind.class, names={"ASAP","SNLT","FNLT"})
+    void markingPositiveDurationAsMilestoneDoesNotTurnWorkIntoAZeroPoint(ConstraintType.Kind kind) {
+        var project = project(SUNDAY);
+        try {
+            var target = task(project, "Marked positive duration", HOUR);
+            target.setMarkTaskAsMilestone(true);
+            assertTrue(target.isMilestone());
+            assertEquals(HOUR, target.getDurationMillis());
+            long limit = at("2026-06-09T17:00:00Z");
+            target.setScheduleConstraint(kind.code(), kind == ConstraintType.Kind.ASAP ? 0L : limit);
+            project.recalculate();
+            assertTrue(target.isMarkTaskAsMilestone());
+            assertEquals(HOUR, target.getDurationMillis());
+            assertEquals(MONDAY, target.getStart());
+            assertEquals(MONDAY + HOUR, target.getEnd());
+            assertEquals(kind, target.getConstraintTypeKind());
+        } finally { project.dispose(); }
+    }
+
     @Test
     void explicitManualDatesAreNotMoved() {
         var project = project(SUNDAY);
