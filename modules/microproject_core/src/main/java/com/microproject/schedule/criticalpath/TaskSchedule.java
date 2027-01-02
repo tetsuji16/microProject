@@ -801,7 +801,7 @@ public final class TaskSchedule implements Cloneable {
 		if (begin != context.boundary || task == context.sentinel || !(task instanceof NormalTask normal) || !task.isNormal()
 				|| task.isWbsParent() || task.isManuallyScheduled() || task.isInactiveTask()
 				|| task.isExternal() || task.isInSubproject() || task.isSubproject()
-				|| task.isMilestone() || task.getPercentComplete() != 0D)
+				|| task.getPercentComplete() != 0D)
 			return begin;
 		// The current task model can strip elapsed bits from its raw duration
 		// during editing, while retaining the authored duration unit. Until
