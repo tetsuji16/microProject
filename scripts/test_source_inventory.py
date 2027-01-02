@@ -49,33 +49,88 @@ DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
 METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
 
 
-def jqwik_names(searchable: str) -> set[str]:
+def jqwik_names(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()) -> set[str]:
     """Return the simple annotation names that mean jqwik's own in this file."""
     return {
         name for name in ("Property", "Example")
-        if not re.search(rf"@\s*interface\s+{name}\b", searchable)
-        and (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
-             or re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
+        if (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
+             or name not in package_annotations
+             and re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
              and not re.search(rf"\bimport\s+[\w.\s]+\.\s*{name}\s*;", searchable))
     }
 
 
-def test_annotations(searchable: str) -> list[re.Match[str]]:
-    """Return the Jupiter and jqwik test annotations in source order."""
-    names = jqwik_names(searchable)
-    return sorted(
-        [*TEST_ANNOTATION.finditer(searchable),
-         *(match for match in JQWIK_ANNOTATION.finditer(searchable)
-           if match["package"] or match["name"] in names)],
-        key=re.Match.start,
-    )
+def local_annotation_scopes(searchable: str) -> dict[str, list[tuple[int, int]]]:
+    """An annotation member shadows imports throughout its containing type body, including nested bodies."""
+    scopes: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    tokens = re.compile(r"[{}]|@\s*interface\s+(Property|Example)\b")
+    stack: list[tuple[int, set[str]]] = []
+    for token in tokens.finditer(searchable):
+        if token[0] == "{":
+            stack.append((token.start(), set()))
+        elif token[0] == "}":
+            if stack:
+                start, names = stack.pop()
+                for name in names:
+                    scopes[name].append((start, token.end()))
+        elif stack:
+            stack[-1][1].add(token[1])
+        else:
+            scopes[token[1]].append((0, len(searchable)))
+    return scopes
+
+def inherited_type_scopes(searchable: str) -> list[tuple[int, int]]:
+    """Conservatively identify type bodies whose unqualified names may resolve to inherited members.
+
+    This audit is not a compiler. A simple jqwik name in these bodies needs explicit
+    qualification unless a local declaration already resolves it away from jqwik.
+    """
+    headers = re.compile(r"\b(?:class|interface|enum|record)\s+\w+[^;{}]*\b(?:extends|implements)\b[^;{}]*\{|"
+                         r"\bnew\s+[\w.]+(?:\s*<[^{};]*>)?\s*\([^{};]*\)\s*\{")
+    openings = {match.end() - 1 for match in headers.finditer(searchable)}
+    ranges = []
+    stack = []
+    for brace in re.finditer(r"[{}]", searchable):
+        if brace[0] == "{":
+            stack.append(brace.start())
+        elif stack:
+            start = stack.pop()
+            if start in openings:
+                ranges.append((start, brace.end()))
+    return ranges
 
 
-def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
+def jqwik_annotation_matches(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()
+                             ) -> tuple[list[re.Match[str]], list[re.Match[str]]]:
+    names = jqwik_names(searchable, package_annotations)
+    local_scopes = local_annotation_scopes(searchable) if names else {}
+    inherited_scopes = inherited_type_scopes(searchable) if names else []
+    matches, ambiguous = [], []
+    for match in JQWIK_ANNOTATION.finditer(searchable):
+        if match["package"]:
+            matches.append(match)
+        elif match["name"] in names and not any(
+            start <= match.start() < end for start, end in local_scopes.get(match["name"], ())
+        ):
+            if any(start <= match.start() < end for start, end in inherited_scopes):
+                ambiguous.append(match)
+            else:
+                matches.append(match)
+    return matches, ambiguous
+
+
+def test_annotations(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()) -> list[re.Match[str]]:
+    """Return the Jupiter and unambiguous jqwik test annotations in source order."""
+    matches, _ = jqwik_annotation_matches(searchable, package_annotations)
+    return sorted([*TEST_ANNOTATION.finditer(searchable), *matches], key=re.Match.start)
+
+
+def contracts(source: str, searchable: str, source_set: str, stem: str,
+              package_annotations: set[str] | frozenset[str] = frozenset()) -> list[dict[str, object]]:
     # java_views masks comments and strings without moving source offsets.
     cases = []
     previous = 0
-    for annotation in test_annotations(searchable):
+    for annotation in test_annotations(searchable, package_annotations):
         method = METHOD.search(searchable, annotation.end())
         if not method:
             continue
@@ -92,26 +147,61 @@ def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[
     return cases
 
 
+def java_package(searchable: str) -> str:
+    match = re.search(r"\bpackage\s+([\w.\s]+)\s*;", searchable)
+    return re.sub(r"\s+", "", match[1]) if match else ""
+
+
+def package_annotation_index(modules: Path) -> dict[tuple[str, str, str], set[str]]:
+    """Index visible top-level, same-package source annotations; nested types are not package members."""
+    index: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    tokens = re.compile(r"[{}]|@\s*interface\s+(Property|Example)\b")
+    for source_set in ("main", "test", "guiTest"):
+        for path in modules.glob(f"*/src/{source_set}/java/**/*.java"):
+            text = path.read_text(encoding="utf-8")
+            if "interface" not in text or not ("Property" in text or "Example" in text):
+                continue
+            searchable, _ = java_views(text)
+            depth = 0
+            for token in tokens.finditer(searchable):
+                if token[0] == "{":
+                    depth += 1
+                elif token[0] == "}":
+                    depth -= 1
+                elif depth == 0:
+                    index[path.relative_to(modules).parts[0], source_set, java_package(searchable)].add(token[1])
+    return index
+
 def test_sources(repo: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     modules = repo / "modules"
+    package_index = package_annotation_index(modules)
     for source_set in ("test", "guiTest"):
         for path in sorted(modules.glob(f"*/src/{source_set}/java/**/*.java")):
             text = path.read_text(encoding="utf-8")
             searchable, comment_free = java_views(text)
-            annotations = test_annotations(searchable)
+            module = path.relative_to(modules).parts[0]
+            package = java_package(searchable)
+            visible_sets = ("main", "test", "guiTest") if source_set == "guiTest" else ("main", "test")
+            package_annotations = set().union(*(package_index.get((module, visible, package), set())
+                                                 for visible in visible_sets))
+            jqwik, ambiguous = jqwik_annotation_matches(searchable, package_annotations)
+            annotations = sorted([*TEST_ANNOTATION.finditer(searchable), *jqwik], key=re.Match.start)
             classes = CLASS_DECLARATION.findall(searchable)
             rows.append(
                 {
                     "path": path.relative_to(repo).as_posix(),
-                    "module": path.relative_to(modules).parts[0],
+                    "module": module,
                     "source_set": source_set,
                     "classification": "test" if annotations else (
                         "diagnostic" if path.stem in DIAGNOSTICS else "support"
                     ),
-                    "contracts": contracts(text, searchable, source_set, path.stem),
+                    "contracts": contracts(text, searchable, source_set, path.stem, package_annotations),
                     "class_names": classes,
                     "junit_annotations": len(annotations),
+                    **({"jqwik_ambiguities": [{"line": text.count("\n", 0, match.start()) + 1,
+                                              "annotation": match["name"]} for match in ambiguous]}
+                       if ambiguous else {}),
                 }
             )
     return rows
@@ -297,7 +387,7 @@ def build_inventory(repo: Path) -> dict[str, object]:
     incomplete = []
     for row in rows:
         names = [case["method"] for case in row["contracts"]]
-        if len(set(names)) != row["junit_annotations"]:
+        if len(set(names)) != row["junit_annotations"] or row.get("jqwik_ambiguities"):
             incomplete.append(row["path"])
     resources = [
         {"path": path.relative_to(repo).as_posix(), "module": path.relative_to(repo).parts[1],

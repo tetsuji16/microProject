@@ -140,6 +140,78 @@ class TestSourceInventoryTest(unittest.TestCase):
 					self.assertTrue(all(c["gates"] == ["test"] for c in row["contracts"]))
 			self.assertEqual([], report["missing_or_ambiguous_contracts"])
 
+	def test_jqwik_wildcard_respects_package_annotation_types(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			files = {
+				"core/src/test/java/p/Local.java": "package p; @interface Property {}",
+				"core/src/test/java/p/Wild.java": "package p; import net.jqwik.api.*; class Wild { @Property void custom() {} @Example void real() {} }",
+				"core/src/test/java/p/Explicit.java": "package p; import net.jqwik.api.Property; class Explicit { @Property void real() {} }",
+				"core/src/test/java/p/Qualified.java": "package p; class Qualified { @net.jqwik.api.Property void real() {} }",
+				"core/src/test/java/q/Other.java": "package q; import net.jqwik.api.*; class Other { @Property void real() {} }",
+				"core/src/main/java/q/Nested.java": "package q; class Nested { @interface Property {} } // @interface Example {}",
+				"core/src/main/java/r/Custom.java": "package r; public @ /* comment */ interface Example {}",
+				"core/src/test/java/r/MainShadow.java": "package r; import net.jqwik.api.*; class MainShadow { @Example void custom() {} }",
+				"core/src/guiTest/java/p/GuiShadow.java": "package p; import net.jqwik.api.*; class GuiShadow { @Property void custom() {} }",
+				"core/src/guiTest/java/q/GuiOnly.java": "package q; @interface Property {}",
+				"other/src/test/java/p/SeparateModule.java": "package p; import net.jqwik.api.*; class SeparateModule { @Property void real() {} }",
+			}
+			for relative, content in files.items():
+				path = root / "modules" / relative
+				path.parent.mkdir(parents=True, exist_ok=True)
+				path.write_text(content, encoding="utf-8")
+			rows = {Path(row["path"]).stem: row for row in inventory.test_sources(root)}
+			for name, expected in {"Wild": ["real"], "Explicit": ["real"], "Qualified": ["real"],
+					"Other": ["real"], "MainShadow": [], "GuiShadow": [], "SeparateModule": ["real"]}.items():
+				with self.subTest(name=name):
+					self.assertEqual(expected, [c["method"] for c in rows[name]["contracts"]])
+					self.assertEqual(len(expected), rows[name]["junit_annotations"])
+					self.assertEqual("test" if expected else "support", rows[name]["classification"])
+
+	def test_jqwik_nested_annotation_shadows_only_its_enclosing_type(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/p"
+			source.mkdir(parents=True)
+			(source / "Scopes.java").write_text(
+				"package p; import net.jqwik.api.Property; "
+				"class Real { @Property void real() {} } "
+				"class Other { @interface Property {} @Property void custom() {} "
+				"class Inner { @Property void inheritedCustom() {} "
+				"@net.jqwik.api.Property void explicitQualified() {} } } "
+				"class Later { @Property void later() {} }", encoding="utf-8")
+			row = inventory.test_sources(root)[0]
+			self.assertEqual(["real", "explicitQualified", "later"], [c["method"] for c in row["contracts"]])
+			self.assertEqual(3, row["junit_annotations"])
+
+	def test_jqwik_inherited_annotation_requires_unambiguous_qualification(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/p"
+			source.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			path = source / "Inheritance.java"
+			fixture = """package p;
+import net.jqwik.api.Property;
+class Parent { @interface Property {} }
+class Child extends Parent { @Property void custom() {} }
+class Real { @Property void real() {} }
+class Genuine extends Base { @Property void uncertain() {} }
+class Nested extends Base { class Inside { @Property void uncertainNested() {} } }
+class Qualified extends Base { @net.jqwik.api.Property void explicit() {} }
+"""
+			path.write_text(fixture, encoding="utf-8")
+			report = inventory.build_inventory(root)
+			row = report["sources"][0]
+			self.assertEqual(["real", "explicit"], [c["method"] for c in row["contracts"]])
+			self.assertEqual([{"line": line, "annotation": "Property"} for line in (4, 6, 7)], row["jqwik_ambiguities"])
+			self.assertEqual([row["path"]], report["missing_or_ambiguous_contracts"])
+			command = [sys.executable, str(REPO_ROOT / "scripts/test_source_inventory.py"), "--repo", str(root), "--check"]
+			self.assertEqual(1, subprocess.run(command, capture_output=True).returncode)
+			path.write_text(fixture.replace("@Property void custom", "@Parent.Property void custom")
+				.replace("@Property void uncertain", "@net.jqwik.api.Property void uncertain"), encoding="utf-8")
+			self.assertEqual(0, subprocess.run(command, capture_output=True).returncode)
+
 	def test_ribbon_selector_count_stays_jupiter_only(self):
 		self.assertEqual([], inventory.TEST_ANNOTATION.findall(
 			"import net.jqwik.api.*; @Property void a() {} @net.jqwik.api.Example void b() {}"))
