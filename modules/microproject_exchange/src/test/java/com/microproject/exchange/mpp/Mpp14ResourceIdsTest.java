@@ -8,6 +8,7 @@ package com.microproject.exchange.mpp;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -117,7 +118,7 @@ class Mpp14ResourceIdsTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "7", "65537", "176564" })
+	@CsvSource({ "0", "7", "65537", "176564" })
 	void exportCommandLeavesTheInputAndAnExistingOutputAlone(int uid, @TempDir Path folder) throws Exception {
 		Path input = folder.resolve("input.xml");
 		Files.writeString(input, xml(uid));
@@ -136,6 +137,70 @@ class Mpp14ResourceIdsTest {
 		byte[] saved = Files.readAllBytes(output);
 		assertThrows(IOException.class, () -> Mpp14Export.export(input, output));
 		assertArrayEquals(saved, Files.readAllBytes(output));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "base,0", "base,50", "base,100", "derived,50", "none,50" })
+	void realResourceZeroKeepsItsCalendarAndAssignment(String kind, int percent) throws Exception {
+		var project = project();
+		var standard = project.getDefaultCalendar();
+		var zero = resource(project, 0, 1, "Zero");
+		if (!"none".equals(kind)) zero.setCalendar(holidays(project, "derived".equals(kind) ? standard : null));
+		var other = resource(project, 1, 2, "One");
+		other.setCalendar(holidays(project, standard));
+		var high = resource(project, 176564, 3, "High");
+		high.setCalendar(holidays(project, null));
+		// Nobody owns this calendar. It must not become the one of resource 0.
+		holidays(project, standard).setName("Spare");
+		for (var resource : List.of(zero, other, high)) assign(project, resource, percent);
+
+		var read = read(write(project));
+		for (var source : project.getResources())
+			assertHolidays(source, read.getResourceByID(source.getID()));
+		assertEquals(List.of("2 Zero", "1 One", "3 High"), List.of(1, 2, 3).stream().map(read::getResourceByID)
+			.map(row -> row.getUniqueID() + " " + row.getName()).toList());
+		assertEquals(List.of("Zero", "One", "High"), read.getResourceAssignments().stream()
+			.map(row -> row.getResource().getName()).toList());
+		assertEquals(0, zero.getUniqueID(), "the source keeps its ID");
+		assertEquals(0, project.getResourceAssignments().getFirst().getResourceUniqueID());
+	}
+
+	/** The first resource of a file written by Project 2019 is its unnamed row 0. */
+	@Test
+	void blankRowOfAProjectFileStaysZero() throws Exception {
+		var project = new MPPReader().read(Path.of("testdata/mpxj/project2019/calendar-calendars-project2019-mpp14.mpp").toFile());
+		var blank = project.getResourceByUniqueID(0);
+		assertNull(blank.getName());
+		assertEquals(0, blank.getID());
+		holidays(project, project.getDefaultCalendar()).setName("Spare");
+		var real = resource(project, 65536, 9, "Worker");
+		real.setCalendar(holidays(project, null));
+
+		var read = read(write(project));
+		assertEquals(blank.getCalendar().getUniqueID(), read.getResourceByUniqueID(0).getCalendar().getUniqueID());
+		assertEquals(List.of("0 null", "1 Resource One", "2 Resource Two", "3 Worker"),
+			read.getResources().stream().map(row -> row.getUniqueID() + " " + row.getName()).toList());
+		assertHolidays(real, read.getResourceByUniqueID(3));
+	}
+
+	@Test
+	void aCalendarSharedWithResourceZeroIsRefused(@TempDir Path folder) throws Exception {
+		var project = project();
+		var calendar = holidays(project, null);
+		resource(project, 0, 1, "Zero").setCalendar(calendar);
+		resource(project, 1, 2, "One").setCalendar(calendar);
+		assertRefused(project, "calendar resource association", folder);
+	}
+
+	@Test
+	void readBackDetectsALostResourceCalendar() throws Exception {
+		var project = project();
+		var worker = resource(project, 7, 1, "Worker");
+		var calendar = holidays(project, null);
+		byte[] bytes = write(project);
+		worker.setCalendar(calendar);
+		var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes));
+		assertTrue(failure.getMessage().contains("resource 7 calendar"), failure.getMessage());
 	}
 
 	private static void assertRefused(ProjectFile project, String reason, Path folder) throws Exception {
@@ -161,6 +226,7 @@ class Mpp14ResourceIdsTest {
 			assertNull(actual.getCalendar());
 			return;
 		}
+		assertNotNull(actual.getCalendar(), () -> "calendar of " + source.getName());
 		assertEquals(source.getCalendar().getUniqueID(), actual.getCalendar().getUniqueID());
 		assertFalse(actual.getCalendar().isWorkingDate(HOLIDAY));
 		assertTrue(actual.getCalendar().isWorkingDate(MONDAY.toLocalDate()));
@@ -184,6 +250,8 @@ class Mpp14ResourceIdsTest {
 
 	private static ProjectCalendar holidays(ProjectFile project, ProjectCalendar parent) {
 		var calendar = parent == null ? project.addDefaultBaseCalendar() : project.addDefaultDerivedCalendar();
+		// A project that was read from a file does not number its new calendars.
+		if (calendar.getUniqueID() == null) calendar.setUniqueID(100 + project.getCalendars().size());
 		calendar.setName("Holidays " + calendar.getUniqueID());
 		calendar.setParent(parent);
 		calendar.addCalendarException(HOLIDAY).setName("Holiday");

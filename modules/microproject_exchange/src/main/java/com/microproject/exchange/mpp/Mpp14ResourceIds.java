@@ -19,8 +19,9 @@ import com.microproject.model.resource.EnterpriseResource;
 
 /**
  * The resource unique IDs of one exported file. MPP14 readers take 16 bits of a resource record's ID, while
- * the assignment, calendar and text records refer to it with 32 bits. A resource outside that range gets a
- * free ID here, and every table asks this projection. The source project is never changed.
+ * the assignment, calendar and text records refer to it with 32 bits. ID 0 belongs to the blank resource row
+ * of the file, and a base calendar with owner 0 reads as a calendar without owner. A resource outside 1 to
+ * 65535 gets a free ID here, and every table asks this projection. The source project is never changed.
  */
 final class Mpp14ResourceIds {
 	static final int MAX = 0xffff;
@@ -54,7 +55,14 @@ final class Mpp14ResourceIds {
 
 	private static boolean needsNewId(Resource resource) {
 		// A missing or negative ID is an error in the source, which the writer reports.
-		return resource.getUniqueID() != null && resource.getUniqueID() > MAX;
+		Integer uid = resource.getUniqueID();
+		return uid != null && (uid > MAX || uid == 0 && !isBlankRow(resource));
+	}
+
+	/** Project's own files hold an unnamed resource with row ID 0 and unique ID 0 before the real ones. */
+	private static boolean isBlankRow(Resource resource) {
+		return Integer.valueOf(0).equals(resource.getID()) && (resource.getName() == null || resource.getName().isEmpty())
+			&& resource.getTaskAssignments().isEmpty();
 	}
 
 	/** The ID to write for a resource ID of the source. Null and the unassigned marker stay as they are. */

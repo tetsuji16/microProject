@@ -96,6 +96,7 @@ final class Mpp14ReadBack {
 			}
 			String key = "resource " + resource.getUniqueID();
 			check(key + " code", resource.getCode(), actual.getCode());
+			check(key + " calendar", calendarId(resource), calendarId(actual));
 			if (resource.getType() != null) {
 				var type = resource.getType() == org.mpxj.ResourceType.NON_LABOR
 					? org.mpxj.ResourceType.MATERIAL : resource.getType();
@@ -171,6 +172,10 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
+	}
+
+	private static Integer calendarId(org.mpxj.Resource resource) {
+		return resource.getCalendar() == null ? null : resource.getCalendar().getUniqueID();
 	}
 
 	private static int resourceId(Integer value) {
