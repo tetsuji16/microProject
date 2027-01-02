@@ -799,6 +799,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			throw new IOException("Choose a new file for this read-only aggregate project");
 		Long capturedOrigin = captured.header().nativeStart();
 		String links = MpoExternalPredecessors.isStandalone(project) ? MpoExternalPredecessors.signature(captured) : null;
+		NativeArchiveStamp mergedFile = NativeArchiveStamp.read(target.toPath());
 		MpoMergePreparation merge = target.isFile() && target.length() > 0L
 				? prepareExternalMerge(target, captured, operationState, links) : null;
 		MpoCapture output = captured;
@@ -866,7 +867,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
 			} else {
 				reserveReplacement(captured, resolutionGeneration);
-				replaceWhenReadersAreDone(temporary.toPath(), target);
+				replaceWhenReadersAreDone(temporary.toPath(), target, mergedFile);
 			}
 			moved = true;
 		} finally {
@@ -1228,8 +1229,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 * Windows can refuse to replace a file while another program reads it, such as a virus scanner, a sync client or an
 	 * indexer that looks at the document just saved (#2578, #4140). Such a reader is gone in a moment, so the save waits
 	 * for it up to a second. Only the move is repeated, with the same staged archive and under the same export lock.
+	 * The lock does not hold back a sync client: when the file is no longer the one this save merged with, the refusal
+	 * stands, and the next save merges with what arrived.
 	 */
-	private void replaceWhenReadersAreDone(Path temporary, File target) throws IOException {
+	private void replaceWhenReadersAreDone(Path temporary, File target, NativeArchiveStamp mergedFile) throws IOException {
 		long deadline = System.nanoTime() + java.time.Duration.ofSeconds(1).toNanos();
 		while (true) {
 			project.requireLastGoodFileKept(target);
@@ -1244,6 +1247,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 					Thread.currentThread().interrupt();
 					throw refused;
 				}
+				if (!Objects.equals(mergedFile, NativeArchiveStamp.read(target.toPath()))) throw refused;
 			}
 		}
 	}

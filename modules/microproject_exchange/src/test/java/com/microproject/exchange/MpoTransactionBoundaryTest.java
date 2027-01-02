@@ -140,6 +140,44 @@ class MpoTransactionBoundaryTest {
 		}
 	}
 
+	/** A sync client refuses the move while it puts another editor's version there; that version must not be overwritten. */
+	@Test
+	void aFileThatArrivesDuringTheWaitIsNotOverwritten(@TempDir Path folder) throws Exception {
+		Project project = loadSample();
+		Path target = folder.resolve("synced.mpo");
+		export(new MpoFileImporter(), project, target);
+		MpoFileImporter reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		Project remote = reader.loadProject(new ByteArrayInputStream(Files.readAllBytes(target)));
+		var remoteTasks = remote.getTaskOutlineIterator();
+		remoteTasks.next();
+		((Task) remoteTasks.next()).setName("Edited elsewhere");
+		Path arriving = folder.resolve("arriving.mpo");
+		Files.copy(target, arriving);
+		export(new MpoFileImporter(), remote, arriving);
+		byte[] arrived = Files.readAllBytes(arriving);
+
+		((Task) project.getTaskOutlineIterator().next()).setName("Edited here");
+		var synced = new MpoFileImporter() {
+			@Override protected void moveTemporary(Path temporary, Path destination) throws IOException {
+				if (Files.exists(arriving)) {
+					Files.move(arriving, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					throw new AccessDeniedException(destination.toString());
+				}
+				super.moveTemporary(temporary, destination);
+			}
+		};
+		assertThrows(AccessDeniedException.class, () -> export(synced, project, target));
+		assertArrayEquals(arrived, Files.readAllBytes(target));
+
+		export(new MpoFileImporter(), project, target);
+		try (var in = Files.newInputStream(target)) {
+			var tasks = new MpoFileImporter().loadProject(in).getTaskOutlineIterator();
+			assertEquals("Edited here", ((Task) tasks.next()).getName());
+			assertEquals("Edited elsewhere", ((Task) tasks.next()).getName());
+		}
+	}
+
 	private static void export(MpoFileImporter writer, Project project, Path target) throws Exception {
 		writer.setFileName(target.toString());
 		writer.setProject(project);
