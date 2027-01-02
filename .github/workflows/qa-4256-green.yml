@@ -1,0 +1,45 @@
+name: Working-start boundary exact RED GREEN
+on:
+  pull_request:
+    branches: [issue/4256-4106-working-boundary]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a7f0b1e94d8a84b607502881bf1303370dab3651
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Verify baseline and exact candidate with the same tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a7f0b1e94d8a84b607502881bf1303370dab3651
+          path=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
+          git restore --source=ac3a211b -- "$path"
+          for mode in RED GREEN; do
+            if [[ "$mode" == GREEN ]]; then
+              git restore --source=HEAD -- "$path"
+              zones=(UTC Asia/Tokyo Europe/Berlin)
+            else
+              zones=(UTC)
+            fi
+            for zone in "${zones[@]}"; do
+              echo "$mode $zone"
+              status=0
+              bash gradlew :microproject_core:test --tests '*NonworkingProjectStartTest' :microproject_exchange:test --tests '*WorkingStartConstraintImportTest' -PtestTimeZone="$zone" --rerun || status=$?
+              echo "Gradle exit=$status"
+              python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_*/build/test-results/test/*NonworkingProjectStartTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/*WorkingStartConstraintImportTest.xml"); assert len(files)==2,files; xs=[E.parse(f).getroot() for f in files]; print([x.attrib for x in xs]); print("\n".join(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())) for x in xs for t in x.iter("testcase"))); assert sum(int(x.get("tests")) for x in xs)==20; assert all(int(x.get("skipped"))==0 for x in xs)'
+              if [[ "$mode" == GREEN && "$status" != 0 ]]; then exit "$status"; fi
+            done
+          done
