@@ -482,6 +482,16 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	/** The selected rows must stay highlighted on the screen after a font change, not only in the selection model. */
 	@Test
 	void fontChangesKeepTheSelectionVisibleOnTheScreen() throws Exception {
+		verifyFontChangesKeepTheSelection(false);
+	}
+
+	/** At the minimum width the font menus are submenus of the collapsed Font group. */
+	@Test
+	void collapsedFontChangesKeepTheSelectionVisibleOnTheScreen() throws Exception {
+		verifyFontChangesKeepTheSelection(true);
+	}
+
+	private void verifyFontChangesKeepTheSelection(boolean collapsed) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
@@ -501,6 +511,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(55);
 		activateWindow(robot, window);
+		if (collapsed) {
+			SwingUtilities.invokeAndWait(() -> window.setSize(MainRibbonFrame.MINIMUM_SIZE));
+			GuiAcceptanceSupport.await(() -> window.getWidth() == MainRibbonFrame.MINIMUM_SIZE.width,
+				"the window did not narrow to its supported minimum");
+			GuiAcceptanceSupport.awaitLaidOut(window, "the minimum-width ribbon did not lay out");
+			robot.waitForIdle();
+			assertFalse(showingRibbonCommand("RibbonFontSize"), "minimum-width fixture must actually collapse the Font group");
+		}
 		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		int column = nameColumn(sheet);
 		int firstRow = rowForTask(sheet, first);
