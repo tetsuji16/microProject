@@ -615,7 +615,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 			List<GraphicNode> children = rootChildren();
 			return index >= 0 && index < children.size() ? children.get(index) : null;
 		}
-		ListIterator<GraphicNode> i=getIterator();
+		ListIterator<GraphicNode> i=visibleNodes.getProjectionIndex().nodes().listIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		if (ref==null) return null;
@@ -632,7 +632,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 	public int getChildCount(Object obj) {
 		if (obj == getRoot()) return rootChildren().size();
-		ListIterator<GraphicNode> i=getIterator();
+		ListIterator<GraphicNode> i=visibleNodes.getProjectionIndex().nodes().listIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		int count=0;
@@ -646,7 +646,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 	public int getIndexOfChild(Object parent, Object child) {
 		if (parent == getRoot()) return rootChildren().indexOf(child);
-		ListIterator<GraphicNode> i=getIterator();
+		ListIterator<GraphicNode> i=visibleNodes.getProjectionIndex().nodes().listIterator();
 		GraphicNode ref=findNode(i,parent);
 		GraphicNode node;
 		if (ref==null) return -1;
@@ -665,7 +665,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		return reference.getRoot();
 	}
 	public boolean isLeaf(Object obj) {
-		ListIterator<GraphicNode> i=getIterator();
+		ListIterator<GraphicNode> i=visibleNodes.getProjectionIndex().nodes().listIterator();
 		GraphicNode ref=findNode(i,obj);
 		GraphicNode node;
 		if (ref==null) return true;

@@ -494,6 +494,12 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 			// Read the committed model without opening a mutation scope: an edit made by one of the
 			// notified views must still commit a revision of its own.
 			ProjectMutationState.coordinated(() -> refreshProject(project, request));
+		else if (document instanceof com.microproject.model.resource.ResourcePool)
+			// Resource membership is edited under the same coordinator, even though
+			// a pool is not itself a Project. Never install a half-edited tree.
+			ProjectMutationState.coordinated(() -> {
+				if (!isObsolete(request)) refresh(request.changes(), request.reschedule());
+			});
 		else
 			refresh(request.changes(), request.reschedule());
 	}
