@@ -1,0 +1,57 @@
+name: Deadline-only scope with preserved incumbent schedules
+on:
+  pull_request:
+    branches: [issue/4256-4106-working-boundary]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 879fbe58b3d980734284f86e52051c78908aa15f
+          fetch-depth: 50
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Run deadline and incumbent regression oracles on baseline and exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 879fbe58b3d980734284f86e52051c78908aa15f
+          schedule=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
+          for mode in RED GREEN; do
+            if [[ "$mode" == RED ]]; then
+              git restore --source=ac3a211b -- "$schedule"
+              zones=(UTC Asia/Tokyo)
+            else
+              git restore --source=HEAD -- "$schedule"
+              zones=(UTC Asia/Tokyo Europe/Berlin)
+            fi
+            for zone in "${zones[@]}"; do
+              echo "$mode $zone"
+              status=0
+              bash gradlew :microproject_core:test --tests '*NonworkingProjectStartTest' :microproject_exchange:test --tests '*WorkingStartConstraintImportTest' --tests '*MpoHistoricalGraphTest.protectOnlyHistoricalSchedulesAndRefuseStaleCopies' --tests '*MpxExportTrackingTest.taskBaselineSlotsImportAndRoundTripWithoutChangingCurrentSchedule' :microproject_ui:test --tests '*EarnedValueProjectValuesTest' -PtestTimeZone="$zone" --rerun --continue || status=$?
+              echo "GRADLE STATUS $status"
+              python - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          fs=[]
+          for name in ("NonworkingProjectStartTest","WorkingStartConstraintImportTest","MpoHistoricalGraphTest","MpxExportTrackingTest","EarnedValueProjectValuesTest"):
+              fs.extend(glob.glob("modules/microproject_*/build/test-results/test/TEST-*"+name+".xml"))
+          assert len(fs)==5,fs
+          xs=[E.parse(f).getroot() for f in fs]
+          for x in xs:
+              print(x.attrib)
+              for t in x.iter("testcase"): print(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())))
+          assert sum(int(x.get("tests")) for x in xs)==25
+          assert all(int(x.get("skipped"))==0 for x in xs)
+          PY
+              if [[ "$mode" == GREEN && "$status" != 0 ]]; then exit "$status"; fi
+            done
+          done
