@@ -43,6 +43,8 @@ final class CommandRollback {
 	private final CommandRollback announcing = CURRENT.get();
 	private int depth;
 	private Throwable unrepairedFailure;
+	/** Once set, nothing in this command is restored or written any more and no part of it succeeds (#4177). */
+	private Error fatalRestoreFailure;
 
 	private CommandRollback() { }
 
@@ -172,15 +174,58 @@ final class CommandRollback {
 
 	Throwable unrepairedFailure() { return unrepairedFailure; }
 
-	/** Restores the captures made since the position, newest first. */
+	boolean hasFatalRestoreFailure() { return fatalRestoreFailure != null; }
+
+	/** Stops a command whose inner command could not be restored, whatever its caller made of that failure. */
+	void requireNoFatalRestoreFailure() {
+		if (fatalRestoreFailure != null) throw fatalRestoreFailure;
+	}
+
+	/** The caller must see the fatal error itself, not the edit failure that a refused input also gives. */
+	void rethrowFatalRestoreFailure(Throwable editFailure) {
+		if (fatalRestoreFailure == null) return;
+		primaryFailure(editFailure, fatalRestoreFailure);
+		throw fatalRestoreFailure;
+	}
+
+	/** Joins the failure of an edit and of its restore, and returns the one that the caller receives. */
+	Throwable primaryFailure(Throwable editFailure, Throwable restoreFailure) {
+		if (restoreFailure != fatalRestoreFailure) {
+			if (restoreFailure != editFailure) editFailure.addSuppressed(restoreFailure);
+			return editFailure;
+		}
+		try {
+			if (!leadsTo(editFailure, restoreFailure) && !leadsTo(restoreFailure, editFailure))
+				restoreFailure.addSuppressed(editFailure);
+		} catch (VirtualMachineError noRoomForTheDiagnosis) {
+			// The documents still have to be protected, and the first error still has to arrive.
+		}
+		return restoreFailure;
+	}
+
+	private static boolean leadsTo(Throwable from, Throwable to) {
+		Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<Throwable> open = new ArrayList<>(List.of(from));
+		while (!open.isEmpty()) {
+			Throwable current = open.removeLast();
+			if (current == to) return true;
+			if (!seen.add(current)) continue;
+			if (current.getCause() != null) open.add(current.getCause());
+			open.addAll(List.of(current.getSuppressed()));
+		}
+		return false;
+	}
+
+	/** Restores the captures made since the position, newest first. A fatal error ends that for the whole command. */
 	void restoreSince(int position) {
+		requireNoFatalRestoreFailure();
 		Throwable failure = null;
 		while (restores.size() > position) {
 			try {
 				restores.removeLast().run();
 			} catch (Throwable current) {
 				// Fatal JVM termination is not an independent recoverable restore failure.
-				if (isFatalRestorationFailure(current)) throw (Error) current;
+				throwIfFatal(current);
 				if (failure == null) failure = current;
 				else if (failure != current) failure.addSuppressed(current);
 			}
@@ -193,13 +238,20 @@ final class CommandRollback {
 	}
 
 	@SuppressWarnings("removal")
-	private static boolean isFatalRestorationFailure(Throwable failure) {
-		return failure instanceof VirtualMachineError || failure instanceof ThreadDeath;
+	private void throwIfFatal(Throwable failure) {
+		if (!(failure instanceof VirtualMachineError || failure instanceof ThreadDeath)) return;
+		if (fatalRestoreFailure == null) fatalRestoreFailure = (Error) failure;
+		throw (Error) failure;
 	}
 
 	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */
 	void withdrawCommitted() {
-		ProjectMutationState.rollback(coordination);
+		try {
+			ProjectMutationState.rollback(coordination);
+		} catch (RuntimeException | Error failure) {
+			throwIfFatal(failure);
+			throw failure;
+		}
 	}
 
 	/** The documents that a restore puts back; read before the restore, for the case that it fails. */
