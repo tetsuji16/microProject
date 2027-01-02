@@ -38,6 +38,31 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 class RibbonViewStateGuiAcceptanceTest {
 	private static final String FORMAT_PAINTER = "RibbonFormatPainter";
 
+	/** #4166: first visits to other tabs must not move the active document down. */
+	@Test
+	void firstPhysicalTabSwitchKeepsTheDocumentAndRibbonAtTheSameCoordinates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			fixture.restoreGanttView();
+			assertTrue(fixture.selectTab("TaskRibbonTask"));
+			fixture.robot.waitForIdle();
+			var document = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getMainView());
+			var task = fixture.tabButton("TaskRibbonTask");
+			var ribbon = fixture.onEdt(() -> (ModernRibbonPanel) javax.swing.SwingUtilities.getAncestorOfClass(ModernRibbonPanel.class, task));
+			assertNotNull(ribbon);
+			int height = fixture.onEdt(ribbon::getHeight);
+			int top = fixture.onEdt(() -> document.getLocationOnScreen().y - fixture.window.getLocationOnScreen().y);
+			assertTrue(height > 0 && top > 0);
+			for (String id : List.of("ResourceRibbonTask", "ReportRibbonTask", "ViewRibbonTask", "TaskRibbonTask")) {
+				assertTrue(fixture.selectTab(id), "visible tab " + id);
+				fixture.robot.waitForIdle();
+				assertEquals(height, fixture.onEdt(ribbon::getHeight), id + " changed ribbon height");
+				assertEquals(top, fixture.onEdt(() -> document.getLocationOnScreen().y - fixture.window.getLocationOnScreen().y),
+					id + " moved the active Gantt document");
+			}
+		}
+	}
+
 	@Test
 	void aViewButtonStaysPressedOnReclickAndTheStateMovesWithTheView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
