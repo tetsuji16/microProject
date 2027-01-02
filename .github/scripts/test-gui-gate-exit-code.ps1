@@ -116,6 +116,23 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
   $class = 'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest'
   $method = 'popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice'
   $required = "$class.$method"
+  $localeCheck = $runnerAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-GermanGuiLocale'
+  }, $false)
+  . ([scriptblock]::Create($localeCheck.Extent.Text))
+  $receipt = Join-Path $caseRoot "$method.locale"
+  foreach ($invalid in @('missing', 'de-US', 'ja-JP')) {
+    if ($invalid -ne 'missing') { Set-Content -LiteralPath $receipt -Value $invalid -NoNewline }
+    try {
+      Assert-GermanGuiLocale $caseRoot @($required)
+      throw "Accepted invalid German locale evidence: $invalid"
+    } catch {
+      if ($_.Exception.Message -notlike 'Missing or incorrect de-DE locale*') { throw }
+    }
+  }
+  Set-Content -LiteralPath $receipt -Value 'de-DE' -NoNewline
+  Assert-GermanGuiLocale $caseRoot @($required)
   $timestamp = [datetime]::UtcNow.ToString('O', [Globalization.CultureInfo]::InvariantCulture)
   $xml = '<testsuite name="{0}" tests="1" skipped="0" failures="0" errors="0" timestamp="{2}"><testcase name="{1}(Path)" classname="{0}" time="0.01"/></testsuite>' -f $class, $method, $timestamp
   $reportPath = Join-Path $caseRoot 'targeted-report.xml'

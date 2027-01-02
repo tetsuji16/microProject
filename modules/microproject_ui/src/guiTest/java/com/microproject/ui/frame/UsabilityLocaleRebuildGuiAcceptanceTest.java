@@ -52,6 +52,7 @@ import com.microproject.util.Environment;
 /** Real Preferences language changes must rebuild user-facing UI text, not just menu strings. */
 class UsabilityLocaleRebuildGuiAcceptanceTest {
 	private enum Language {
+		DE(Locale.GERMANY, "de_DE", "Einstellungen", "Sprache", "Übernehmen", "Abbrechen", "Aktueller Start"),
 		EN(Locale.US, "en_US", "Preferences", "Language", "Apply", "Cancel", "Current start"),
 		JA(Locale.JAPAN, "ja_JP", "環境設定", "言語", "適用", "キャンセル", "現在の開始日");
 
@@ -68,8 +69,6 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 			this.cancel = cancel;
 			this.levelingHeader = levelingHeader;
 		}
-
-		Language opposite() { return this == EN ? JA : EN; }
 	}
 
 	@Test
@@ -87,6 +86,11 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 		RibbonDisplayMode previousRibbonMode = RibbonDisplayPreferences.load();
 		MainRibbonFrame[] windows = new MainRibbonFrame[1];
 		Language saved = "ja".equals(original.getLanguage()) ? Language.EN : Language.JA;
+		Language next = switch (original.getLanguage()) {
+			case "de" -> Language.DE;
+			case "ja" -> Language.JA;
+			default -> Language.EN;
+		};
 		try {
 			store.put("locale", saved.code);
 			store.flush();
@@ -117,10 +121,10 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 			robot.setAutoDelay(40);
 
 			PreferencesDialogBox dialog = openAndCheckPreferences(robot, window, project, saved);
-			applyLanguage(robot, window, dialog, saved, saved.opposite(), store);
+			applyLanguage(robot, window, dialog, saved, next, store);
 
-			dialog = openAndCheckPreferences(robot, window, project, saved.opposite());
-			applyLanguage(robot, window, dialog, saved.opposite(), saved, store);
+			dialog = openAndCheckPreferences(robot, window, project, next);
+			applyLanguage(robot, window, dialog, next, saved, store);
 
 			dialog = openAndCheckPreferences(robot, window, project, saved);
 			AbstractButton cancel = GuiAcceptanceSupport.findShowingButtonByText(dialog, saved.cancel);

@@ -14,6 +14,20 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		cls.gui_build = (REPO_ROOT / "modules" / "microproject_ui" / "build.gradle.kts").read_text(encoding="utf-8")
 		cls.gui_gate = (REPO_ROOT / ".github" / "workflows" / "windows-gui-gate.yml").read_text(encoding="utf-8")
 
+	def test_stable_german_lane_runs_once_with_exact_evidence(self):
+		runner = (REPO_ROOT / ".github/scripts/run-gui-acceptance.ps1").read_text(encoding="utf-8")
+		self.assertIn("          - ja\n          - en\n          - de", self.gui)
+		self.assertIn("[ValidateSet('ja', 'en', 'de')]", runner)
+		self.assertIn('"de" -> "DE"', self.gui_build)
+		self.assertIn("$StableReleaseGate -and $Suite -eq 'full' -and $Part -ne 'functional'", runner)
+		block = runner.split("$germanTests = @(", 1)[1].split("  }", 1)[0]
+		self.assertIn("-PguiTestLocale=de", block)
+		self.assertIn("-requiredTests $germanTests -FileSelectors", block)
+		self.assertIn("Assert-GermanGuiLocale $guiArtifacts $requiredTests", runner)
+		self.assertIn("german-gate.json", runner)
+		for name in ("GermanCoreLocalization", "GermanInvalidInput", "UsabilityLocaleRebuild"):
+			self.assertEqual(1, block.count(name + "GuiAcceptanceTest."))
+
 	def test_translation_check_runs_between_java_setup_and_gradle(self):
 		verify = self.build.split("  verify:\n", 1)[1].split("\n  build:", 1)[0]
 		check = verify.index("run: java -cp modules/microproject_core/src/main/resources "
