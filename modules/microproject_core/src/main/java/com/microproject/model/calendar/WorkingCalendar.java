@@ -299,7 +299,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 
 	public void assignFrom(WorkingCalendar source) {
 		baseCalendar = source.baseCalendar;
-		if (!source.getName().equals(getName())) {
+		if (!java.util.Objects.equals(source.getName(), getName())) {
 			setName(source.getName());
 		}
 		differences = source.differences;

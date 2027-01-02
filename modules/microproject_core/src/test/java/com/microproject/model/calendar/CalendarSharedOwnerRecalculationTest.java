@@ -87,6 +87,51 @@ class CalendarSharedOwnerRecalculationTest {
 		}
 	}
 
+	@Test void anonymousCalendarEditKeepsIdentityAndHistoryLocal() throws Exception {
+		var service = CalendarService.getInstance();
+		var calendar = WorkingCalendar.getStandardBasedInstance();
+		calendar.setName(null);
+		calendar.setId(6);
+		var controller = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("edit", controller), controller);
+		var otherController = new DataFactoryUndoController();
+		var other = Project.createProject(ResourcePool.createRourcePool("other", otherController), otherController);
+		try {
+			project.initialize(false, false);
+			project.setWorkCalendar(calendar);
+			other.initialize(false, false);
+			var unrelated = WorkingCalendar.getStandardBasedInstance();
+			other.setWorkCalendar(unrelated);
+			long revision = other.getMutationState().revision();
+			var undo = project.getUndoController();
+			undo.clear();
+			assertMonday(project, calendar, 8);
+			var scratch = service.makeScratchCopy(calendar);
+			scratch.setWeekDayNonWorking(Calendar.MONDAY);
+			assertTrue(service.commitCalendars(Map.of(calendar, scratch), undo.getEditSupport()));
+			assertMonday(project, calendar, 0);
+			undo.undo();
+			assertMonday(project, calendar, 8);
+			undo.redo();
+			assertMonday(project, calendar, 0);
+			assertEquals(revision, other.getMutationState().revision());
+			assertSame(unrelated, other.getWorkCalendar());
+			assertEquals(8 * 3_600_000L, unrelated.compare(time(19, 17), time(19, 8), false));
+		} finally {
+			other.dispose();
+			project.dispose();
+		}
+	}
+
+	private static void assertMonday(Project project, WorkingCalendar calendar, int hours) {
+		assertSame(calendar, project.getWorkCalendar());
+		assertTrue(calendar.getObjectsUsing().contains(project));
+		assertNull(calendar.getName());
+		assertEquals(6, calendar.getUniqueId());
+		assertEquals(6, calendar.getId());
+		assertEquals(hours * 3_600_000L, calendar.compare(time(19, 17), time(19, 8), false));
+	}
+
 	private static void assertDates(List<Owner> owners, long end) {
 		for (Owner owner : owners) {
 			assertEquals(end, owner.task().getEnd(), owner.task().getName() + " task");
