@@ -94,7 +94,7 @@ class NonworkingProjectStartTest {
     }
 
     @Test
-    void aTaskCalendarWorkingOnSundayIsAuthoritative() {
+    void aTaskCalendarWorkingOnSundayIsAuthoritative() throws Exception {
         var project = project(SUNDAY);
         try {
             var task = task(project, "Sunday work", HOUR);
