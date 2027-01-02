@@ -1,0 +1,51 @@
+name: QA 4312 localized form reachability
+on:
+  push:
+    branches: [qa/4312-responsive-rtl-b970ba2]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b970ba28e73e2aac35dab4d1a542e6236e68eaa5
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Verify exact candidate plus unit width policy
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne 'b970ba28e73e2aac35dab4d1a542e6236e68eaa5') { throw 'wrong product candidate' }
+          git rev-parse HEAD
+          python scripts/resolve_dependencies.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\gradlew.bat installDist :microproject_ui:test --tests com.microproject.ui.dialog.TaskInformationDialogLayoutTest --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Real five-language general form and narrow scroll behavior
+        shell: pwsh
+        run: |
+          $status = 0
+          try {
+            pwsh -NoProfile -File .github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter com.microproject.ui.dialog.InformationDialogLabelsGuiAcceptanceTest -Locale ja -Scale 1.0
+          } catch { Write-Host $_; $status = 1 }
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
+          $xml = Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*InformationDialogLabelsGuiAcceptanceTest.xml'
+          if (-not $xml) { throw 'Missing actual GUI report' }
+          Get-Content $xml.FullName -Raw
+          $suite = ([xml](Get-Content $xml.FullName -Raw)).testsuite
+          if ([int]$suite.tests -ne 20 -or [int]$suite.failures -ne 0 -or [int]$suite.skipped -ne 0 -or [int]$suite.errors -ne 0) { throw 'All 20 real layout cases must pass' }
+          exit $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: issue-4312-fixed-five-languages
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+          if-no-files-found: warn
