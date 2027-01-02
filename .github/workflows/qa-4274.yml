@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 68f7f275680771784c5ce185e863c356e1e202bf
-          fetch-depth: 5
+          ref: 42e15403dc9e143019c52b773728dfe5af83e0cf
+          fetch-depth: 6
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -24,12 +24,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 68f7f275680771784c5ce185e863c356e1e202bf
+          test "$(git rev-parse HEAD)" = 42e15403dc9e143019c52b773728dfe5af83e0cf
           git diff --name-only 3c57d4ff2b8159f81632f5342444cb20f1b5b2d0 HEAD | grep /src/main/ | while read -r path; do git restore --source=3c57d4ff2b8159f81632f5342444cb20f1b5b2d0 -- "$path"; done
-          if bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest.closing*' --rerun; then exit 1; fi
+          if bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest.closing*' --tests '*ViewNodeModelCacheHierarchyDependencyTest.nestedTreeChildrenRemainReadable*' --tests '*ViewNodeModelCacheHierarchyDependencyTest.sharedResourceRefresh*' --rerun; then exit 1; fi
           python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_ui/build/test-results/test/*NodeCacheEventTraversalTest.xml"); assert len(files)==1; errors={t.get("name"):t.find("failure") for t in E.parse(files[0]).iter("testcase")}; assert len(errors)==2 and all(x is not None for x in errors.values()),errors; assert any("ConcurrentModificationException" in "".join(x.itertext()) for x in errors.values()); assert any("expected:" in "".join(x.itertext()) for x in errors.values())'
+          python -c 'import glob,xml.etree.ElementTree as E; fs=glob.glob("modules/microproject_ui/build/test-results/test/*ViewNodeModelCacheHierarchyDependencyTest.xml"); assert len(fs)==1; e={t.get("name"):t.find("failure") for t in E.parse(fs[0]).iter("testcase")}; assert len(e)==2 and all(f is not None for f in e.values()); texts=["".join(f.itertext()) for f in e.values()]; assert any("expected: <Child> but was: <null>" in t for t in texts); assert any("pool refresh must not traverse partially edited shared membership" in t for t in texts)'
           git restore --source=HEAD -- modules/microproject_ui/src/main
-          bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest' --rerun
+          bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest' --tests '*ViewNodeModelCacheHierarchyDependencyTest' --tests '*ViewNodeModelCacheLifecycleTest' --rerun
       - name: Run the entire original close test class forty consecutive times
         shell: bash
         run: |
