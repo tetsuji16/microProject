@@ -286,21 +286,27 @@ public final class ResourceLevelingService {
 		}
 
 		public void apply() {
-			applyAtomically(null, List.of(), null, null);
+			apply(null);
 		}
 
 		public void apply(EditSupport editSupport) {
-			applyAtomically(editSupport, List.of(), null, null);
+			apply(editSupport, null);
+		}
+
+		/** Completes related document state after a successful change, before schedule listeners see it. */
+		public void apply(EditSupport editSupport, Runnable beforePublication) {
+			ProjectMutationState.coordinated(() -> applyAtomicallyCoordinated(
+				editSupport, List.of(), null, null, beforePublication));
 		}
 
 		private void applyAtomically(EditSupport editSupport, Collection<? extends Task> requiredTasks,
 			Runnable validationCheck, Runnable invariantCheck) {
 			ProjectMutationState.coordinated(() -> applyAtomicallyCoordinated(
-				editSupport, requiredTasks, validationCheck, invariantCheck));
+				editSupport, requiredTasks, validationCheck, invariantCheck, null));
 		}
 
 		private void applyAtomicallyCoordinated(EditSupport editSupport, Collection<? extends Task> requiredTasks,
-			Runnable validationCheck, Runnable invariantCheck) {
+			Runnable validationCheck, Runnable invariantCheck, Runnable beforePublication) {
 			List<Project> projects = affectedProjects(requiredTasks);
 			if (!hasMutations()) {
 				if (sourceState != null) sourceState.assertUnchanged();
@@ -387,6 +393,7 @@ public final class ResourceLevelingService {
 				} else {
 					postUndoEdit(editSupport);
 				}
+				if (beforePublication != null) beforePublication.run();
 				for (int index = 0; index < projects.size(); index++)
 					projects.get(index).publishEventBatch(pendingBatches.get(projects.size() - index - 1));
 			} catch (ModelTransaction.ModelTransactionException failure) {

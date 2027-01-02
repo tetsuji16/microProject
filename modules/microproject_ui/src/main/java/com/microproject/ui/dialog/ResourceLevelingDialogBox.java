@@ -728,8 +728,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
 				if (edits != null) edits.beginUpdate();
 				try {
-					previewed.apply(edits);
-					service.forget(project, edits);
+					previewed.apply(edits, () -> service.forget(project, edits));
 				} finally {
 					if (edits != null) edits.endUpdate();
 				}

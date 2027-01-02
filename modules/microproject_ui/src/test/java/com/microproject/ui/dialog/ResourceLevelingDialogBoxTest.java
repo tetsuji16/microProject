@@ -360,7 +360,15 @@ class ResourceLevelingDialogBoxTest {
 
 		resource.setMaximumUnits(1D);
 		var fresh = service.preview(project, null, settings(false)).levelingPlan();
+		var publishedWithBaseline = new java.util.concurrent.atomic.AtomicBoolean();
+		var published = new java.util.concurrent.atomic.AtomicBoolean();
+		project.addScheduleListener(event -> {
+			published.set(true);
+			if (service.findBaseline(project) != null) publishedWithBaseline.set(true);
+		});
 		assertTrue(session.apply(fresh, false, () -> true));
+		assertTrue(published.get());
+		assertFalse(publishedWithBaseline.get());
 		assertNull(service.findBaseline(project));
 		assertTrue(undo.canUndo());
 		var change = fresh.changes().getFirst();
