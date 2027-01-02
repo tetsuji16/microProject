@@ -1,7 +1,7 @@
 /*******************************************************************************
  * MIT License
  *
- * Copyright (c) 2027 microProject
+ * Copyright (c) 2026 microProject
  *******************************************************************************/
 package com.microproject.exchange.mpp;
 
@@ -327,6 +327,124 @@ class Mpp14TaskCalendarTest {
         second.setCalendar(calendar);
         var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
         assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar name"), failure.getMessage());
+    }
+
+    @Test
+    void aNamedExceptionChangeCannotHideBehindIdenticalWorkingHours() throws Exception {
+        var project = project();
+        var calendar = specificCalendar(project, null);
+        var task = task(project, calendar);
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        calendar.getException(HOLIDAY).setName("Changed holiday label");
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar exception names"), failure.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"daily", "weekly", "multiYear"})
+    void taskRecurringExceptionNamesSurviveNativeEncodingAndExplicitExpansion(String kind) throws Exception {
+        var project = project();
+        var calendar = specificCalendar(project, null);
+        var task = task(project, calendar);
+        var rule = new org.mpxj.RecurringData();
+        rule.setUseEndDate(true);
+        if ("daily".equals(kind)) {
+            rule.setRecurrenceType(org.mpxj.RecurrenceType.DAILY);
+            rule.setStartDate(LocalDate.of(2026, 1, 5));
+            rule.setFinishDate(LocalDate.of(2026, 1, 9));
+            rule.setFrequency(1);
+        } else if ("weekly".equals(kind)) {
+            rule.setRecurrenceType(org.mpxj.RecurrenceType.WEEKLY);
+            rule.setStartDate(LocalDate.of(2026, 1, 5));
+            rule.setFinishDate(LocalDate.of(2026, 1, 30));
+            rule.setFrequency(2);
+            rule.setWeeklyDay(DayOfWeek.MONDAY, true);
+        } else {
+            // MPP14 cannot encode a multi-year interval; the writer deliberately
+            // emits named individual dated occurrences instead.
+            rule.setRecurrenceType(org.mpxj.RecurrenceType.YEARLY);
+            rule.setStartDate(LocalDate.of(2026, 1, 1));
+            rule.setFinishDate(LocalDate.of(2028, 12, 31));
+            rule.setFrequency(2);
+            rule.setDayNumber(15);
+            rule.setMonthNumber(3);
+        }
+        calendar.addCalendarException(rule).setName("Periodic holiday");
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var read = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+        var saved = read.getTaskByUniqueID(task.getUniqueID()).getCalendar();
+        assertNotNull(saved);
+        var dates = rule.getDates();
+        assertTrue(dates.length > 0);
+        for (LocalDate day : dates) {
+            assertFalse(saved.isWorkingDate(day));
+            assertTrue(saved.getCalendarExceptions().stream().anyMatch(e ->
+                "Periodic holiday".equals(e.getName()) && (e.getRecurring() == null
+                    ? !day.isBefore(e.getFromDate()) && !day.isAfter(e.getToDate())
+                    : java.util.Arrays.asList(e.getRecurring().getDates()).contains(day))));
+        }
+    }
+
+    @Test
+    void noExplicitTaskCalendarStillVerifiesIgnoreResourceCalendarFlag() throws Exception {
+        var project = project();
+        var task = task(project, null);
+        task.setIgnoreResourceCalendar(true);
+        var resource = project.addResource();
+        resource.setUniqueID(7);
+        resource.setID(1);
+        resource.setName("Worker");
+        resource.setCalendar(specificCalendar(project, null));
+        var allocation = task.addResourceAssignment(resource);
+        allocation.setStart(task.getStart());
+        allocation.setFinish(task.getFinish());
+        allocation.setUnits(100);
+        allocation.setWork(Duration.getInstance(8, TimeUnit.HOURS));
+        allocation.setActualWork(Duration.getInstance(0, TimeUnit.HOURS));
+        allocation.setRemainingWork(Duration.getInstance(8, TimeUnit.HOURS));
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var read = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+        assertNull(read.getTaskByUniqueID(task.getUniqueID()).getCalendar());
+        assertTrue(read.getTaskByUniqueID(task.getUniqueID()).getIgnoreResourceCalendar());
+        task.setIgnoreResourceCalendar(false);
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar ignore resource calendar"), failure.getMessage());
+    }
+
+    @Test
+    void implicitTaskCalendarStillVerifiesDeclaredProjectDefaultIdentity() throws Exception {
+        var project = project();
+        var task = task(project, null);
+        var alternate = specificCalendar(project, null);
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        project.setDefaultCalendar(alternate);
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar project default"), failure.getMessage());
+    }
+
+    @Test
+    void checkedUidCannotHideForeignParentReference() throws Exception {
+        var project = project();
+        var parent = project.getDefaultCalendar();
+        task(project, parent); // The first task caches this valid calendar.
+        var calendar = specificCalendar(project, parent);
+        var second = task(project, calendar);
+        var owner = project.addResource();
+        owner.setName("Owner");
+        owner.setUniqueID(7);
+        owner.setID(1);
+        owner.setCalendar(calendar);
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var foreign = project().getDefaultCalendar();
+        foreign.setUniqueID(parent.getUniqueID()); // Same UID and working definition, different container.
+        calendar.setParent(foreign);
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + second.getUniqueID() + " calendar parent"), failure.getMessage());
     }
 
     private static ProjectFile project() {

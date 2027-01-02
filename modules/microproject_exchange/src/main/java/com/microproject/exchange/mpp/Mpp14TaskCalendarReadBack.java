@@ -1,7 +1,7 @@
 /*******************************************************************************
  * MIT License
  *
- * Copyright (c) 2027 microProject
+ * Copyright (c) 2026 microProject
  *******************************************************************************/
 package com.microproject.exchange.mpp;
 
@@ -56,8 +56,15 @@ final class Mpp14TaskCalendarReadBack {
             throw new IOException("MPP14 read-back mismatch for " + key + " (expected resolved UID "
                 + uid(expected) + ", got " + uid(saved) + ")");
         }
-        if (expected == null) return;
         compare(key + " ignore resource calendar", before.getIgnoreResourceCalendar(), after.getIgnoreResourceCalendar());
+        if (expected == null) {
+            // Even without an explicit calendar, this task uses the document default.
+            // A source without a declared default can have one synthesized by the reader.
+            var defaultCalendar = source.getDefaultCalendar();
+            if (defaultCalendar != null)
+                verifyCalendar(key + " project default", defaultCalendar, read.getDefaultCalendar(), new HashSet<>());
+            return;
+        }
         verifyCalendar(key, expected, saved, new HashSet<>());
     }
 
@@ -65,14 +72,15 @@ final class Mpp14TaskCalendarReadBack {
             Set<Integer> visiting) throws IOException {
         Integer identity = expected.getUniqueID();
         compare(key + " identity", identity, uid(saved));
-        if (checked.contains(identity)) return;
-        if (identity == null || !visiting.add(identity)) {
-            throw new IOException("Invalid parent graph for MPP14 " + key);
-        }
-        // A stale object reference must not count as a persistent calendar.
-        if (source.getCalendars().getByUniqueID(identity) != expected
+        // Validate the particular reference before reusing a previously checked UID.
+        // Parent references are direct object references, unlike task UID lookups.
+        if (identity == null || source.getCalendars().getByUniqueID(identity) != expected
                 || read.getCalendars().getByUniqueID(identity) != saved) {
             throw new IOException("Unresolved MPP14 " + key + " UID " + identity);
+        }
+        if (checked.contains(identity)) return;
+        if (!visiting.add(identity)) {
+            throw new IOException("Invalid parent graph for MPP14 " + key);
         }
 
         verifyName(key, expected, saved);
@@ -91,6 +99,7 @@ final class Mpp14TaskCalendarReadBack {
         // Expanded exception ranges compare schedule meaning even when the
         // writer represents a recurrence with individual dated exceptions.
         compare(key + " exceptions", exceptions(key, expected), exceptions(key, saved));
+        compare(key + " exception names", exceptionNames(key, expected), exceptionNames(key, saved));
 
         visiting.remove(identity);
         checked.add(identity);
@@ -172,6 +181,34 @@ final class Mpp14TaskCalendarReadBack {
         }
         return calendar.getExpandedCalendarExceptions().stream()
             .map(e -> new ExceptionPeriod(e.getFromDate(), e.getToDate(), List.copyOf(e))).toList();
+    }
+
+    private record NamedException(LocalDate from, LocalDate through, String name) {}
+
+    /** Expanded MPXJ exception objects omit the label. Compare labels from the
+     * original declarations, using dates rather than the recurrence encoding. */
+    private static List<NamedException> exceptionNames(String key, ProjectCalendar calendar) throws IOException {
+        var names = new ArrayList<NamedException>();
+        for (var exception : calendar.getCalendarExceptions()) {
+            String name = text(exception.getName());
+            var rule = exception.getRecurring();
+            // Ordinary daily spans are kept by the writer. Other recurrence forms
+            // can be encoded as individual occurrences; their labels must survive.
+            if (rule == null || rule.getRecurrenceType() == RecurrenceType.DAILY
+                    && Integer.valueOf(1).equals(rule.getFrequency()) && !rule.getWorkingDaysOnly()) {
+                var from = exception.getFromDate();
+                var through = exception.getToDate();
+                if (from == null || through == null) throw new IOException("Invalid exception dates for MPP14 " + key);
+                names.add(new NamedException(from, through, name));
+            } else {
+                for (LocalDate day : rule.getDates()) names.add(new NamedException(day, day, name));
+            }
+            if (names.size() > MAX_EXCEPTION_PROOF)
+                throw new IOException("Too many exception labels to verify MPP14 " + key);
+        }
+        names.sort(java.util.Comparator.comparing(NamedException::from)
+            .thenComparing(NamedException::through).thenComparing(NamedException::name));
+        return List.copyOf(names);
     }
 
     private static void compare(String key, Object expected, Object actual) throws IOException {
