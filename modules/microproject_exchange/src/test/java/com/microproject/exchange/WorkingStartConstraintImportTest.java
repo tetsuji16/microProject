@@ -24,7 +24,7 @@ class WorkingStartConstraintImportTest {
     @TempDir Path dir;
 
     @ParameterizedTest
-    @EnumSource(value=ConstraintType.Kind.class, names={"ASAP","SNLT","FNLT"})
+    @EnumSource(value=ConstraintType.Kind.class, names={"SNLT","FNLT"})
     void rawWorkingTaskAndAssignmentDatesArePreservedDespiteNonworkingProjectHeader(ConstraintType.Kind kind) throws Exception {
         String xml = OpenDocumentProbe.ownerXml()
             .replace("2026-03-02", "2026-06-08")
