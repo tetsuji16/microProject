@@ -817,15 +817,19 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		validateValue(null, value, context);
 	}
 
-	/** As {@link #validateValue(Object, FieldContext)}; a rate is read with the unit of {@code rateOwner}, which is not changed. */
-	public void validateValue(Object rateOwner, Object value, FieldContext context) throws FieldParseException {
+	/** Validates against the destination row without writing, including its rate units or assignment calendar. */
+	public void validateValue(Object target, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
-		value = parseInput(isRate() ? rateOwner : null, value, context);
+		value = parseInput(isRate() ? target : null, value, context);
 		if (hasExternalType())
 			value = FieldConverter.convert(value, internalType, context);
 		if (range != null)
 			range.validate(value, this);
+
+		if ("Field.actualStart".equals(id) && target instanceof com.microproject.model.assignment.Assignment assignment
+				&& value instanceof Long instant && instant != 0L && !assignment.canEnterActualStart(instant))
+			throw new FieldParseException(Messages.getString("Message.assignmentActualStartNotRepresentable"));
 	}
 
 	/** Compares a labor duration by its exact parsed milliseconds, independent of display unit flags. */

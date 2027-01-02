@@ -13,3 +13,17 @@ This document describes microProject's task-mode behavior for newly entered task
 - Imported tasks retain the task mode supplied by the source format. Existing serialized project files retain their stored mode.
 
 The default Entry table exposes the **Manually Scheduled** checkbox. Checked means manual scheduling; clearing it switches the task to automatic scheduling.
+
+## Actual Start in the usage sheets
+
+When entering or pasting **Actual Start** on an assignment row in **Task Usage** or
+**Resource Usage**, enter a working instant in the assignment's effective calendar.
+If the date precedes the task start or cannot be represented exactly by the assignment's
+working-time delay, microProject rejects the edit instead of silently recording a
+different date. The rejection does not start the task, change its schedule or create
+an Undo entry. It also applies during validation of a multi-cell paste.
+
+[Microsoft's Actual Start field reference](https://support.microsoft.com/en-gb/project/actual-start-fields)
+documents assignment input in these views. It does not establish the native desktop
+result for a weekend, lunch break, or a date before the task start. The refusal above
+is microProject's data-preservation policy, not a claim of measured desktop parity.
