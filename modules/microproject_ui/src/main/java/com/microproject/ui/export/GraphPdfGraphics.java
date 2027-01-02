@@ -97,7 +97,7 @@ final class GraphPdfGraphics extends PdfGraphics2D {
 			var attributes = new HashMap<>(original.getAttributes());
 			attributes.remove(TextAttribute.FAMILY);
 			attributes.remove(TextAttribute.WEIGHT);
-			Font face = selected.font().deriveFont(attributes);
+			Font face = selected.derive(attributes);
 			String run = text.substring(start, end);
 			float width;
 			if (run.length() == 1) {

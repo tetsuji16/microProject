@@ -187,6 +187,39 @@ class PageablePdfWriterTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = { 2, 0x100, 0x200, 0x104, 0x208 })
+	void restrictedFacesAreRejectedAtTheirCollectionOffset(int flags) throws Exception {
+		var data = ByteBuffer.allocate(128);
+		int offset = 32;
+		data.putShort(offset + 4, (short) 1);
+		data.putInt(offset + 12, 0x4f532f32).putInt(offset + 20, 80).putInt(offset + 24, 10);
+		data.putShort(88, (short) 4);
+		assertTrue(LocalPdfFonts.embeddable(data, offset));
+		data.putShort(88, (short) flags);
+		assertTrue(!LocalPdfFonts.embeddable(data, offset));
+	}
+
+	@Test
+	void graphPhysicalSourceFaceDoesNotShadowEmbeddedRun() throws Exception {
+		var source = new LocalPdfFonts().select('日', false).font().deriveFont(12f);
+		var output = new java.io.ByteArrayOutputStream();
+		var document = new org.openpdf.text.Document();
+		var writer = org.openpdf.text.pdf.PdfWriter.getInstance(document, output);
+		document.open();
+		try {
+			var g = new GraphPdfGraphics(writer.getDirectContent(), 400, 200, new LocalPdfFonts());
+			try {
+				g.setFont(source);
+				g.drawString("日本語", 20, 40);
+			} finally { g.dispose(); }
+		} finally { document.close(); }
+		try (PdfReader reader = new PdfReader(output.toByteArray())) {
+			assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("日本語"));
+			assertPaintableJapaneseGlyphs(reader);
+		}
+	}
+
 	@Test
 	void graphEmbedsBothPhysicalFacesWithoutDependingOnPlatformLogicalFontNames() throws Exception {
 		var physical = new LocalPdfFonts();

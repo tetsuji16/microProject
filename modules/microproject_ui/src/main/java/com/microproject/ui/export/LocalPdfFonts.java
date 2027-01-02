@@ -21,12 +21,28 @@ import org.openpdf.text.pdf.DefaultFontMapper;
 
 /** One catalogue per export. Only physical faces with matching AWT and Identity-H glyphs can paint. */
 final class LocalPdfFonts extends DefaultFontMapper {
-	record Face(Font font, BaseFont pdf) { }
+	record Face(Font font, BaseFont pdf) {
+		Font derive(Map<java.awt.font.TextAttribute, ?> attributes) {
+			return new RunFont(this, font.deriveFont(attributes));
+		}
+	}
+
 	private final List<Path> files = new ArrayList<>();
 	private final Map<Path, Font[]> candidates = new HashMap<>();
 	private final Map<Path, List<Face>> loaded = new HashMap<>();
 	private final Map<Integer, Face> selected = new HashMap<>();
-	private final Map<String, BaseFont> mapped = new HashMap<>();
+	// PdfGraphics2D caches by full AWT name, even when setFont merely sets the source
+	// for measurement. Keep a private cache key for each physical painting face.
+	private static final class RunFont extends Font {
+		private final Face face;
+
+		RunFont(Face face, Font derived) {
+			super(derived);
+			this.face = face;
+		}
+
+		@Override public String getFontName() { return "microProject PDF: " + face.font.getPSName(); }
+	}
 
 	LocalPdfFonts() {
 		String home = System.getProperty("user.home");
@@ -101,8 +117,7 @@ final class LocalPdfFonts extends DefaultFontMapper {
 	}
 
 	@Override public BaseFont awtToPdf(Font font) {
-		BaseFont physical = mapped.get(font.getFontName());
-		return physical != null ? physical : select(' ', font.isBold()).pdf;
+		return font instanceof RunFont run ? run.face.pdf : select(' ', font.isBold()).pdf;
 	}
 
 	private static Font[] inspect(Path path) {
@@ -127,7 +142,7 @@ final class LocalPdfFonts extends DefaultFontMapper {
 				BaseFont pdf = BaseFont.createFont(key, BaseFont.IDENTITY_H, true, false, data, null);
 				if (!pdf.isEmbedded()) continue;
 				Font font = fonts[i];
-				if (mapped.putIfAbsent(font.getFontName(), pdf) == null) result.add(new Face(font, pdf));
+				result.add(new Face(font, pdf));
 				// Noto CJK language variants share the same repertoire.
 				if (collection && font.getPSName().startsWith("NotoSansCJKjp")) break;
 			}
@@ -138,12 +153,14 @@ final class LocalPdfFonts extends DefaultFontMapper {
 	}
 
 	/** OS/2.fsType must permit outline embedding and subsetting. Skip variable fonts. */
-	static boolean embeddable(ByteBuffer font, int offset) {
+	static boolean embeddable(ByteBuffer font, int offset) throws IOException {
 		boolean allowed = false;
 		int count = Short.toUnsignedInt(font.getShort(offset + 4));
 		for (int i = 0; i < count; i++) {
 			int record = offset + 12 + 16 * i;
 			int tag = font.getInt(record);
+			if (tag == 0x43464620 && !PdfCffIdentity.compatible(font,
+					font.getInt(record + 8), font.getInt(record + 12))) return false;
 			if (tag == 0x66766172) return false; // fvar
 			if (tag == 0x4f532f32 && font.getInt(record + 12) >= 10) { // OS/2
 				int flags = Short.toUnsignedInt(font.getShort(font.getInt(record + 8) + 8));
