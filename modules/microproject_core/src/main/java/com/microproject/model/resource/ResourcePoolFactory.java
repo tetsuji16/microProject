@@ -83,7 +83,7 @@ public class ResourcePoolFactory {
     }
 
 	private void addPool(ResourcePool pool) {
-		resourcePools.add(pool);
+		if (!PoolAdmission.holdOffer(pool)) resourcePools.add(pool);
 	}
 	
 }

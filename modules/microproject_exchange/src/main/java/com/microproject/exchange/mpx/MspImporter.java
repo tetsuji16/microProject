@@ -84,6 +84,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.BulkScheduleBuilder;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskSnapshot;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.DefaultSubProj;
@@ -213,18 +214,12 @@ public class MspImporter {
 		state.initializeMpxTimephasedMap();
 		importedAssignmentScheduleDelays.clear();
 
-		DataFactoryUndoController undo = new DataFactoryUndoController();
-		if (!mpxProjectFile.getProjectProperties().getEditableActualCosts()) {
-			// Leave established non-manual import behavior unchanged.
-			ResourcePool pool = ResourcePool.createRourcePool("imported", undo);
-			return finishImportedProject(progress, createImportedProject(pool, undo));
-		}
-		try (ResourcePool.TentativePool tentative = ResourcePool.createTentativePool("imported", undo)) {
-			Project project = createImportedProject(tentative.pool(), undo);
+		// A refused file must not touch the resources and calendars of the open documents.
+		try (DocumentAdmission admission = DocumentAdmission.begin()) {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project project = createImportedProject(ResourcePool.createRourcePool("imported", undo), undo);
 			try {
-				Project result = finishImportedProject(progress, project);
-				tentative.commit();
-				return result;
+				return admission.accept(finishImportedProject(progress, project));
 			} catch (Exception | Error failure) {
 				// This model was never admitted to the document factory. Dispose
 				// only its own initialized listeners/content, not an existing owner.
