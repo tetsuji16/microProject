@@ -1,0 +1,67 @@
+name: Working start historical and earned value diagnostic
+on:
+  pull_request:
+    branches: [issue/4256-4106-working-boundary]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8139acadb3cc1fb8b1f4cfa7fe685dd89773ac40
+          fetch-depth: 30
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Compare unchanged baseline and candidate with identical instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8139acadb3cc1fb8b1f4cfa7fe685dd89773ac40
+          schedule=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
+          mpo=modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoTaskSchedulesJson.java
+          for mode in BASE CANDIDATE; do
+            if [[ "$mode" == BASE ]]; then git restore --source=ac3a211b -- "$schedule"; else git restore --source=HEAD -- "$schedule"; fi
+            git restore --source=HEAD -- "$mpo"
+            python - <<'PY'
+          from pathlib import Path
+          p=Path("modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java")
+          s=p.read_text(encoding="utf-8")
+          mark="\t\tsetEnd(end);\n\t\t\n\t}"
+          assert s.count(mark)==1
+          diagnostic="""\t\tif (context.forward && task instanceof NormalTask n && !task.isWbsParent()) {
+          \t\t\tSystem.out.println("SCHEDULE-DIAG id="+task.getUniqueId()+" name="+task.getName()+" boundary="+context.boundary+" begin="+getBegin()+" end="+end+" old="+task.getStart()+".."+task.getEnd()+" actual="+task.getActualStart()+" rawDuration="+task.getRawDuration()+" percent="+task.getPercentComplete()+" constraint="+task.getConstraintTypeKind()+" date="+task.getConstraintDate()+" real="+n.hasRealAssignments()+" forward="+context.forward+" assign="+context.assign);
+          \t\t\tfor (Object record : n.getAssignments()) if (record instanceof com.microproject.model.assignment.Assignment row)
+          \t\t\t\tSystem.out.println("ASSIGNMENT-DIAG task="+task.getUniqueId()+" start="+row.getStart()+" end="+row.getEnd()+" actual="+row.getActualStart()+" rawDuration="+row.getDurationMillis()+" work="+row.getWork(null));
+          \t\t}
+          """
+          p.write_text(s.replace(mark,diagnostic+mark),encoding="utf-8")
+          p=Path("modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoTaskSchedulesJson.java")
+          s=p.read_text(encoding="utf-8"); old='if (finish < start) throw new IOException("Invalid mpo task schedule boundaries");'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'if (finish < start) { System.out.println("MPO-BOUNDARY-DIAG uid="+serializedId+" raw="+start+".."+finish+" model="+task.getStart()+".."+task.getEnd()+" actual="+actualStart+" constraint="+constraintType+" date="+constraintDate); throw new IOException("Invalid mpo task schedule boundaries"); }'),encoding="utf-8")
+          PY
+            for zone in UTC Asia/Tokyo; do
+              echo "MODE=$mode ZONE=$zone"
+              status=0
+              bash gradlew :microproject_exchange:test --tests '*MpoHistoricalGraphTest.protectOnlyHistoricalSchedulesAndRefuseStaleCopies' --tests '*MpxExportTrackingTest.taskBaselineSlotsImportAndRoundTripWithoutChangingCurrentSchedule' :microproject_ui:test --tests '*EarnedValueProjectValuesTest' -PtestTimeZone="$zone" --rerun --continue || status=$?
+              echo "GRADLE STATUS $status"
+              python - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          fs=glob.glob("modules/microproject_*/build/test-results/test/TEST-*MpoHistoricalGraphTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/TEST-*MpxExportTrackingTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/TEST-*EarnedValueProjectValuesTest.xml")
+          assert len(fs)==3,fs
+          for f in fs:
+              x=E.parse(f); print(x.getroot().attrib)
+              for t in x.iter("testcase"): print(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())))
+              lines=[l for tag in ("system-out","system-err") for node in x.iter(tag) for l in (node.text or "").splitlines() if "DIAG " in l]
+              print("\n".join(lines[-200:]))
+          PY
+            done
+          done
