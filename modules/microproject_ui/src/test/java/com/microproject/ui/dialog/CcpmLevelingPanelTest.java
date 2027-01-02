@@ -151,11 +151,13 @@ class CcpmLevelingPanelTest {
 			assertEquals("+" + UsabilityStrings.ccpmDuration(32 * HOUR), table.getValueAt(1, 5));
 			assertEquals("+" + UsabilityStrings.ccpmDuration(32 * HOUR), table.getValueAt(2, 5));
 			// Two tasks change and only Second has to give way. The finish moves from Thu 24 to Mon 28
-			// (25 and 28 = 16 h). The text stops before the project buffer: its preview value is not the
-			// one Apply fixes on a chain that the leveling creates.
-			String expected = java.text.MessageFormat.format(CcpmLevelingPanel.text("summary"), 2L, 1, 0,
-				"+" + UsabilityStrings.ccpmDuration(16 * HOUR), 0, "#");
-			assertTrue(summary(panel).startsWith(expected.substring(0, expected.indexOf('#'))), summary(panel));
+			// (25 and 28 = 16 h). The buffer is half of the 32 + 8 + 8 h chain, Third included.
+			assertEquals(java.text.MessageFormat.format(CcpmLevelingPanel.text("summary"), 2L, 1, 0,
+				"+" + UsabilityStrings.ccpmDuration(16 * HOUR), 0, UsabilityStrings.ccpmDuration(24 * HOUR)), summary(panel));
+			button(panel, "apply").doClick();
+			assertEquals(24 * HOUR, service.findBaseline(project).projectBufferMillis());
+			assertTrue(result(panel).contains(java.text.MessageFormat.format(UsabilityStrings.text("ccpm.applied.buffer"),
+				UsabilityStrings.ccpmDuration(24 * HOUR))), result(panel));
 		});
 	}
 

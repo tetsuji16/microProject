@@ -193,7 +193,7 @@ final class CcpmManagementPanel extends JPanel {
 		var trial = settings == null ? new CriticalChainService.Settings() : settings.copy();
 		trial.setEnabled(true);
 		try {
-			var analysis = service.preview(project, null, trial);
+			var analysis = service.appliedAnalysis(project, service.prepareProposal(project, null, trial));
 			String message = format("trial", analysis.criticalTaskIds().size(), duration(analysis.projectBufferMillis()));
 			var snapshot = CriticalChainManagementSnapshot.current(project);
 			if (snapshot == null || snapshot.rows().values().stream().noneMatch(row -> row.resourceConflictAssessed()))

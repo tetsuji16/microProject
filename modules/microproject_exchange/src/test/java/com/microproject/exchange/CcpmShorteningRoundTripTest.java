@@ -92,7 +92,7 @@ class CcpmShorteningRoundTripTest {
 		assertEquals(evidence(generation), evidence(PlanGenerations.read(reopened)));
 
 		var again = restored.prepareProposal(reopened, null, restored.findSettings(reopened));
-		assertTrue(restored.movements(reopened, again).stream().noneMatch(CriticalChainService.Movement::moved));
+		assertTrue(restored.movements(reopened, again).movements().stream().noneMatch(CriticalChainService.Movement::moved));
 		restored.applyProposal(reopened, again);
 		assertEquals(durations, durations(reopened));
 	}
