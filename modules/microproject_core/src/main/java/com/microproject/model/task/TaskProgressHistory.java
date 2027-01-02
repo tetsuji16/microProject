@@ -145,8 +145,12 @@ public final class TaskProgressHistory {
 	// a newer progress edit and never matches a real Stop or recorded actuals.
 	private static long canonicalResume(Assignment assignment) {
 		long resume = assignment.getResume();
-		return resume == 0L && assignment.getStop() == 0L && assignment.getActualStart() == 0L
-			&& assignment.getActualWork(null) == 0L ? assignment.getStart() : resume;
+		if (assignment.getStop() != 0L || assignment.getActualStart() != 0L || assignment.getActualWork(null) != 0L)
+			return resume;
+		// Until that publication an unstarted assignment may also name the end of the previous working period,
+		// which is the same point in working time as its Start (behind a finished predecessor).
+		return resume == 0L || assignment.getEffectiveWorkCalendar().adjustInsideCalendar(resume, false)
+			== assignment.getStart() ? assignment.getStart() : resume;
 	}
 
 	// A newly created automatic task may still report a placeholder Finish
