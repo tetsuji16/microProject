@@ -82,6 +82,9 @@ class TaskSheetUndoRoundTripTest {
 		"Field.complete, true, 2, false",
 		"Field.actualDuration, 4h, 1, false",
 		"Field.remainingDuration, 2d, 1, false",
+		"Field.remainingDuration, 6d, 1, false",
+		"Field.remainingDuration, 6d, 0, false",
+		"Field.remainingDuration, 6d, 1, true",
 		"Field.percentWorkComplete, 0.75, 2, false",
 		"Field.actualWork, 12h, 2, false",
 		"Field.actualWork, 24h, 2, false",
@@ -115,6 +118,28 @@ class TaskSheetUndoRoundTripTest {
 		assertEquals(after, state(project), "Redo");
 		undo.undo();
 		assertEquals(before, state(project), "Undo again");
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "0, false", "1, false", "1, true" })
+	void remainingDurationReopensAFinishedTaskInOneStep(int assignments, boolean manual) throws Exception {
+		NormalTask task = createProject(assignments, manual, false);
+		edit(task, "Field.actualFinish", new Date(task.getEnd() + 7 * DAY));
+		long duration = task.getDurationMillis();
+		List<String> finished = state(project);
+		undo.discardAllEdits();
+
+		// Longer than the six days the finished task lasts, so the done part stays and eight days are added.
+		edit(task, "Field.remainingDuration", "8d");
+		assertEquals(duration + 8 * 8 * HOUR, task.getDurationMillis());
+		assertTrue(task.getPercentComplete() < 1D);
+		List<String> reopened = state(project);
+
+		undo.undo();
+		assertEquals(finished, state(project), "Undo");
+		assertFalse(undo.canUndo());
+		undo.redo();
+		assertEquals(reopened, state(project), "Redo");
 	}
 
 	@ParameterizedTest
