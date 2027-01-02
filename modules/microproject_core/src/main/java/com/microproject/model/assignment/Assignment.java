@@ -2370,9 +2370,23 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public void setActualFinish(long actualFinish) {
+		if (refusesActualFinish(actualFinish, actualStartForFinishEntry()))
+			throw new IllegalArgumentException(com.microproject.i18n.Messages.getString("Message.assignmentFinishNotAfterStart"));
+		writeActualFinish(actualFinish);
+	}
+
+	/** Restores a recorded actual from an import or timesheet, not a newly authored sheet date.
+	 * The source work and contour can be applied *after* the finish. Do not judge that historical
+	 * value against the provisional working calendar or discard it at this point. */
+	public void restoreRecordedActualFinish(long sourceStart, long sourceFinish) {
+		if (sourceStart > 0 && sourceFinish > 0 && sourceFinish < sourceStart)
+			throw new IllegalArgumentException("Recorded assignment finish is before its recorded start");
+		writeActualFinish(sourceFinish);
+	}
+
+	private void writeActualFinish(long actualFinish) {
 		requireKnownWorkDistribution();
-		if (!refusesActualFinish(actualFinish, actualStartForFinishEntry()))
-			newDetail().setActualFinish(actualFinish);
+		newDetail().setActualFinish(actualFinish);
 	}
 	public long getResume() {
 		return detail.getResume();

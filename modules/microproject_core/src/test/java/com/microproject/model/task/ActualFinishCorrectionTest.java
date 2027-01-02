@@ -118,15 +118,22 @@ class ActualFinishCorrectionTest {
 		var before = state(task);
 		var work = assignments.stream().map(a -> a.getWork(null)).toList();
 		var durations = assignments.stream().map(a -> a.getDurationMillis()).toList();
+		assertEquals(16L * 3_600_000L, first.getWork(null), "the original work must not already be zero");
+		assertEquals(resources * 16L * 3_600_000L, task.getWork(null));
+		var progress = assignments.stream().map(a -> java.util.List.of(a.getActualStart(), a.getActualFinish(),
+			a.getActualWork(null), a.getRemainingWork(null), a.getStop())).toList();
 		var history = java.util.List.copyOf(undo.getEditNames());
 		for (long finish : new long[] {start, start - 86_400_000L}) {
 			var entered = new Date(finish);
 			assertThrows(FieldParseException.class, () -> field.validateValue(first, entered, context));
 			assertThrows(FieldParseException.class, () -> field.setValue(first, this, entered, context));
-			first.setActualFinish(finish);
+			var refusal = assertThrows(IllegalArgumentException.class, () -> first.setActualFinish(finish));
+			assertEquals(Messages.getString("Message.assignmentFinishNotAfterStart"), refusal.getMessage());
 			assertEquals(before, state(task));
 			assertEquals(work, assignments.stream().map(a -> a.getWork(null)).toList());
 			assertEquals(durations, assignments.stream().map(a -> a.getDurationMillis()).toList());
+			assertEquals(progress, assignments.stream().map(a -> java.util.List.of(a.getActualStart(), a.getActualFinish(),
+				a.getActualWork(null), a.getRemainingWork(null), a.getStop())).toList());
 			assertEquals(history, undo.getEditNames());
 		}
 	}

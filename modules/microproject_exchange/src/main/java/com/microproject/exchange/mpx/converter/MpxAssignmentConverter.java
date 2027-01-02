@@ -174,7 +174,7 @@ public class MpxAssignmentConverter {
 		if (mpxAssignment.getActualStart() != null)
 			assignment.setActualStart(toLong(mpxAssignment.getActualStart()));
 		if (mpxAssignment.getActualFinish() != null)
-			assignment.setActualFinish(toLong(mpxAssignment.getActualFinish()));
+			assignment.restoreRecordedActualFinish(toLong(mpxAssignment.getActualStart()), toLong(mpxAssignment.getActualFinish()));
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
 		// A complete custom timephased plan (all work actual) installs ActualWork

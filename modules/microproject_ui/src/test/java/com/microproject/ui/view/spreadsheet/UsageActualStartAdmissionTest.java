@@ -90,9 +90,10 @@ class UsageActualStartAdmissionTest {
 			sheet.setSpreadSheetCategory(category);
 			SpreadSheetUtils.setFieldsAndContext(sheet, cache, category, table, !byResource);
 			var field = Configuration.getFieldFromId("Field.actualStart");
-			var fields = new ArrayList<>(sheet.getFieldArray()); if (!fields.contains(field)) fields.add(field);
+			var fields = new ArrayList<>(sheet.getFieldArray());
 			var finish = Configuration.getFieldFromId("Field.actualFinish");
-			if (!fields.contains(finish)) fields.add(finish);
+			fields.remove(field); fields.remove(finish);
+			fields.addAll(byResource ? List.of(finish, field) : List.of(field, finish));
 			sheet.setFieldArray(fields);
 			var model = (SpreadSheetModel) sheet.getModel();
 			int row = java.util.stream.IntStream.range(0,model.getRowCount()).filter(r -> model.getObjectInRow(r) == a).findFirst().orElse(-1), column = model.getModelColumnForField(field);
@@ -131,6 +132,13 @@ class UsageActualStartAdmissionTest {
 				assertEquals(Messages.getString("Message.assignmentFinishNotAfterStart"), failure.getCause().getMessage());
 				String pasted = com.microproject.options.EditOption.getInstance().getShortDateFormat().format(date);
 				assertFalse(com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable.pasteString(pasted, sheet, row, finishColumn));
+				var dateFormat = com.microproject.options.EditOption.getInstance().getShortDateFormat();
+				// Wednesday is a resource holiday. The following Thursday is an otherwise admissible finish.
+				String invalidStart = dateFormat.format(new Date(MON + 2 * DAY + 10 * HOUR));
+				String goodFinish = dateFormat.format(new Date(MON + 3 * DAY + 17 * HOUR));
+				String pair = byResource ? goodFinish + "\t" + invalidStart : invalidStart + "\t" + goodFinish;
+				assertFalse(com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable.pasteString(
+					pair, sheet, row, Math.min(column, finishColumn)), "no partial write in either column order");
 				assertEquals(expected, state(a));
 				assertEquals(revision, project.getMutationState().revision());
 				assertFalse(undo.canUndo()); assertFalse(undo.canRedo()); assertFalse(project.needsSaving());

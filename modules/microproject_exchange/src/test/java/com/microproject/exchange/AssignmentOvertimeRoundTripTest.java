@@ -336,6 +336,22 @@ class AssignmentOvertimeRoundTripTest {
 			Math.round(a.getCost(null) * 100), Math.round(a.getActualCost(null) * 100), a.getDurationMillis());
 	}
 
+	@Test
+	void invertedAssignmentSourceActualsAreRejectedBeforePublishingTheProject() throws Exception {
+		// Change only the assignment, leaving the task's own coherent actual dates untouched.
+		String xml = externalXml(100);
+		int assignments = xml.indexOf("<Assignments>");
+		String invalid = xml.substring(0, assignments) + xml.substring(assignments)
+			.replace("<ActualFinish>2026-11-23T17:00:00", "<ActualFinish>2026-11-22T17:00:00");
+		Path file = directory.resolve("inverted-assignment.xml");
+		Files.writeString(file, invalid);
+		var error = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+			() -> new MspImporter().importProject(file.toString(), (value, label) -> {}));
+		StringBuilder diagnostic = new StringBuilder();
+		for (Throwable cause = error; cause != null; cause = cause.getCause()) diagnostic.append(cause.getMessage()).append(' ');
+		assertTrue(diagnostic.toString().contains("Recorded assignment finish is before its recorded start"), diagnostic.toString());
+	}
+
 	private static String externalXml(int percent) {
 		String actual = percent == 0 ? "" : "<ActualStart>2026-11-23T08:00:00</ActualStart>"
 			+ (percent == 100 ? "<ActualFinish>2026-11-23T17:00:00</ActualFinish>" : "");
