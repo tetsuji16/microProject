@@ -1,6 +1,6 @@
 /*******************************************************************************
  * MIT License
- * Copyright (c) 2027 microProject
+ * Copyright (c) 2026 microProject
  *******************************************************************************/
 package com.microproject.ui.frame;
 
@@ -192,6 +192,58 @@ class GanttCommandLifetimeTest {
         var target = manager.getMenuManager().getActionFromId(action);
         assertNotNull(target, "registered ribbon action " + action);
         return target.isEnabled();
+    }
+
+    @Test
+    void queuedTimescalePopupChoiceStillBelongsToTheDocumentThatOpenedIt() throws Exception {
+        try (var fixture = new HeadlessDocumentFixture("First")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                var manager = fixture.manager;
+                var source = new RibbonDropDownLists(manager);
+                GanttView owner = fixture.frame.getGanttViewIfInitialized();
+                int firstScale = owner.getScale();
+                int choice = owner.canZoomOut() ? firstScale + 1 : firstScale - 1;
+                // Build the actual radio-menu-item callback before the document changes,
+                // and retain it as an event that was already queued for delivery on the EDT.
+                var oldItem = popupChoice(source, choice);
+
+                var undo = new DataFactoryUndoController();
+                var project = Project.createProject(ResourcePool.createRourcePool("second", undo), undo);
+                project.initialize(false, false);
+                project.createScriptedTask().setName("Second");
+                project.recalculate();
+                var other = manager.addProjectFrame(project);
+                other.activateGanttView();
+                GanttView otherChart = other.getGanttViewIfInitialized();
+                int otherScale = otherChart.getScale();
+                assertSame(other, manager.getCurrentFrame());
+                assertNotEquals(choice, otherScale, "the stale menu item must be capable of changing the next chart");
+                assertTrue(choice > otherScale ? otherChart.canZoomOut() : otherChart.canZoomIn());
+
+                oldItem.doClick(0);
+                assertEquals(firstScale, owner.getScale(), "inactive document unchanged");
+                assertEquals(otherScale, otherChart.getScale(), "originating popup must not change the next document");
+                // Positive control: a new popup opened for the second owner can select its own scale.
+                popupChoice(source, choice).doClick(0);
+                assertEquals(choice, otherChart.getScale());
+                assertEquals(firstScale, owner.getScale());
+            });
+        }
+    }
+
+    private static javax.swing.JMenuItem popupChoice(RibbonDropDownLists source, int index) throws Exception {
+        var popup = new javax.swing.JPopupMenu();
+        popup.setName("timescale-owner-test");
+        // Use the real renderer callback (not a second implementation of its selection logic).
+        var renderer = Class.forName("com.microproject.ui.ribbon.RibbonControlPopups");
+        var rebuild = renderer.getDeclaredMethod("rebuildChoices", javax.swing.JPopupMenu.class,
+            String.class, com.microproject.ui.ribbon.RibbonDropDownSource.class, Runnable.class);
+        rebuild.setAccessible(true);
+        rebuild.invoke(null, popup, GraphicManager.RIBBON_TIMESCALE_ID, source, (Runnable) () -> { });
+        for (var component : popup.getComponents())
+            if (component instanceof javax.swing.JMenuItem item && ("timescale-owner-test.choice." + index).equals(item.getName()))
+                return item;
+        throw new AssertionError("timescale choice was not rendered: " + index);
     }
 
 }
