@@ -563,6 +563,7 @@ final class RibbonControlPopups {
 			}
 			item.setActionCommand(itemId);
 			item.setName(popup.getName() + "." + itemId);
+			DocumentFocusReturn.watchChoice(item);
 			popup.add(item);
 		}
 		return popup;
@@ -647,6 +648,7 @@ final class RibbonControlPopups {
 			JMenuItem item = new JMenuItem(entries.get(index));
 			item.setName(popup.getName() + ".entry." + index);
 			item.addActionListener(event -> snapshot.choose().accept(entry));
+			DocumentFocusReturn.watchChoice(item);
 			popup.add(item);
 		}
 	}
@@ -685,6 +687,7 @@ final class RibbonControlPopups {
 				source.select(commandId, choice);
 				refresh.run();
 			});
+			DocumentFocusReturn.watchChoice(item);
 			popup.insert(item, position++);
 		}
 		if (popup.getComponentCount() > position) {
@@ -780,7 +783,7 @@ final class RibbonControlPopups {
 
 			@Override
 			public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
-				DocumentFocusReturn.menuClosing(trigger);
+				DocumentFocusReturn.menuClosing(trigger, popup);
 			}
 
 			@Override
