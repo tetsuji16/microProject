@@ -8,9 +8,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Frame;
-import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
-import java.awt.event.KeyEvent;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.ResourceBundle;
@@ -18,7 +16,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -27,7 +24,6 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
@@ -40,6 +36,7 @@ import com.microproject.schedule.ccpm.CriticalChainPlanEligibility;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.util.LocaleOrientation;
+import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.ScheduleDateDisplay;
 
 /**
@@ -126,11 +123,7 @@ public final class CcpmLevelingPanel extends JPanel {
 		add(top, BorderLayout.NORTH);
 		add(scroll, BorderLayout.CENTER);
 
-		getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancel");
-		getActionMap().put("cancel", new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) { cancel(); }
-		});
+		PopupDialogSupport.bindEscapeWithin(this, this::cancel);
 		addHierarchyListener(event -> {
 			if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) validateSource();
 		});

@@ -56,6 +56,7 @@ that triggers on both edges cannot open two menus.
 | Spreadsheet duplicate removal | `view/spreadsheet/common/CommonSpreadSheet.java` (`removeRootPaneShortcutDuplicates`, `removeAncestorShortcut`) | deletes ETable's own F2/Ctrl+C/V/Escape/outline copies so the root pane stays the only owner |
 | Spreadsheet key binding yield | `view/spreadsheet/SpreadSheet.java` (`processKeyBinding`) | hands Ctrl+keypad-`*` back to the root pane when the root action is enabled |
 | Dialogs | `dialog/AbstractDialog.java` + `util/PopupDialogSupport.java` | one shared `bindRootPaneAction` binder for Escape, Enter, F1 |
+| CCPM leveling comparison | `dialog/CcpmLevelingPanel.java` + `util/PopupDialogSupport.java` (`bindEscapeWithin`) | Escape cancels the comparison only while the focus is inside the panel |
 
 ## Wheel
 

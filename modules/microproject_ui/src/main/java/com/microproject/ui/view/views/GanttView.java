@@ -367,10 +367,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			this::openCcpmPlanDialog, () -> documentFrame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK),
 			this::openCcpmHistory, this::dismissCcpmHint);
 		ccpmManagementPanel.setVisible(false);
-		ccpmComparison = new com.microproject.ui.dialog.CcpmLevelingPanel(project, this::finishCcpmCellEdit, () -> {
-			refreshCcpmManagementSnapshot();
-			documentFrame.planChanged();
-		}, this::selectComparedTask);
 		spreadSheet.getModel().addTableModelListener(event -> queueCcpmManagementRefresh());
 		return sheetScrollPane;
    }
@@ -1284,6 +1280,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			management.setMinimumSize(new java.awt.Dimension(0, 0));
 			JPanel header = new JPanel(new BorderLayout());
 			header.add(ccpmManagementPanel, BorderLayout.NORTH);
+			// Created on first use: opening a document must not build the comparison or touch the look and feel.
+			if (ccpmComparison == null)
+				ccpmComparison = new com.microproject.ui.dialog.CcpmLevelingPanel(project, this::finishCcpmCellEdit, () -> {
+					refreshCcpmManagementSnapshot();
+					documentFrame.planChanged();
+				}, this::selectComparedTask);
 			header.add(ccpmComparison, BorderLayout.CENTER);
 			management.add(header, BorderLayout.NORTH);
 			management.add(leftScrollPane, BorderLayout.CENTER);
@@ -1292,7 +1294,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			ccpmManagementPanel.setWritable(!project.isReadOnly());
 			refreshCcpmManagementSnapshot();
 		} else {
-			ccpmComparison.cancel();
+			if (ccpmComparison != null) ccpmComparison.cancel();
 			ccpmTaskLayout = spreadSheet.getFieldArrayWithWidths(null);
 			ccpmManagement = false;
 			spreadSheet.setCcpmTaskFilterMode(CcpmTaskFilterMode.ALL, null);
