@@ -41,6 +41,7 @@ import javax.swing.TransferHandler;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.field.FieldParseException;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
@@ -91,7 +92,22 @@ public final class TaskBoard extends JPanel {
 
 	private final transient Project project;
 	private final transient Host host;
-	private final JPanel columnsPanel = new JPanel();
+	private final JPanel columnsPanel = new ColumnStrip();
+    /** The strip scrolls horizontally; each list owns its own vertical scrolling.
+     * Keep card actions inside the viewport rather than below a 360px-tall preferred list. */
+    private static final class ColumnStrip extends JPanel implements javax.swing.Scrollable {
+        private static final long serialVersionUID = 1L;
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public boolean getScrollableTracksViewportWidth() { return false; }
+        @Override public boolean getScrollableTracksViewportHeight() { return true; }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            return Math.max(1, getFontMetrics(getFont()).getHeight());
+        }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            int extent = orientation == javax.swing.SwingConstants.HORIZONTAL ? r.width : r.height;
+            return Math.max(1, extent - getScrollableUnitIncrement(r, orientation, direction));
+        }
+    }
 	private final Map<String, JList<String>> cardLists = new LinkedHashMap<>();
 	/** The tasks behind the entries of each card list, as last shown. */
 	private final transient Map<String, List<Long>> shownTaskIds = new LinkedHashMap<>();
@@ -376,12 +392,12 @@ public final class TaskBoard extends JPanel {
 
 	private String fieldValue(Task task, String field) {
 		return switch (field) {
-			case "name" -> task.getName() == null ? "" : task.getName();
+			case "name" -> java.util.Objects.toString(PrivacyDisplayMode.taskName(project, task), "");
 			case "start" -> date(task.getStart());
 			case "finish" -> date(task.getEnd());
 			case "percentComplete" -> Math.round(task.getPercentComplete() * 100.0) + "%";
 			case "duration" -> duration(com.microproject.datatype.Duration.millis(task.getDuration()));
-			case "labels" -> labelNames(task.getUniqueId());
+			case "labels" -> PrivacyDisplayMode.isMasked(project) ? "" : labelNames(task.getUniqueId());
 			case "checklist" -> checklistText(task.getUniqueId());
 			default -> "";
 		};
@@ -519,7 +535,7 @@ public final class TaskBoard extends JPanel {
 		boolean canRedo = project.getUndoController() != null && project.getUndoController().canRedo();
 		boolean editable = !project.isReadOnly();
 		addColumnButton.setEnabled(editable);
-		renameColumnButton.setEnabled(editable);
+		renameColumnButton.setEnabled(editable && !PrivacyDisplayMode.isMasked(project));
 		settingsButton.setEnabled(editable);
 		undoButton.setEnabled(editable && canUndo);
 		redoButton.setEnabled(editable && canRedo);
@@ -535,6 +551,10 @@ public final class TaskBoard extends JPanel {
 	/** True while an undone edit can be redone on this board's project. */
 	public boolean canRedo() {
 		return project.getUndoController() != null && project.getUndoController().canRedo();
+	}
+
+	TaskDiscussionPanel discussionFor(long id) {
+		return new TaskDiscussionPanel(project, id, this::apply);
 	}
 
 	private void addColumnPanel(WorkBoardData.Column column) {
@@ -561,7 +581,12 @@ public final class TaskBoard extends JPanel {
 			}
 		});
 		JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-		JLabel name = new JLabel(column.name() + " (" + model.size() + ")");
+		String visibleName = PrivacyDisplayMode.isMasked(project)
+				? java.text.MessageFormat.format(TaskDiscussion.text("maskedColumn"), columns().indexOf(column) + 1)
+				: column.name();
+		JLabel name = new JLabel();
+		name.putClientProperty("html.disable", Boolean.TRUE);
+		name.setText(visibleName + " (" + model.size() + ")");
 		name.setName("taskBoardColumnName-" + column.id());
 		JButton add = new JButton(Messages.getString("TaskBoard.addCard"));
 		add.setName("taskBoardAddCard-" + column.id());
@@ -569,6 +594,19 @@ public final class TaskBoard extends JPanel {
 		add.addActionListener(e -> promptAddCard(column.id()));
 		header.add(name);
 		header.add(add);
+		JButton discussion = new JButton(TaskDiscussion.text("title"));
+		discussion.setName("taskBoardDiscussion-" + column.id());
+		discussion.setEnabled(false);
+		list.addListSelectionListener(e -> discussion.setEnabled(list.getSelectedIndex() >= 0));
+		discussion.addActionListener(e -> {
+			int selected = list.getSelectedIndex();
+			if (selected < 0 || selected >= ids.size()) return;
+			long taskId = ids.get(selected);
+			Task task = findTask(taskId);
+			if (task == null) return;
+			showDiscussion(taskId, task);
+		});
+		panel.add(discussion, BorderLayout.SOUTH);
 		panel.add(header, BorderLayout.NORTH);
 		JScrollPane scroll = new JScrollPane(list);
 		scroll.setPreferredSize(new Dimension(220, 360));
@@ -578,7 +616,32 @@ public final class TaskBoard extends JPanel {
 		listModels.put(column.id(), model);
 	}
 
-	/** Draws each card on several lines: the selected card fields stay readable. */
+    private void showDiscussion(long taskId, Task task) {
+        var owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+        var title = TaskDiscussion.text("title") + ": " + PrivacyDisplayMode.taskName(project, task);
+        var dialog = new com.microproject.ui.util.FlatLafDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setName("taskDiscussionDialog");
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        var content = new JPanel(new BorderLayout(0, 5));
+        content.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        content.add(discussionFor(taskId), BorderLayout.CENTER);
+        var footer = new JPanel(new FlowLayout(FlowLayout.TRAILING));
+        var close = new JButton(Messages.getString("TaskBoard.close"));
+        close.setName("taskDiscussionClose");
+        close.addActionListener(event -> dialog.dispose());
+        footer.add(close);
+        content.add(footer, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        com.microproject.ui.util.PopupDialogSupport.bindEscapeToDispose(dialog);
+        dialog.pack();
+        // Long resource names may increase the ComboBox's own preferred width, not the screen.
+        var preferred = dialog.getSize();
+        preferred.width = Math.min(preferred.width, 760);
+        com.microproject.ui.dialog.DialogSizing.applyInitialSize(dialog, new Dimension(320, 120), preferred, owner);
+        dialog.setVisible(true);
+    }
+
+    /** Draws each card on several lines: the selected card fields stay readable. */
 	private static final class CardRenderer extends JTextArea implements ListCellRenderer<String> {
 		private static final long serialVersionUID = 1L;
 
@@ -702,6 +765,7 @@ public final class TaskBoard extends JPanel {
 	}
 
 	private void promptRenameColumn() {
+		if (PrivacyDisplayMode.isMasked(project)) return;
 		List<WorkBoardData.Column> columns = visibleColumns();
 		if (columns.isEmpty()) return;
 		Object[] choices = columnChoices();
@@ -716,7 +780,7 @@ public final class TaskBoard extends JPanel {
 
 	/** The entries of the Rename column chooser. */
 	Object[] columnChoices() {
-		return visibleColumns().stream().map(ColumnChoice::new).toArray();
+		return PrivacyDisplayMode.isMasked(project) ? new Object[0] : visibleColumns().stream().map(ColumnChoice::new).toArray();
 	}
 
 	/** One chooser entry, shown by name; columns with the same name stay different entries. */

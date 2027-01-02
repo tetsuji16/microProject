@@ -39,7 +39,7 @@ public final class TaskBoardDialog extends FlatLafDialog {
 		getRootPane().setDefaultButton(close);
 		PopupDialogSupport.bindEscapeToDispose(this);
 		pack();
-		setLocationRelativeTo(owner);
+		com.microproject.ui.dialog.DialogSizing.applyInitialSize(this, new java.awt.Dimension(360, 260), getSize(), owner);
 	}
 
 	/** Shows the task board of the project and returns after the window closes. */
