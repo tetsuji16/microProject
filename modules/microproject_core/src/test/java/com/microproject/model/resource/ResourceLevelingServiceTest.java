@@ -1990,6 +1990,34 @@ class ResourceLevelingServiceTest {
 	}
 
 	@Test
+	void fixedConflictsUseDatedHourlyCapacityAndRequestedRange() throws Exception {
+		Fixture f = fixture();
+		DatedPeriodBookings bookings = datedPeriodBookings(f, 1D);
+		for (Assignment assignment : List.of(bookings.first(), bookings.second())) {
+			NormalTask task = (NormalTask) assignment.getTask();
+			task.setScheduleConstraint(ConstraintType.Kind.MSO, task.getStart());
+		}
+		f.project.recalculate();
+		long morning = bookings.morning(), hour = bookings.hour();
+		assertEquals(morning + hour, bookings.first().getStart());
+		assertEquals(morning + hour, bookings.second().getStart());
+		long[] original = dates((NormalTask) bookings.first().getTask(), (NormalTask) bookings.second().getTask());
+		var service = new ResourceLevelingService();
+		assertTrue(previewAt(service, f, ResourceLevelingService.Sensitivity.DAY).isComplete(), "daily 5h capacity exceeds 1.5h load");
+		var before = new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD, false, true,
+			morning + hour, morning + 2L * hour, false, ResourceLevelingService.Sensitivity.HOUR, false, false);
+		assertTrue(service.preview(f.project, null, before).isComplete(), "60% fits 100% before the cutover");
+		var after = new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD, false, true,
+			morning + 2L * hour, morning + 3L * hour, false, ResourceLevelingService.Sensitivity.HOUR, false, false);
+		var plan = service.preview(f.project, null, after);
+		assertEquals(Set.of(bookings.first().getTask(), bookings.second().getTask()), plan.unresolved().stream()
+			.map(ResourceLevelingService.Conflict::task).collect(Collectors.toSet()), "60% exceeds 50% after the cutover");
+		assertTrue(plan.unresolved().stream().allMatch(conflict -> conflict.reason() == ResourceLevelingService.ConflictReason.FIXED_BY_CONSTRAINT));
+		assertFalse(plan.hasChanges());
+		assertArrayEquals(original, dates((NormalTask) bookings.first().getTask(), (NormalTask) bookings.second().getTask()));
+	}
+
+	@Test
 	void aMovableTaskStillAvoidsFixedTasksThatOverloadTheResource() {
 		Fixture f = fixture();
 		NormalTask movable = task(f.project, "Movable", 1L);

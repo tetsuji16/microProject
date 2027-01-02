@@ -70,6 +70,38 @@ class CriticalChainMovementsTest {
 			project.isGroupDirty(), undo.canUndo(), undo.canRedo());
 	}
 
+	@Test
+	void theProposalReportsTheChainAndBufferThatApplyFixes() throws Exception {
+		project.initialize(false, false);
+		ResourceImpl engineer = pool.newResourceInstance();
+		NormalTask first = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		first.setName("First");
+		first.setDuration(32L * HOUR);
+		NormalTask second = task("Second"), third = task("Third");
+		first.setPriority(900);
+		AssignmentService.getInstance().newAssignment(first, engineer, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, engineer, 1D, 0L, this);
+		DependencyService.getInstance().newDependency(second, third, DependencyType.FS, 0L, this);
+		project.recalculate();
+		undo.clear();
+		var proposal = service.prepareProposal(project, null, settings(false));
+		List<?> before = state();
+
+		var applied = service.movements(project, proposal).applied();
+		assertEquals(applied, service.appliedAnalysis(project, proposal));
+		assertEquals(before, state());
+		// Third joins the chain only once Second has moved behind First: half of 32 + 8 + 8 h.
+		assertEquals(3, applied.criticalTaskIds().size());
+		assertEquals(24L * HOUR, applied.projectBufferMillis());
+		assertEquals(24L * HOUR, applied.projectBuffer().plannedMillis());
+		assertEquals(0L, applied.projectBuffer().consumedMillis());
+
+		service.applyProposal(project, proposal);
+		assertEquals(24L * HOUR, service.findBaseline(project).projectBufferMillis());
+		assertEquals(applied.criticalTaskIds(), service.findBaseline(project).criticalTaskIds());
+		assertThrows(CriticalChainService.StaleProposalException.class, () -> service.appliedAnalysis(project, proposal));
+	}
+
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
 	void movementsEqualTheAppliedDatesAndChangeNothing(boolean splits) throws Exception {
@@ -77,9 +109,9 @@ class CriticalChainMovementsTest {
 		var proposal = service.prepareProposal(project, null, settings(splits));
 		List<?> before = state();
 
-		var movements = service.movements(project, proposal);
+		var movements = service.movements(project, proposal).movements();
 		assertEquals(before, state());
-		assertEquals(movements, service.movements(project, proposal), "a trial leaves the proposal usable");
+		assertEquals(movements, service.movements(project, proposal).movements(), "a trial leaves the proposal usable");
 		assertEquals(0, announced.get());
 
 		var direct = movements.stream().filter(CriticalChainService.Movement::direct).toList();

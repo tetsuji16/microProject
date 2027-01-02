@@ -6,7 +6,7 @@
   [ValidateSet('keytips', 'task-form', 'ribbon-visual')]
   [string[]]$FocusedRibbonMatrix,
   [switch]$JapaneseImeOnly,
-  [ValidateSet('ja', 'en')]
+  [ValidateSet('ja', 'en', 'de')]
   [string]$Locale = 'ja',
   [ValidateSet('1.0', '1.25', '1.5')]
   [string]$Scale = '1.0',
@@ -573,6 +573,17 @@ function New-GuiTestSelectorFile([string]$artifactDirectory, [string[]]$required
   return $selectorFile
 }
 
+function Assert-GermanGuiLocale([string]$directory, [string[]]$selectors) {
+  foreach ($selector in $selectors) {
+    $method = $selector.Split('.')[-1]
+    $receipt = Join-Path $directory "$method.locale"
+    if (-not (Test-Path -LiteralPath $receipt -PathType Leaf) -or
+        (Get-Content -LiteralPath $receipt -Raw) -cne 'de-DE') {
+      throw "Missing or incorrect de-DE locale for $selector"
+    }
+  }
+}
+
 function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests, [switch]$FileSelectors) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
@@ -706,6 +717,14 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   if ($requiredTests) {
     try {
       Assert-ExactGuiTestEvidence $label $resultFiles $requiredTests $invocationStartedUtc
+      if ($label -eq 'german-de-100') {
+        Assert-GermanGuiLocale $guiArtifacts $requiredTests
+        $commit = git rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing German GUI commit.' }
+        [ordered]@{ commit = $commit; locale = 'de-DE'; methods = $requiredTests } |
+          ConvertTo-Json | Set-Content -LiteralPath (Join-Path $guiArtifacts 'german-gate.json') -Encoding utf8
+        Write-Host "Verified German GUI de-DE at $commit ($($requiredTests.Count) methods)"
+      }
     } catch {
       Save-GuiFailureScreenshot $label
       throw
@@ -1105,6 +1124,19 @@ try {
       )
       Invoke-GuiGate 'supplemental-sheet-font-en-100' $sheetFontReferenceArgs 1200 -requiredTests @($sheetFontReferenceTest)
     }
+  }
+
+  # Run once on the stable visual worker, never once per functional shard.
+  if (($StableReleaseGate -and $Suite -eq 'full' -and $Part -ne 'functional') -or
+      ($Suite -eq 'smoke' -and $env:GUI_GERMAN_REFERENCE -eq 'true')) {
+    $germanTests = @(
+      'com.microproject.ui.frame.GermanCoreLocalizationGuiAcceptanceTest.germanCoreViewsAndDialogsDisplayTranslatedLabels',
+      'com.microproject.ui.frame.GermanInvalidInputGuiAcceptanceTest.germanDateAndDurationValidationDialogsShowAcceptedExamples',
+      'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels'
+    )
+    $germanArgs = @(':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+      '-PguiTestLocale=de', '-PguiTestUiScale=1.0', '-PguiTestSuite=full')
+    Invoke-GuiGate 'german-de-100' $germanArgs 1200 -requiredTests $germanTests -FileSelectors
   }
 
   if ($Suite -in @('full', 'visual') -and $Part -ne 'functional') {

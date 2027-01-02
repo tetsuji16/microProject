@@ -350,7 +350,7 @@ public final class TaskSheetScheduleWorkflow {
 		});
 	}
 
-	private static void applyDurationMutation(NormalTask task, long duration) {
+	static void applyDurationMutation(NormalTask task, long duration) {
 		if (task.isWbsParent()) {
 			task.getSummaryEnvelope().setManualDuration(Duration.millis(duration));
 			return;

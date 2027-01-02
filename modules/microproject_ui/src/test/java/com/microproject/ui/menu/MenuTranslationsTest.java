@@ -17,7 +17,7 @@ import java.util.ResourceBundle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class MenuTranslationsTest {
 	private static PropertyResourceBundle read(String suffix) throws IOException {
@@ -29,8 +29,7 @@ class MenuTranslationsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja",
-		"kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh_TW" })
+	@MethodSource("com.microproject.i18n.ClientTranslationCheck#languages")
 	void menuTextIsPresentWithoutParentFallback(String language) throws IOException {
 		var base = read("");
 		var translated = read("_" + language);
@@ -44,8 +43,7 @@ class MenuTranslationsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja",
-		"kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh-CN", "zh-TW" })
+	@MethodSource("com.microproject.i18n.ClientTranslationCheck#languageTags")
 	void projectTabIsDistinctFromFileAndTaskEvenWithRegionalOverrides(String tag) {
 		var menus = ResourceBundle.getBundle("com.microproject.ui.menu.menu", Locale.forLanguageTag(tag));
 		String project = menus.getString("ProjectRibbonTask.title").strip();

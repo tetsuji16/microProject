@@ -494,7 +494,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		readControls();
 		CriticalChainService.Analysis analysis;
 		try {
-			analysis = session.preview(selected, workingSettings);
+			analysis = session.previewAsApplied(selected, workingSettings);
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
@@ -766,6 +766,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			if (!settings.isEnabled()) return service.preview(project, scope, settings);
 			proposal = service.prepareProposal(project, scope, settings);
 			return proposal.analysis();
+		}
+
+		/** Like preview, but a Critical Chain result carries the chain and buffers that applying it will fix. */
+		CriticalChainService.Analysis previewAsApplied(List<Resource> scope, CriticalChainService.Settings settings) {
+			var analysis = preview(scope, settings);
+			return proposal == null ? analysis : service.appliedAnalysis(project, proposal);
 		}
 
 		/**

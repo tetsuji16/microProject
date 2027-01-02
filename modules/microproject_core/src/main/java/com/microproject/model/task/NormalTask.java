@@ -488,6 +488,32 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		setDuration(duration);
 	}
 
+	@Override
+	public void setRemainingDuration(long remainingDuration) {
+		long remaining = DateTime.closestDate(Duration.millis(remainingDuration));
+		if (remaining <= getDurationMillis() - Duration.millis(getActualDuration()) || isWbsParent() || getProject() == null) {
+			super.setRemainingDuration(remainingDuration);
+			return;
+		}
+		// More is left than before: the task takes longer, and what has been done stays.
+		long done = Duration.millis(getActualDuration());
+		long started = getActualStart();
+		if (getPercentComplete() >= 1D)
+			setPercentComplete(0D);
+		TaskSheetScheduleWorkflow.applyDurationMutation(this,
+			Duration.useTimeUnitOfInNone(done + remaining, getDuration()));
+		// The stand-in assignment of a manual task may end before the task does and is then not lengthened with it.
+		if (isManuallyScheduled() && !hasRealAssignments()) {
+			for (Association association : getAssignments())
+				((Assignment) association).adjustRemainingDuration(remaining, false);
+		}
+		// A new duration alone keeps what has been done only for some tasks.
+		if (Duration.millis(getActualDuration()) != done)
+			setPercentComplete((double) done / (done + remaining));
+		if (started != 0L && done != 0L && getActualStart() != started)
+			setActualStart(started);
+	}
+
 	private void applyDurationToCurrentDates(long duration) {
 		if (duration == 0) {
 			if (isFinishAnchored())

@@ -127,6 +127,122 @@ class CcpmLevelingPanelTest {
 	}
 
 	@Test
+	void theComparisonShowsCurrentAndProposedDatesAndTheirTotals() throws Exception {
+		var project = sharedResource();
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			((AbstractButton) named(panel, "ccpm.leveling.changedOnly")).doClick();
+			var table = table(panel);
+			// 8 h days (8-12, 13-17), Mon-Fri, start Mon 2026-12-21. First (32 h, priority 900) keeps Mon-Thu.
+			// Second (8 h, same resource) moves from Mon 21 to Fri 25; Third follows it from Tue 22 to Mon 28.
+			String[][] dates = {
+				{ "First", "2026-12-21T08", "2026-12-24T17", "2026-12-21T08", "2026-12-24T17" },
+				{ "Second", "2026-12-21T08", "2026-12-21T17", "2026-12-25T08", "2026-12-25T17" },
+				{ "Third", "2026-12-22T08", "2026-12-22T17", "2026-12-28T08", "2026-12-28T17" } };
+			assertEquals(dates.length, table.getRowCount());
+			for (int row = 0; row < dates.length; row++) {
+				assertTrue(table.getValueAt(row, 0).toString().endsWith(dates[row][0]));
+				for (int column = 1; column <= 4; column++)
+					assertEquals(dateTime(dates[row][column]), table.getValueAt(row, column), dates[row][0] + " " + column);
+			}
+			// Both moved tasks finish four working days later: 22, 23, 24, 25 and 23, 24, 25, 28.
+			assertEquals("", table.getValueAt(0, 5));
+			assertEquals("+" + UsabilityStrings.ccpmDuration(32 * HOUR), table.getValueAt(1, 5));
+			assertEquals("+" + UsabilityStrings.ccpmDuration(32 * HOUR), table.getValueAt(2, 5));
+			// Two tasks change and only Second has to give way. The finish moves from Thu 24 to Mon 28
+			// (25 and 28 = 16 h). The buffer is half of the 32 + 8 + 8 h chain, Third included.
+			assertEquals(java.text.MessageFormat.format(CcpmLevelingPanel.text("summary"), 2L, 1, 0,
+				"+" + UsabilityStrings.ccpmDuration(16 * HOUR), 0, UsabilityStrings.ccpmDuration(24 * HOUR)), summary(panel));
+			button(panel, "apply").doClick();
+			assertEquals(24 * HOUR, service.findBaseline(project).projectBufferMillis());
+			assertTrue(result(panel).contains(java.text.MessageFormat.format(UsabilityStrings.text("ccpm.applied.buffer"),
+				UsabilityStrings.ccpmDuration(24 * HOUR))), result(panel));
+		});
+	}
+
+	@Test
+	void aResourceThatBothDelaysAndStaysInConflictIsNamedOnce() throws Exception {
+		var project = project();
+		var resource = project.getResourcePool().newResourceInstance();
+		resource.setName("Shared");
+		resource.setBookingTypeKind(BookingType.Kind.COMMITTED);
+		// Nobody is available from Tuesday on, so the later task is moved and still cannot be placed.
+		((com.microproject.model.availability.Availability) resource.getAvailabilityTable()
+			.newValueObject(Instant.parse("2026-12-22T00:00:00Z").toEpochMilli())).setMaximumUnits(0D);
+		var first = task(project, "First", 8);
+		first.setPriority(900);
+		var second = task(project, "Second", 8);
+		AssignmentService.getInstance().newAssignment(first, resource, 1.0, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, resource, 1.0, 0L, this);
+		project.recalculate();
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			var table = table(panel);
+			assertEquals(1, table.getRowCount());
+			assertTrue(table.getValueAt(0, 9).toString().contains(
+				UsabilityStrings.conflictReason(com.microproject.model.resource.ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY)));
+			assertEquals("Shared", table.getValueAt(0, 7));
+		});
+	}
+
+	@Test
+	void cancellingTheComparisonKeepsTheEnteredValuesAndChangesNothing() throws Exception {
+		var project = sharedResource();
+		var second = (NormalTask) project.getTaskList().get(1);
+		second.setDuration(16 * HOUR);
+		second.setPriority(700);
+		project.recalculate();
+		undo(project).discardAllEdits();
+		var dates = dates(project);
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			button(panel, "cancel").doClick();
+			assertFalse(panel.isVisible());
+			assertEquals(0, table(panel).getRowCount());
+			assertEquals(List.of(32 * HOUR, 16 * HOUR, 8 * HOUR), durations(project));
+			assertEquals(700, second.getPriority());
+			assertEquals(dates, dates(project));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertFalse(undo(project).canUndo());
+			assertNull(service.findBaseline(project));
+			button(panel, "apply").doClick();
+			assertEquals(0, applied, "the cancelled proposal is gone");
+			assertNull(service.findBaseline(project));
+		});
+	}
+
+	@Test
+	void changingAnAssignmentWhileTheComparisonIsOpenRefusesTheOldProposal() throws Exception {
+		var project = sharedResource();
+		var spare = project.getResourcePool().newResourceInstance();
+		spare.setName("Spare");
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			assertEquals(2, table(panel).getRowCount());
+			var third = (NormalTask) project.getTaskList().get(2);
+			AssignmentService.getInstance().newAssignment(third, spare, 1.0, 0L, this);
+			project.recalculate();
+			undo(project).discardAllEdits();
+			var dates = dates(project);
+			button(panel, "apply").doClick();
+			assertFalse(button(panel, "apply").isEnabled());
+			assertEquals(CcpmLevelingPanel.text("stale"), summary(panel));
+			assertEquals(0, table(panel).getRowCount());
+			assertEquals(dates, dates(project));
+			assertNull(service.findBaseline(project));
+			assertFalse(undo(project).canUndo());
+			assertEquals(0, applied);
+		});
+	}
+
+	@Test
 	void aDocumentChangeDisablesApplyAndNothingIsApplied() throws Exception {
 		var project = sharedResource();
 		onEdt(() -> {
@@ -336,6 +452,10 @@ class CcpmLevelingPanelTest {
 			table.setValueAt(Boolean.TRUE, 1, 4);
 			assertTrue(button(panel, "apply").isEnabled(), "an excluded task's value no longer counts");
 			assertEquals(CcpmLevelingPanel.text("shorten.reason.EXCLUDED"), table.getValueAt(1, 5));
+			assertEquals(days(project, 2), table.getValueAt(0, 3), "6 days to 4");
+			assertEquals("", table.getValueAt(1, 3), "nothing is taken out of an excluded task");
+			assertEquals("", table.getValueAt(2, 3), "nor out of a milestone");
+			assertEquals("", table.getValueAt(3, 3), "nor out of a started task");
 			assertFalse(table.isCellEditable(1, 2));
 			assertEquals(days(project, 9), table.getValueAt(1, 2));
 
@@ -418,13 +538,14 @@ class CcpmLevelingPanelTest {
 			button(panel, "apply").doClick();
 			var fixed = service.findBaseline(project);
 			assertEquals(60 * HOUR, fixed.projectBufferMillis(), "7.5 days of buffer on the fixed 15");
-			var due = project.getEffectiveWorkCalendar().add(fixed.projectFinishMillis(), fixed.projectBufferMillis(), true);
 			panel.preview();
 			perTask(panel);
 			table(panel).setValueAt("4d", 0, 2);
-			// 13 working days and 1 of buffer against the 15 and 7.5 promised.
+			// Promised: 15 days from Mon 2026-12-21 end Fri 01-08, then 7.5 buffer days end Wed 01-20 12:00.
+			// Proposed: 13 days end Wed 01-06, plus 1 buffer day (half of the 2 taken out) Thu 01-07 17:00.
+			// Between them: 8 (Fri 8) + 40 (11-15) + 16 (18, 19) + 4 (20) = 68 h = 8.5 days earlier.
 			assertTrue(summary(panel).endsWith(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.due"),
-				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(due), "−"
+				dateTime("2027-01-20T12"), "−"
 					+ CcpmShorteningTrial.format(project, 68 * HOUR, com.microproject.datatype.TimeUnit.DAYS))), summary(panel));
 
 			var link = (com.microproject.model.dependency.Dependency)
@@ -447,14 +568,12 @@ class CcpmLevelingPanelTest {
 			perTask(panel);
 			table(panel).setValueAt("4d", 0, 2);
 			button(panel, "apply").doClick();
-			var baseline = service.findBaseline(project);
-			assertTrue(baseline.projectBufferMillis() > 0L);
-			var promised = project.getEffectiveWorkCalendar().add(baseline.projectFinishMillis(),
-				baseline.projectBufferMillis(), true);
+			assertEquals(8 * HOUR, service.findBaseline(project).projectBufferMillis(), "half of the 2 days taken out");
 			panel.preview();
 			perTask(panel);
+			// 4 + 9 = 13 days from Mon 2026-12-21 end Wed 01-06; the 1 buffer day ends Thu 01-07 17:00.
 			assertTrue(summary(panel).endsWith(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.due"),
-				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(promised), CcpmLevelingPanel.text("none"))),
+				dateTime("2027-01-07T17"), CcpmLevelingPanel.text("none"))),
 				summary(panel));
 		});
 	}
@@ -503,6 +622,11 @@ class CcpmLevelingPanelTest {
 	private static void perTask(Container panel) {
 		((AbstractButton) named(panel, "ccpm.leveling.shorten")).doClick();
 		mode(panel).setSelectedIndex(2);
+	}
+
+	/** A schedule value, e.g. "2027-01-20T12", as the table shows it. */
+	private static String dateTime(String hour) {
+		return com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(Instant.parse(hour + ":00:00Z").toEpochMilli());
 	}
 
 	private static String days(Project project, long days) {
