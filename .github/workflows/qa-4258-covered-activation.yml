@@ -1,0 +1,54 @@
+name: QA 4258 covered activation (do not merge)
+on:
+  push:
+    branches: ['qa/4258-covered-click-evidence']
+permissions:
+  contents: read
+jobs:
+  verify-covered-activation:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '583007cd5fae219166b2fa5cb90df1596be01fe0'
+          persist-credentials: false
+      - name: Verify exact candidate
+        shell: pwsh
+        run: |
+          $actual = git rev-parse HEAD
+          Write-Host $actual
+          if ($actual -ne '583007cd5fae219166b2fa5cb90df1596be01fe0') { throw 'Unexpected source SHA' }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Resolve dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Build desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Covered old click and corrected physical activation
+        shell: pwsh
+        run: .\.github\scripts\run-gui-acceptance.ps1 -TestFilter 'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.robotViewChangesKeepTheChosenDividerForEveryLowerPaneAndDocument' -Locale ja -Scale 1.0
+      - name: Verify positive control and repaired route in exact XML
+        shell: pwsh
+        run: |
+          $p = Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter '*TaskInformationRibbonGuiAcceptanceTest.xml' -Recurse | Select-Object -First 1
+          if (-not $p) { throw 'No exact JUnit evidence' }
+          $raw = Get-Content $p.FullName -Raw
+          [xml]$xml = $raw
+          $case = @($xml.testsuite.testcase | Where-Object {$_.name -like 'robotViewChangesKeepTheChosenDividerForEveryLowerPaneAndDocument*'})
+          if ($case.Count -ne 1 -or $case[0].failure -or $case[0].error -or $case[0].skipped) { throw 'Wrong test result' }
+          if ($raw -notmatch '#4258 old covered click[^\r\n]*active=second' -or $raw -notmatch '#4258 semantic caption click[^\r\n]*active=first') { throw 'Missing physical route evidence' }
+          ($raw -split '\r?\n' | Select-String '#4258')
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mp4258-covered-activation-evidence
+          if-no-files-found: warn
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
