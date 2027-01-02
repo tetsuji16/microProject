@@ -187,6 +187,7 @@ import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.i18n.Messages;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiTimeoutDiagnostics;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.testsupport.RibbonGuiButton;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
@@ -3882,10 +3883,19 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		showGantt(robot);
 		assertUpperRowsVisible("second document, Gantt", otherChosen);
 
+		// The platform cascades new windows, so the second one can lie over the first title bar. Put it there every
+		// time: a click at the first window's corner alone would then reach the second window (#4258).
+		MainRibbonFrame second = window;
+		SwingUtilities.invokeAndWait(() -> second.setLocation(first.getLocation()));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> second.getLocationOnScreen().equals(first.getLocationOnScreen())),
+			"the second window did not move over the first title bar");
 		window = first;
-		activateWindow(robot, window);
-		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getProject() == project,
-			"the first document did not become active again");
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(first, first.getContentPane(), robot, false,
+			"first document after using the second");
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> manager.getCurrentFrame() == frame),
+			"the first document did not become active again", () -> "; current document window="
+				+ SwingUtilities.getWindowAncestor(manager.getCurrentFrame()) + ", expected=" + first
+				+ ", pointer=" + java.awt.MouseInfo.getPointerInfo().getLocation() + GuiTimeoutDiagnostics.describe(manager.getJobQueue()));
 		assertUpperRowsVisible("first document after using the second", chosen);
 		showResourceSheet(robot);
 		assertUpperRowsVisible("first document, Resource Sheet", chosen);

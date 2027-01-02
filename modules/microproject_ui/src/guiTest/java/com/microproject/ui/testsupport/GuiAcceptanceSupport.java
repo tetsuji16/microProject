@@ -251,7 +251,7 @@ public final class GuiAcceptanceSupport {
 		} catch (AssertionError notReady) {
 			throw new AssertionError(notReady.getMessage() + "; activation click at " + activationPoint + ", "
 				+ TimeUnit.NANOSECONDS.toMillis(sincePreviousClick) + " ms after the previous one, window bounds "
-				+ boundsBeforeClick + " -> " + window.getBounds(), notReady);
+				+ boundsBeforeClick + " -> " + window.getBounds() + ", showing: " + GuiTimeoutDiagnostics.windows(), notReady);
 		}
 	}
 
