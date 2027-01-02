@@ -57,6 +57,12 @@ final class LocalPdfFonts extends DefaultFontMapper {
 		files.sort(Comparator.comparingInt(LocalPdfFonts::priority).thenComparing(Path::toString));
 	}
 
+	/** A caller-supplied physical catalogue, independent of the system font paths. */
+	LocalPdfFonts(List<Path> fontFiles) {
+		files.addAll(fontFiles);
+		files.sort(Comparator.comparingInt(LocalPdfFonts::priority).thenComparing(Path::toString));
+	}
+
 	private void scan(Path root) {
 		if (!Files.isDirectory(root)) return;
 		try (var paths = Files.walk(root, 8)) {

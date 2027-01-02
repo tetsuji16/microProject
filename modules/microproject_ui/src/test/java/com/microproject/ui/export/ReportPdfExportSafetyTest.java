@@ -50,6 +50,42 @@ class ReportPdfExportSafetyTest {
 	}
 
 	@Test
+	void assignedUnicodeWithoutAnAvailablePhysicalGlyphRefusesPdfUsingTheSameWorkingCatalogue() throws Exception {
+		int omega = 0x03a9;
+		assertTrue(Character.isDefined(omega));
+		Path fixture = directory.resolve("ascii-fixture.ttf");
+		try (var input = getClass().getResourceAsStream("fonts/ascii-fixture.ttf")) {
+			assertNotNull(input);
+			Files.copy(input, fixture);
+		}
+		var font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, fixture.toFile());
+		assertTrue(font.canDisplay('A'));
+		assertFalse(font.canDisplay(omega));
+		var writer = new PageablePdfWriter(java.io.FileOutputStream::new, () -> new LocalPdfFonts(List.of(fixture)));
+		Path target = directory.resolve("defined.pdf");
+		writer.write(new GraphPageable(new ReportPrintable(asciiModel("A")), false), target.toFile(), ignored -> { });
+		try (var reader = new PdfReader(Files.readAllBytes(target))) {
+			assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("A"));
+		}
+		byte[] original = Files.readAllBytes(target);
+		var report = new GraphPageable(new ReportPrintable(asciiModel("A\u03a9")), false);
+		var failure = assertThrows(UnsupportedReportPdfGlyph.class,
+			() -> writer.write(report, target.toFile(), ignored -> { }));
+		assertEquals("Report PDF font cannot render U+03A9", failure.getMessage());
+		assertArrayEquals(original, Files.readAllBytes(target));
+		Path absent = directory.resolve("defined-new.pdf");
+		assertThrows(UnsupportedReportPdfGlyph.class, () -> writer.write(report, absent.toFile(), ignored -> { }));
+		assertFalse(Files.exists(absent));
+		try (var files = Files.list(directory)) { assertEquals(java.util.Set.of(fixture, target), new java.util.HashSet<>(files.toList())); }
+	}
+
+	private static ReportModel asciiModel(String title) {
+		Field first = new Field(); first.setId("Field.name"); first.setName("Name"); first.setColumnWidth(300);
+		return new ReportModel(title,List.of(first),List.of(List.of("A")),new int[]{300},-1,
+			java.util.Collections.singletonList(null),"Project",false,false,true,List.of("Name"),List.of(),Locale.US);
+	}
+
+	@Test
 	void multilingualReportPreservesHeadersAndValues() throws Exception {
 		var headers = List.of("날짜", "工时", "Date", "日付", "Datum");
 		var values = List.of("실제 비용", "实际成本", "1 234,50 ₽", "実績費用", "Ist-Kosten");
