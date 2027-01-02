@@ -226,7 +226,7 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 	protected void fireEvents(Object source, List<CacheEvent> nodeEvents, List<CacheEvent> edgeEvents) {
         if (nodeEvents.size()>0||edgeEvents.size()>0)
 	    for (VisibleNodes element : visibleElements)
-	        element.fireGraphicNodesCompositeEvent(source,nodeEvents,edgeEvents);
+	        if (visibleElements.contains(element)) element.fireGraphicNodesCompositeEvent(source,nodeEvents,edgeEvents);
 	}
 	public void fireEvents(Object source, VisibleNodes nodes) {
 		// Detach pending updates before calling listeners: a listener may close its
@@ -237,7 +237,9 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 			nodes.fireGraphicNodesCompositeEvent(source, nodeEvents, edgeEvents);
 	}
 	public void fireEvents(Object source) {
-		for (VisibleNodes view : visibleElements)
-			fireEvents(source, view);
+		for (VisibleNodes view : visibleElements) {
+			// An earlier callback may have unbound a later view from this snapshot.
+			if (visibleElements.contains(view)) fireEvents(source, view);
+		}
 	}
 }
