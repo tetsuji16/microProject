@@ -104,6 +104,7 @@ final class ViewCommandActions {
 			DocumentFrame frame = manager.getCurrentFrame();
 			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
+			com.microproject.ui.view.views.ProjectsDialog.refreshVisibleOverview();
 			frame.refreshNamedReportDisplay();
 			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();

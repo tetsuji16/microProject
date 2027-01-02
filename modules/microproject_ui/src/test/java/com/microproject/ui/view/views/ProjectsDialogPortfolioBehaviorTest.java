@@ -99,7 +99,12 @@ class ProjectsDialogPortfolioBehaviorTest {
 		HeadlessDialogPanels.set(dialog, "graphicManager", graphicManager);
 
 		AtomicReference<ProjectView> contentReference = new AtomicReference<>();
-		SwingUtilities.invokeAndWait(() -> contentReference.set((ProjectView) dialog.createContentPanel()));
+		SwingUtilities.invokeAndWait(() -> {
+			var tabs = (javax.swing.JTabbedPane) dialog.createContentPanel();
+			contentReference.set((ProjectView) tabs.getSelectedComponent());
+			tabs.setSelectedIndex(1);
+			assertTrue(tabs.getSelectedComponent() instanceof PortfolioOverview);
+		});
 		ProjectView content = contentReference.get();
 		projectView = content;
 

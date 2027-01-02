@@ -39,9 +39,11 @@ public class ProjectsDialog extends AbstractDialog {
 	private static ProjectsDialog instance = null;
 	private GraphicManager graphicManager = null;
 	private ProjectView projectView;
+	private transient PortfolioOverview overview;
 
 	public static void show(GraphicManager graphicManager) {
-		if (instance == null) {
+		if (instance == null || !instance.isDisplayable() || instance.graphicManager != graphicManager) {
+			if (instance != null) instance.dispose();
 			instance = new ProjectsDialog(graphicManager);
 			instance.setPreferredSize(new Dimension(800, 250));
 			instance.pack();
@@ -49,6 +51,20 @@ public class ProjectsDialog extends AbstractDialog {
 		}
 		instance.setLocationRelativeTo(graphicManager.getFrame());
 		instance.setVisible(true);
+	}
+
+	/** A modeless overview must never retain the unmasked names after the document's privacy command. */
+	public static void refreshVisibleOverview() {
+		if (instance != null && instance.overview != null && instance.overview.isShowing())
+			instance.overview.refresh();
+	}
+
+	@Override public void dispose() {
+		if (projectView != null) {
+			projectView.cleanUp();
+			projectView = null;
+		}
+		super.dispose();
 	}
 
 	private ProjectsDialog(GraphicManager graphicManager) {
@@ -60,7 +76,15 @@ public class ProjectsDialog extends AbstractDialog {
 	public JComponent createContentPanel() {
 		Portfolio portfolio = graphicManager.getProjectFactory().getPortfolio();
 		projectView = new ProjectView(portfolio.getNodeModel(), portfolio);
-		return projectView;
+		overview = new PortfolioOverview(portfolio);
+		var tabs = new javax.swing.JTabbedPane();
+		tabs.addTab(Messages.getString("File.projects"), projectView);
+		tabs.addTab(PortfolioOverview.text("title"), overview);
+		overview.addHierarchyListener(e -> {
+			if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && overview.isShowing())
+				overview.refresh();
+		});
+		return tabs;
 	}
 
 	@Override
