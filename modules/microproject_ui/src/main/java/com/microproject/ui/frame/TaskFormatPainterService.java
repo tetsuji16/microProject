@@ -123,7 +123,7 @@ final class TaskFormatPainterService {
 						for (Task task : states.keySet()) project.fireUpdateEvent(TaskFormatPainterService.class, task);
 						committed.run();
 					}
-				});
+				}, Project.modelRestoreBoundary(List.of(project)));
 				pending = project.commitEventBatch(mutation, true);
 			} catch (ModelTransaction.ModelTransactionException failure) {
 				try { project.endEventBatch(false); }

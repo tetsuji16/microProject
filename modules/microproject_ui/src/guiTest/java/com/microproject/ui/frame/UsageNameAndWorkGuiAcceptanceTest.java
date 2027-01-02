@@ -92,6 +92,11 @@ class UsageNameAndWorkGuiAcceptanceTest {
 		long intendedFinish = worker.getEnd();
 		long duration = task.getDurationMillis(), total = task.getWork(null);
 		boolean client = com.microproject.util.Environment.isClientSide(), batch = com.microproject.util.Environment.isBatchMode();
+		var calendarOption = com.microproject.options.CalendarOption.getInstance();
+		boolean showTime = calendarOption.isShowTimeInDates();
+		// The normal control enters an exact timestamp rather than a day-only value.
+		// Day-only finish admission is tracked separately in #4338.
+		calendarOption.setShowTimeInDates(true);
 		com.microproject.util.Environment.setClientSide(true);
 		com.microproject.util.Environment.setBatchMode(false);
 		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
@@ -176,9 +181,19 @@ class UsageNameAndWorkGuiAcceptanceTest {
 			assertEquals(before, onEdt(() -> assignmentFinishState(workers)));
 			assertFalse(onEdt(project::needsSaving)); assertFalse(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
 			click(app.robot(), cell);
+			assertTrue(intendedFinish > worker.actualStartForFinishEntry());
+			System.out.println("valid finish start=" + java.time.Instant.ofEpochMilli(worker.actualStartForFinishEntry())
+				+ " intended=" + java.time.Instant.ofEpochMilli(intendedFinish));
 			pasteFinish(app, viaRibbon, intendedFinish);
-			GuiAcceptanceSupport.await(() -> onEdt(() -> worker.getActualFinish() > 0L),
-				"valid completion must succeed through the same cell");
+			try {
+				GuiAcceptanceSupport.await(() -> onEdt(() -> worker.getActualFinish() == intendedFinish),
+					"valid completion must preserve the explicitly entered finish through the same cell");
+			} catch (AssertionError failure) {
+				System.err.println("valid finish current state=" + onEdt(() -> assignmentFinishState(workers))
+					+ " showing windows=" + onEdt(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+						.filter(java.awt.Window::isShowing).map(w -> w.getClass().getSimpleName() + ": " + w.getBounds()).toList()));
+				throw failure;
+			}
 			assertEquals(work, onEdt(() -> workers.stream().map(a -> a.getWork(null)).toList()));
 			assertEquals(total, onEdt(() -> task.getWork(null)));
 			assertTrue(onEdt(project::needsSaving));
@@ -196,6 +211,7 @@ class UsageNameAndWorkGuiAcceptanceTest {
 
 		} finally {
 			com.microproject.util.Alert.setPresenter(null);
+			calendarOption.setShowTimeInDates(showTime);
 			com.microproject.util.Environment.setClientSide(client);
 			com.microproject.util.Environment.setBatchMode(batch);
 		}
@@ -207,8 +223,12 @@ class UsageNameAndWorkGuiAcceptanceTest {
 	}
 
 	private static void pasteFinish(GuiProjectWindow app, boolean viaRibbon, long instant) throws Exception {
-		var clipboard = new java.awt.datatransfer.StringSelection(com.microproject.options.EditOption.getInstance()
-			.getShortDateFormat().format(new java.util.Date(instant)));
+		var format = com.microproject.options.EditOption.getInstance().getDateFormat();
+		String text = format.format(new java.util.Date(instant));
+		var parsed = com.microproject.util.YearlessDateInputParser.parse(text, format, null);
+		assertEquals(instant, parsed.getTime(), "test clipboard text must preserve the entered timestamp");
+		System.out.println("actual-finish paste text=" + text + " parsed=" + parsed.toInstant());
+		var clipboard = new java.awt.datatransfer.StringSelection(text);
 		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(clipboard, null);
 		if (viaRibbon)
 			click(app.robot(), screenBounds(RibbonGuiSupport.findVisibleOrExpand(app.robot(), app.window(), "RibbonPaste")));

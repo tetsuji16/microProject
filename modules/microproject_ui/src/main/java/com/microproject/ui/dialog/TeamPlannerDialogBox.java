@@ -340,6 +340,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private final Project project;
 		private final TeamPlannerViewSettings settings;
 		private final Runnable selectionListener;
+		private final java.util.function.BiConsumer<java.awt.Component, String> dragWarning;
 		private Runnable geometryListener = () -> { };
 		private Runnable reloadListener = () -> { };
 		private final Set<Task> selection = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -370,9 +371,17 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private Point dragPoint;
 
 		TeamPlannerCanvas(Project project, TeamPlannerViewSettings settings, Runnable selectionListener) {
+			this(project, settings, selectionListener, (parent, message) ->
+				javax.swing.JOptionPane.showMessageDialog(parent, message, UsabilityStrings.text("team.title"),
+					javax.swing.JOptionPane.WARNING_MESSAGE));
+		}
+
+		TeamPlannerCanvas(Project project, TeamPlannerViewSettings settings, Runnable selectionListener,
+				java.util.function.BiConsumer<java.awt.Component, String> dragWarning) {
 			this.project = project;
 			this.settings = settings;
 			this.selectionListener = selectionListener;
+			this.dragWarning = java.util.Objects.requireNonNull(dragWarning);
 			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
 			setOpaque(true);
 		setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
@@ -885,8 +894,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			try {
 				service.applyDrag(dragged.assignment(), target, newStart, settings.isPreventOverallocation(), this);
 			} catch (IllegalArgumentException ex) {
-				javax.swing.JOptionPane.showMessageDialog(this, ex.getMessage(), UsabilityStrings.text("team.title"),
-					javax.swing.JOptionPane.WARNING_MESSAGE);
+				dragWarning.accept(this, ex.getMessage());
 			}
 		}
 
