@@ -1,0 +1,51 @@
+name: QA only combined #4290 and #4261 exact
+on:
+  push:
+    branches: ['qa/4290-4261-combined-3332f970']
+    paths: ['.github/workflows/qa-4290-4261-combined.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '3332f970f6003f3d6f663131cda17954c8aa9b7f'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact combined tree, no push
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = '3332f970f6003f3d6f663131cda17954c8aa9b7f'
+          git cat-file -e '3459dd481d6c801c4a4d84691f7df30c7815accc^{commit}'
+          git -c user.name=QA -c user.email=qa@example.invalid merge --no-commit --no-ff '3459dd481d6c801c4a4d84691f7df30c7815accc'
+          git status --short
+          git write-tree
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Combined product-path regression suite
+        shell: bash
+        run: |
+          set -euxo pipefail
+          bash gradlew :microproject_core:test --tests '*ResourceLevelingServiceTest' --tests '*TeamPlannerServiceTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC -PtestLanguage=en -PtestCountry=US --console=plain
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          files=list(pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*.xml'))
+          assert len(files)==2, files
+          expected={'ResourceLevelingServiceTest': ['unassignedPlaceholderHasNoLevelingCapacity','realResourceWithUnassignedNameIsStillLeveled','fixedTasksThatOverloadAResourceStayUnresolvedAndKeepTheirDates','fixedConflictsUseDatedHourlyCapacityAndRequestedRange','aMovableTaskStillAvoidsFixedTasksThatOverloadTheResource','fixedTasksOfTwoDocumentsWithTheSameUniqueIdAreBothUnresolved'], 'TeamPlannerServiceTest':['unassignedTasksAreNeverOverallocatedAcrossDocumentsAndParallelWork','emptyRealResourceWithTheUnassignedNameStillChecksAProposedAssignment','realResourceWithTheUnassignedNameIsStillCheckedForOverload']}
+          for path in files:
+              root=ET.parse(path).getroot()
+              name=root.attrib['name'].split('.')[-1]
+              assert name in expected, name
+              assert int(root.attrib['tests'])>0 and all(int(root.attrib.get(k,0))==0 for k in ['failures','errors','skipped']),root.attrib
+              names=[x.attrib['name'] for x in root.findall('testcase')]
+              for method in expected[name]:
+                  assert any(n.startswith(method) for n in names),(name,method,names)
+              print(name,root.attrib['tests'],'passed, skip0',expected[name])
+          PY
