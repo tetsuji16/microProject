@@ -551,6 +551,86 @@ class DocumentAdmissionTest {
 		}
 	}
 
+	/** An invalid-link observer belongs to the commit, not to the provisional rebind before its inverse is recorded. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void circularLinkWarningOccursOnlyAfterSuccessfulAdmission(boolean throwAfterCommit) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var portfolio = factory.getPortfolio();
+		Project peer = activePeer("warning peer", 9312L);
+		NormalTask local = peer.createScriptedTask(); local.setUniqueId(93202L);
+		Project candidate;
+		try (var admission = DocumentAdmission.begin()) { candidate = admission.accept(read()); }
+		candidate.setUniqueId(9311L); candidate.setFileName("C:/plans/" + name + ".mpo");
+		NormalTask real = candidate.createScriptedTask(); real.setUniqueId(93201L);
+		var placeholder = externalPlaceholder(peer, candidate, real);
+		var edge = externalLink(placeholder, local);
+		var reverse = externalLink(local, real); // only the proposed resolved edge would complete this cycle
+		var candidateResource = candidate.getResourcePool().getResourceList().getFirst();
+		var peerResource = peer.getResourcePool().newResourceInstance();
+		peerResource.setName("peer resource"); peerResource.setUniqueId(candidateResource.getUniqueId());
+		var assignments = com.microproject.model.assignment.AssignmentService.getInstance();
+		assignments.newAssignment(local, peerResource, 1D, 0L, this, false);
+		assignments.newAssignment(real, candidateResource, 1D, 0L, this, false);
+		peer.setSharedResourcePoolFile(candidate.getFileName());
+		peer.setSharedResourcePoolProjectId(candidate.getUniqueId());
+		peer.setResourcePoolTakesPrecedence(true);
+		peer.initialize(false, false); candidate.initialize(false, false);
+		assertTrue(factory.addProject(peer, false, false));
+		assertFalse(edge.isDisabled());
+		var warnings = new java.util.concurrent.atomic.AtomicInteger();
+		var creates = new java.util.concurrent.atomic.AtomicInteger();
+		var observer = new IllegalStateException("postcommit circular warning observer");
+		portfolio.getObjectEventManager().addListener(event -> {
+			if (event.isCreate() && event.getObject() == candidate) creates.incrementAndGet();
+		});
+		com.microproject.model.dependency.DependencyWarningNotifications.setCircularLinkWarningHandler(message -> {
+			warnings.incrementAndGet();
+			assertNotNull(portfolio.exactAttachedProjectNode(candidate), "warning sees a committed document");
+			if (throwAfterCommit) throw observer;
+		});
+		var hook = com.microproject.model.resource.SharedResourcePoolService.class
+			.getDeclaredMethod("failAfterFirstRewireForTest", Runnable.class);
+		hook.setAccessible(true);
+		try {
+			if (throwAfterCommit) {
+				assertSame(observer, assertThrows(IllegalStateException.class,
+					() -> factory.addProject(candidate, false, false)));
+			} else {
+				var refused = new IllegalStateException("relink refused after invalid link");
+				hook.invoke(null, (Runnable) () -> {
+					assertSame(real, edge.getPredecessor());
+					assertTrue(edge.isDisabled());
+					assertEquals(0, warnings.get(), "provisional rebind does not warn");
+					throw refused;
+				});
+				assertSame(refused, assertThrows(IllegalStateException.class,
+					() -> factory.addProject(candidate, false, false)));
+				hook.invoke(null, (Object) null);
+				assertEquals(0, warnings.get(), "failed candidate's warning was withdrawn");
+				assertEquals(0, creates.get());
+				assertNull(portfolio.exactAttachedProjectNode(candidate));
+				assertSame(placeholder, edge.getPredecessor());
+				assertFalse(edge.isDisabled());
+				assertTrue(factory.addProject(candidate, false, false));
+			}
+			assertEquals(1, warnings.get());
+			assertEquals(1, creates.get(), "other committed callbacks still run after a failed observer");
+			assertNotNull(portfolio.exactAttachedProjectNode(candidate));
+			assertPublished(candidate, true);
+			assertSame(real, edge.getPredecessor());
+			assertTrue(edge.isDisabled());
+			assertFalse(reverse.isDisabled());
+			assertFalse(peer.isContentUncertain());
+			assertFalse(candidate.isContentUncertain());
+			assertEquals(0, peer.retainedExternalTaskResolutionCount());
+			assertEquals(0, candidate.retainedExternalTaskResolutionCount());
+		} finally {
+			hook.invoke(null, (Object) null);
+			com.microproject.model.dependency.DependencyWarningNotifications.setCircularLinkWarningHandler(null);
+		}
+	}
+
 	private Project activePeer(String suffix, long uid) {
 		var undo = new DataFactoryUndoController();
 		Project peer = Project.createProject(ResourcePoolFactory.getInstance().createResourcePool(name + suffix, undo), undo);
