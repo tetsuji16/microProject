@@ -298,16 +298,15 @@ public final class SharedResourcePoolService {
 			complete = true;
 			committed = true;
 		}
+		/** Explicit rollback reports a failed restore; the caller must not treat it as successful. */
 		public void rollback() {
-			if (complete && !committed) return;
+			if (complete && !committed) { transaction.requireRestorable(); return; }
 			committed = false;
 			// Even a failed restoration is final: close must never retry it.
 			complete = true;
 			if (com.microproject.transaction.RestorationFailure.isFatal(transaction.failedRestore)) {
-				// The failing share already threw this fatal object. Protect owners of earlier
-				// resolutions without attempting any more model restoration.
-				Project.reportFailedModelRestore(transaction.rollback.keySet(), transaction.failedRestore, transaction.failedRestore);
-				return;
+				abandonAfterFatalRestore();
+				throw (Error) transaction.failedRestore;
 			}
 			try { transaction.persistence.apply(transaction::restore); }
 			catch (RuntimeException | Error failure) {
@@ -317,11 +316,23 @@ public final class SharedResourcePoolService {
 				throw (RuntimeException) primary;
 			}
 		}
+		private void abandonAfterFatalRestore() {
+			complete = true;
+			committed = false;
+			Project.reportFailedModelRestore(transaction.rollback.keySet(), transaction.failedRestore, transaction.failedRestore);
+		}
 		@Override public void close() {
 			if (closed) return;
 			closed = true;
 			if (RESOLUTION_TRANSACTION.get() == transaction) RESOLUTION_TRANSACTION.remove();
-			try { if (!complete) rollback(); }
+			try {
+				if (!complete) {
+					// A failed share already propagated this exact fatal object. Throwing it again
+					// during try-with-resources unwinding would attempt self-suppression.
+					if (com.microproject.transaction.RestorationFailure.isFatal(transaction.failedRestore)) abandonAfterFatalRestore();
+					else rollback();
+				}
+			}
 			finally { transaction.persistence.close(); }
 			if (committed) publishChanges(transaction.snapshots);
 		}
