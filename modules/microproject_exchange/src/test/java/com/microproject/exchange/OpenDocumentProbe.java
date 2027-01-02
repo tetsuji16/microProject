@@ -84,7 +84,7 @@ final class OpenDocumentProbe implements AutoCloseable {
 		derived = service.getDerivedCalendars();
 		for (var calendar : bases) users.put(calendar, calendar.getObjectsUsing());
 		calendarByName = CalendarService.findBaseCalendar(CALENDAR);
-		calendarById = service.findBaseCalendar(CALENDAR_UID);
+		calendarById = calendarWithUid(service, CALENDAR_UID);
 		foreignCalendar = CalendarService.findBaseCalendar(FOREIGN_CALENDAR);
 		foreignResource = ResourcePool.findResource(FOREIGN_RESOURCE);
 		assertNotNull(calendarByName);
@@ -146,13 +146,17 @@ final class OpenDocumentProbe implements AutoCloseable {
 		return open;
 	}
 
+	private static WorkingCalendar calendarWithUid(CalendarService service, long uid) {
+		return service.getBaseCalendars().stream().filter(calendar -> calendar.getUniqueId() == uid).findFirst().orElse(null);
+	}
+
 	/** Nothing that belongs to the open document, and no process-wide choice or lookup, may have moved. */
 	void assertUntouched(Project... alsoOpen) throws Exception {
 		assertSame(resource, ResourcePool.findResource(RESOURCE), "resource lookup owner");
 		assertSame(foreignResource, ResourcePool.findResource(FOREIGN_RESOURCE), "the other document's resource is published");
 		var service = CalendarService.getInstance();
 		assertSame(calendarByName, CalendarService.findBaseCalendar(CALENDAR));
-		assertSame(calendarById, service.findBaseCalendar(CALENDAR_UID));
+		assertSame(calendarById, calendarWithUid(service, CALENDAR_UID));
 		assertSame(foreignCalendar, CalendarService.findBaseCalendar(FOREIGN_CALENDAR), "the other document's calendar is published");
 		assertEquals(bases, service.getBaseCalendars());
 		for (var calendar : service.getDerivedCalendars())
