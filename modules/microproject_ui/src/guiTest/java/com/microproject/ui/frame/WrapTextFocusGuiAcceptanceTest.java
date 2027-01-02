@@ -91,6 +91,28 @@ class WrapTextFocusGuiAcceptanceTest {
 			key(robot, KeyEvent.VK_UP);
 			var keyboardA = snapshot(doc, sheet, robot, name, referenceHeight, lineHeight);
 
+			// A wrapped display still edits the entire task name in the established single-line
+			// editor. Entering and escaping that editor must not change either schedule geometry
+			// or the wrapped display's final line (#4164).
+			String originalName = onEdt(() -> sheet.getValueAt(0, name).toString());
+			key(robot, KeyEvent.VK_F2);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isEditing()
+				&& sheet.getEditorComponent() instanceof NameCellComponent),
+				"F2 must open the wrapped Name cell's editor");
+			var editor = onEdt(() -> (NameCellComponent)sheet.getEditorComponent());
+			GuiAcceptanceSupport.await(() -> onEdt(() -> editor.getTextComponent().isFocusOwner()),
+				"the single-line name editor must own the physical focus");
+			assertTrue(onEdt(() -> editor.getTextComponent() instanceof javax.swing.JTextField));
+			assertEquals(originalName, onEdt(() -> ((javax.swing.JTextField)editor.getTextComponent()).getText()));
+			assertEquals(referenceHeight, onEdt(() -> sheet.getRowHeight(0)), "editing must keep the wrapped row height");
+			assertEquals(reference.nextCellY, onEdt(() -> sheet.getCellRect(1, name, true).y));
+			capture(robot, app, "wrap-focus-editing");
+			key(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !sheet.isEditing()), "Escape must cancel the name edit");
+			assertEquals(originalName, onEdt(() -> sheet.getValueAt(0, name).toString()));
+			var canceled = snapshot(doc, sheet, robot, name, referenceHeight, lineHeight);
+			sameGeometry(reference, canceled, width, "wrapped row after edit cancellation");
+
 			capture(robot, app, "wrap-focus-final");
 			assertEquals(0, a0.activeRow);
 			assertEquals(1, b.activeRow);
