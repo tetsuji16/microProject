@@ -1,0 +1,258 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2027 microProject
+ *******************************************************************************/
+package com.microproject.exchange.mpp;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mpxj.Duration;
+import org.mpxj.LocalTimeRange;
+import org.mpxj.ProjectCalendar;
+import org.mpxj.ProjectFile;
+import org.mpxj.Task;
+import org.mpxj.TimeUnit;
+import org.mpxj.mpp.MPPReader;
+
+import com.microproject.exchange.mpx.MspImporter;
+import com.microproject.model.calendar.WorkingCalendar;
+
+/**
+ * MPP14 task calendar references must resolve after actual MPP encoding and
+ * independent MPXJ reading. A task calendar is not a resource-calendar alias.
+ */
+class Mpp14TaskCalendarTest {
+    private static final LocalDateTime MONDAY = LocalDateTime.of(2026, 11, 23, 8, 0);
+    private static final LocalDate HOLIDAY = LocalDate.of(2026, 12, 24);
+    private static final LocalDate PARENT_HOLIDAY = LocalDate.of(2026, 11, 30);
+
+    @Test
+    void aTaskOnlyDerivedCalendarMustNotDisappearSilently(@TempDir Path folder) throws Exception {
+        var project = project();
+        var parent = project.getDefaultCalendar();
+        var calendar = specificCalendar(project, parent);
+        var task = task(project, calendar);
+        assertSame(calendar, task.getCalendar());
+        assertSame(parent, calendar.getParent());
+        assertFalse(calendar.isWorkingDate(HOLIDAY));
+        assertFalse(calendar.isWorkingDate(PARENT_HOLIDAY));
+        var writer = new Mpp14Writer();
+        Path absent = folder.resolve("new.mpp");
+        Path existing = folder.resolve("existing.mpp");
+        byte[] original = {7, 8, 9, 10};
+        Files.write(existing, original);
+        assertThrows(FileAlreadyExistsException.class, () -> writer.write(project, existing.toFile()));
+
+        // This is a real encode, not a mocked read-back: the original writer
+        // silently returns OLE bytes even though MPXJ prunes this calendar.
+        var stream = new ByteArrayOutputStream();
+        stream.write(original);
+        var failure = assertThrows(IOException.class, () -> writer.write(project, stream));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar"), failure.getMessage());
+        var fileFailure = assertThrows(IOException.class, () -> writer.write(project, absent.toFile()));
+        assertTrue(fileFailure.getMessage().contains("task " + task.getUniqueID() + " calendar"), fileFailure.getMessage());
+        assertArrayEquals(original, stream.toByteArray());
+        assertFalse(Files.exists(absent));
+        assertArrayEquals(original, Files.readAllBytes(existing));
+        assertSame(calendar, task.getCalendar());
+        assertSame(parent, calendar.getParent());
+        assertFalse(calendar.isWorkingDate(HOLIDAY));
+        assertFalse(calendar.isWorkingDate(PARENT_HOLIDAY));
+        assertEquals(MONDAY, task.getStart());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void baseOrResourceOwnedDerivedTaskCalendarSurvives(boolean derived) throws Exception {
+        var project = project();
+        var standard = project.getDefaultCalendar();
+        var calendar = specificCalendar(project, derived ? standard : null);
+        var task = task(project, calendar);
+        if (derived) {
+            // Resource UID projection and task calendar identity are distinct;
+            // also check the boundary covered by #4268.
+            var resource = project.addResource();
+            resource.setName("Shared worker");
+            resource.setID(1);
+            resource.setUniqueID(65536);
+            resource.setCalendar(calendar);
+            var assignment = task.addResourceAssignment(resource);
+            assignment.setStart(task.getStart());
+            assignment.setFinish(task.getFinish());
+            assignment.setUnits(100);
+            assignment.setWork(Duration.getInstance(8, TimeUnit.HOURS));
+            assignment.setActualWork(Duration.getInstance(0, TimeUnit.HOURS));
+            assignment.setRemainingWork(Duration.getInstance(8, TimeUnit.HOURS));
+        }
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var restored = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(List.of(), restored.getIgnoredErrors());
+        var copy = restored.getTaskByUniqueID(task.getUniqueID());
+        assertNotNull(copy);
+        var actual = copy.getCalendar();
+        assertNotNull(actual);
+        assertEquals(calendar.getUniqueID(), actual.getUniqueID());
+        assertEquals(calendar.isDerived(), actual.isDerived());
+        assertEquals(calendar.getParentUniqueID(), actual.getParentUniqueID());
+        assertEquals(calendar.getHours(DayOfWeek.MONDAY), actual.getHours(DayOfWeek.MONDAY));
+        assertEquals(LocalTime.of(11, 0), actual.getHours(DayOfWeek.MONDAY).getFirst().getEnd());
+        assertEquals(LocalTime.NOON, actual.getHours(DayOfWeek.MONDAY).getLast().getStart());
+        assertEquals(calendar.getHours(DayOfWeek.TUESDAY), actual.getHours(DayOfWeek.TUESDAY));
+        assertFalse(actual.isWorkingDate(HOLIDAY));
+        assertEquals("Task holiday", actual.getException(HOLIDAY).getName());
+        assertEquals(!derived, actual.isWorkingDate(PARENT_HOLIDAY));
+        if (derived) assertEquals("Parent holiday", actual.getException(PARENT_HOLIDAY).getName());
+        assertEquals(task.getStart(), copy.getStart());
+        assertEquals(task.getFinish(), copy.getFinish());
+        assertSame(calendar, task.getCalendar());
+        if (derived) {
+            assertEquals(65536, project.getResources().getFirst().getUniqueID());
+            var worker = restored.getResources().stream().filter(r -> "Shared worker".equals(r.getName())).findFirst().orElseThrow();
+            assertTrue(worker.getUniqueID() > 0 && worker.getUniqueID() <= 65535);
+            assertEquals(actual.getUniqueID(), worker.getCalendar().getUniqueID());
+            var assignment = restored.getResourceAssignments().getFirst();
+            assertEquals(worker, assignment.getResource());
+            assertEquals(copy.getUniqueID(), assignment.getTaskUniqueID());
+            assertEquals(task.getStart(), assignment.getStart());
+            assertEquals(task.getFinish(), assignment.getFinish());
+            assertEquals(8D, assignment.getWork().convertUnits(TimeUnit.HOURS, restored.getProjectProperties()).getDuration(), 0.001);
+            assertEquals(0D, assignment.getActualWork().getDuration(), 0.001);
+        }
+    }
+
+    @Test
+    void independentReadBackDetectsWrongTaskCalendarIdentity() throws Exception {
+        var project = project();
+        var calendarA = specificCalendar(project, null);
+        var calendarB = specificCalendar(project, null);
+        var task = task(project, calendarA);
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var independentlyRead = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(calendarA.getUniqueID(), independentlyRead.getTaskByUniqueID(task.getUniqueID()).getCalendar().getUniqueID());
+        // Change only the source task reference. Both calendars have the same effective
+        // schedule, so a dates-only oracle cannot distinguish this identity mismatch.
+        task.setCalendar(calendarB);
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar"), failure.getMessage());
+        assertSame(calendarB, task.getCalendar());
+        task.setCalendar(null);
+        assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+    }
+
+    @Test
+    void importedTaskDerivedCalendarKeepsEffectiveCalendarInApplicationSnapshot(@TempDir Path folder) throws Exception {
+        // The application's model has an inherited task-only calendar. Its existing
+        // export contract deliberately flattens effective working time into a base
+        // calendar, instead of handing an unowned derived calendar to the MPP writer.
+        Path input = folder.resolve("task-calendar.xml");
+        Files.writeString(input, taskCalendarXml());
+        byte[] original = Files.readAllBytes(input);
+        var project = new MspImporter().importProject(input.toString(), (progress, label) -> {});
+        var modelTask = project.findByUniqueId(1L);
+        assertNotNull(modelTask);
+        var modelCalendar = (WorkingCalendar) modelTask.getWorkCalendar();
+        assertEquals("Task only", modelCalendar.getName());
+        var modelParent = modelCalendar.getBaseCalendar();
+        assertNotNull(modelParent);
+        var snapshot = Mpp14Export.snapshot(project);
+        var snapshotTask = snapshot.getTasks().stream().filter(t -> "Design".equals(t.getName())).findFirst().orElseThrow();
+        assertNotNull(snapshotTask.getCalendar());
+        assertFalse(snapshotTask.getCalendar().isDerived());
+        assertFalse(snapshotTask.getCalendar().isWorkingDate(HOLIDAY));
+        assertFalse(snapshotTask.getCalendar().isWorkingDate(PARENT_HOLIDAY));
+        assertEquals(LocalTime.of(8, 0), snapshotTask.getCalendar().getHours(DayOfWeek.MONDAY).getFirst().getStart());
+
+        Path output = folder.resolve("task-calendar.mpp");
+        new Mpp14Writer().write(snapshot, output.toFile());
+        var reopened = new MPPReader().read(output.toFile());
+        assertEquals(List.of(), reopened.getIgnoredErrors());
+        var saved = reopened.getTaskByUniqueID(snapshotTask.getUniqueID());
+        assertNotNull(saved.getCalendar());
+        assertEquals(snapshotTask.getCalendar().getUniqueID(), saved.getCalendar().getUniqueID());
+        assertFalse(saved.getCalendar().isWorkingDate(HOLIDAY));
+        assertFalse(saved.getCalendar().isWorkingDate(PARENT_HOLIDAY));
+        assertEquals(snapshotTask.getCalendar().getHours(DayOfWeek.MONDAY), saved.getCalendar().getHours(DayOfWeek.MONDAY));
+        assertSame(modelCalendar, modelTask.getWorkCalendar());
+        assertSame(modelParent, modelCalendar.getBaseCalendar());
+        assertArrayEquals(original, Files.readAllBytes(input));
+        byte[] existing = Files.readAllBytes(output);
+        assertThrows(FileAlreadyExistsException.class, () -> new Mpp14Writer().write(snapshot, output.toFile()));
+        assertArrayEquals(existing, Files.readAllBytes(output));
+    }
+
+    private static ProjectFile project() {
+        var project = new ProjectFile();
+        var standard = project.addDefaultBaseCalendar();
+        standard.setName("Standard");
+        standard.addCalendarException(PARENT_HOLIDAY).setName("Parent holiday");
+        project.setDefaultCalendar(standard);
+        return project;
+    }
+
+    private static ProjectCalendar specificCalendar(ProjectFile project, ProjectCalendar parent) {
+        var calendar = parent == null ? project.addDefaultBaseCalendar() : project.addDefaultDerivedCalendar();
+        if (calendar.getUniqueID() == null) calendar.setUniqueID(100 + project.getCalendars().size());
+        calendar.setName("Task calendar " + calendar.getUniqueID());
+        calendar.setParent(parent);
+        var hours = calendar.addCalendarHours(DayOfWeek.MONDAY);
+        hours.clear();
+        hours.add(new LocalTimeRange(LocalTime.of(8, 0), LocalTime.of(11, 0)));
+        hours.add(new LocalTimeRange(LocalTime.NOON, LocalTime.of(17, 0)));
+        calendar.setWorkingDay(DayOfWeek.MONDAY, true);
+        calendar.addCalendarException(HOLIDAY).setName("Task holiday");
+        return calendar;
+    }
+
+    private static Task task(ProjectFile project, ProjectCalendar calendar) {
+        var task = project.addTask();
+        task.setName("Design");
+        task.setStart(MONDAY);
+        task.setFinish(MONDAY.plusHours(9));
+        task.setDuration(Duration.getInstance(1, TimeUnit.DAYS));
+        task.setPercentageComplete(0);
+        task.setCalendar(calendar);
+        return task;
+    }
+
+    private static String taskCalendarXml() {
+        StringBuilder days = new StringBuilder();
+        for (int day = 1; day <= 7; day++)
+            days.append("<WeekDay><DayType>").append(day).append("</DayType><DayWorking>").append(day > 1 && day < 7 ? 1 : 0)
+                .append("</DayWorking>").append(day > 1 && day < 7 ? "<WorkingTimes><WorkingTime><FromTime>08:00:00</FromTime>"
+                    + "<ToTime>16:00:00</ToTime></WorkingTime></WorkingTimes>" : "").append("</WeekDay>");
+        days.append("<WeekDay><DayType>0</DayType><DayWorking>0</DayWorking><TimePeriod><FromDate>2026-11-30T00:00:00</FromDate>"
+            + "<ToDate>2026-11-30T23:59:00</ToDate></TimePeriod></WeekDay>");
+        return """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Project xmlns="http://schemas.microsoft.com/project">
+            <SaveVersion>14</SaveVersion><StartDate>2026-11-23T08:00:00</StartDate><CalendarUID>1</CalendarUID>
+            <MinutesPerDay>480</MinutesPerDay><MinutesPerWeek>2400</MinutesPerWeek>
+            <Calendars><Calendar><UID>1</UID><Name>Standard</Name><IsBaseCalendar>1</IsBaseCalendar><WeekDays>%s</WeekDays></Calendar>
+            <Calendar><UID>2</UID><Name>Task only</Name><IsBaseCalendar>0</IsBaseCalendar><BaseCalendarUID>1</BaseCalendarUID>
+            <WeekDays><WeekDay><DayType>0</DayType><DayWorking>0</DayWorking><TimePeriod><FromDate>2026-12-24T00:00:00</FromDate>
+            <ToDate>2026-12-24T23:59:00</ToDate></TimePeriod></WeekDay></WeekDays></Calendar></Calendars>
+            <Tasks><Task><UID>1</UID><ID>1</ID><Name>Design</Name><OutlineLevel>1</OutlineLevel><CalendarUID>2</CalendarUID>
+            <Start>2026-11-23T08:00:00</Start><Finish>2026-11-23T16:00:00</Finish><Duration>PT8H0M0S</Duration>
+            </Task></Tasks><Resources/><Assignments/></Project>
+            """.formatted(days);
+    }
+}
