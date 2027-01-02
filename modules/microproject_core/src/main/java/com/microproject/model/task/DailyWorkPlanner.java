@@ -56,6 +56,11 @@ public final class DailyWorkPlanner {
 					.thenComparing(Candidate::due, Comparator.nullsLast(Comparator.naturalOrder()))
 					.thenComparing(Candidate::id);
 
+	/** The order of the queues: most buffer consumed first, then the earliest due date. */
+	public static List<Candidate> byPriority(Collection<Candidate> tasks) {
+		return tasks.stream().sorted(PRIORITY).toList();
+	}
+
 	public record Queue(List<Candidate> active, List<Candidate> suggested) {
 		public Queue {
 			active = List.copyOf(active);
