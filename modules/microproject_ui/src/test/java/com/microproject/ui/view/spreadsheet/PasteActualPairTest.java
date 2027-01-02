@@ -93,6 +93,9 @@ class PasteActualPairTest {
 
 			assertFalse(parsed.hasFailures());
 			NormalTask task = (NormalTask) parsed.nodes().getFirst().getImpl();
+			sheet.setRowSelectionInterval(0, 0);
+			assertTrue(sheet.pasteNodesFromClipboard(parsed.nodes(), true));
+			project.recalculate();
 			assertEquals("2030-04-03", day(task.getActualStart()));
 			assertEquals("2030-04-04", day(task.getActualFinish()), "finish");
 			assertEquals(2L * 8L * 3_600_000L, task.getDurationMillis());
