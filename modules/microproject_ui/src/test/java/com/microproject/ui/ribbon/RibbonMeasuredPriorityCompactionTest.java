@@ -88,8 +88,14 @@ class RibbonMeasuredPriorityCompactionTest {
 	void tabSwitchingKeepsTheMeasuredRibbonHeightAtAStableWidth(String language) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var previousLaf = UIManager.getLookAndFeel();
+			var oldFonts = new java.util.LinkedHashMap<String, Object>();
 			try {
+				com.microproject.ui.theme.ThemeManager.applyTheme(false);
 				FlatLightLaf.setup();
+				String family = System.getProperty("microproject.ribbon.testFontFamily", "Dialog");
+				var font = regressionFont(family);
+				for (String key : REGRESSION_FONT_KEYS)
+					oldFonts.put(key, UIManager.put(key, font));
 				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.forLanguageTag(language));
 				var buttons = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles);
 				var factory = new SwingRibbonFactory(new MenuRibbonCommandSource(buttons), bundles);
@@ -97,22 +103,89 @@ class RibbonMeasuredPriorityCompactionTest {
 				var ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
 				ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
-				int width = UIScale.scale(1584);
-				assertTrue(ribbon.selectTab("TaskRibbonTask"), language + " could not expose TaskRibbonTask");
-				resize(host, width);
-				int reservedHeight = ribbon.getPreferredSize().height;
-				assertTrue(ribbon.selectTab("ViewRibbonTask"), language + " could not expose ViewRibbonTask");
-				resize(host, width);
-				assertEquals(reservedHeight, ribbon.getPreferredSize().height,
-					() -> language + " selecting ViewRibbonTask must keep the measured ribbon height" + describe(ribbon));
-				for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
-					if ("FileRibbonTask".equals(tab)) continue;
-					assertTrue(ribbon.selectTab(tab), language + " could not expose " + tab);
-					resize(host, width);
-					assertEquals(reservedHeight, ribbon.getPreferredSize().height,
-						() -> language + " selecting " + tab + " must keep the measured ribbon height" + describe(ribbon));
+				var desktop = new JPanel(new java.awt.BorderLayout());
+				var document = new JPanel();
+				document.setBackground(java.awt.Color.MAGENTA);
+				desktop.add(host, java.awt.BorderLayout.NORTH);
+				desktop.add(document, java.awt.BorderLayout.CENTER);
+				int initialHeight = -1;
+				for (int width : new int[] { UIScale.scale(1584), UIScale.scale(960), UIScale.scale(1584) }) {
+					assertTrue(ribbon.selectTab("TaskRibbonTask"));
+					resize(desktop, width);
+					int reservedHeight = ribbon.getPreferredSize().height;
+					int documentY = document.getY();
+					assertEquals(reservedHeight, documentY);
+					if (initialHeight < 0) initialHeight = reservedHeight;
+					if (width == UIScale.scale(1584)) assertEquals(initialHeight, reservedHeight);
+					for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
+						if ("FileRibbonTask".equals(tab)) continue;
+						assertTrue(ribbon.selectTab(tab), language + " could not expose " + tab);
+						resize(desktop, width);
+						assertEquals(reservedHeight, ribbon.getPreferredSize().height,
+							() -> language + " selecting " + tab + " must keep measured height" + describe(ribbon));
+						assertEquals(documentY, document.getY(), language + " document area moved after " + tab);
+						assertEquals(reservedHeight, ribbon.getHeight(), "actual ribbon bounds must match reservation");
+						if (width == UIScale.scale(1584) && ("TaskRibbonTask".equals(tab) || "ResourceRibbonTask".equals(tab) || "ReportRibbonTask".equals(tab))) {
+							var image = new java.awt.image.BufferedImage(width, desktop.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+							var graphics = image.createGraphics();
+							try { desktop.printAll(graphics); } finally { graphics.dispose(); }
+							assertEquals(java.awt.Color.MAGENTA.getRGB(), image.getRGB(width / 2, documentY + 1),
+								"painted document starts at the reserved coordinate");
+							String directory = System.getProperty("microproject.ribbon.testScreenshotDir");
+							if (directory != null) try {
+								javax.imageio.ImageIO.write(image, "png", new java.io.File(directory, language + "-" + tab + ".png"));
+							} catch (java.io.IOException error) { throw new AssertionError(error); }
+						}
+					}
+				}
+				// Repeated contextual visibility and theme changes are not new dimensions
+				// of the same stable reservation. All previously visible bodies must
+				// retain exactly one registry ownership after an identical layout pass.
+				var stableCommandCounts = registeredCounts(factory);
+				for (boolean dark : new boolean[] { true, false }) {
+					int beforeHide = document.getY();
+					ribbon.setVisibleContextualTabs(java.util.List.of());
+					resize(desktop, UIScale.scale(1584));
+					assertEquals(beforeHide, document.getY(), "hiding contextual tabs must not shift the document");
+					if (dark) com.formdev.flatlaf.FlatDarkLaf.setup();
+					else FlatLightLaf.setup();
+					oldFonts.keySet().forEach(key -> UIManager.put(key, font));
+					SwingUtilities.updateComponentTreeUI(desktop);
+					ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
+					assertTrue(ribbon.selectTab("TaskRibbonTask"));
+					resize(desktop, UIScale.scale(960));
+					resize(desktop, UIScale.scale(1584));
+					int themeHeight = document.getY();
+					for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
+						if ("FileRibbonTask".equals(tab)) continue;
+						assertTrue(ribbon.selectTab(tab));
+						resize(desktop, UIScale.scale(1584));
+						assertEquals(themeHeight, document.getY(), "theme/context switch moved document on " + tab);
+					}
+					if (!dark) {
+						assertEquals(initialHeight, themeHeight, "restoring theme must not accumulate height");
+						assertEquals(stableCommandCounts, registeredCounts(factory), "restored geometry must not accumulate command controls");
+					}
+				}
+				// A typography change must invalidate already built inactive tab bodies.
+				for (int size : new int[] {18, 13}) {
+					var changedFont = new javax.swing.plaf.FontUIResource(font.deriveFont((float) size));
+					oldFonts.keySet().forEach(key -> UIManager.put(key, changedFont));
+					SwingUtilities.updateComponentTreeUI(desktop);
+					assertTrue(ribbon.selectTab("TaskRibbonTask"));
+					resize(desktop, UIScale.scale(1584));
+					int height = ribbon.getPreferredSize().height;
+					if (size == 18) assertTrue(height > initialHeight, "larger font must reserve more height");
+					else assertEquals(initialHeight, height, "restoring font must restore initial height");
+					for (String tab : java.util.List.of("ResourceRibbonTask", "ReportRibbonTask", "ViewRibbonTask")) {
+						assertTrue(ribbon.selectTab(tab));
+						resize(desktop, UIScale.scale(1584));
+						assertEquals(height, ribbon.getPreferredSize().height, "same font reservation after " + tab);
+						assertEquals(height, document.getY());
+					}
 				}
 			} finally {
+				oldFonts.forEach(UIManager::put);
 				try { UIManager.setLookAndFeel(previousLaf); }
 				catch (Exception failure) { throw new AssertionError("restore test look and feel", failure); }
 			}
@@ -172,6 +245,40 @@ class RibbonMeasuredPriorityCompactionTest {
 		} catch (ReflectiveOperationException failure) {
 			throw new AssertionError("read actual ribbon control targets", failure);
 		}
+	}
+
+	/** Test-only font selection. Explicitly supplied font bytes work on hosted
+	 * Windows without relying on whether another process sees an HKCU registration. */
+	static final String[] REGRESSION_FONT_KEYS = { "defaultFont", "Label.font", "Button.font",
+		"CheckBox.font", "RadioButton.font", "ToggleButton.font", "ComboBox.font", "TextField.font", "Spinner.font" };
+
+	static javax.swing.plaf.FontUIResource regressionFont(String family) {
+		var file = System.getProperty("microproject.ribbon.testFontFile");
+		java.awt.Font face;
+		try {
+			if (file == null) face = new java.awt.Font(family, java.awt.Font.PLAIN, 13);
+			else {
+				face = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new java.io.File(file));
+				java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(face);
+				face = face.deriveFont(java.awt.Font.PLAIN, 13f);
+			}
+		} catch (java.awt.FontFormatException | java.io.IOException problem) {
+			throw new AssertionError("unable to load the explicit regression font", problem);
+		}
+		assertEquals(family, face.getFamily(), "the requested regression font must actually be available");
+		assertEquals(13f, face.getSize2D(), "the requested regression font must be 13pt");
+		System.out.println("ribbon regression font=" + face.getFamily() + " face=" + face.getPSName() + " pt=" + face.getSize2D());
+		return new javax.swing.plaf.FontUIResource(face);
+	}
+
+	/** Count actual registered objects rather than the deduplicated reachability set. */
+	private static Map<String, Integer> registeredCounts(SwingRibbonFactory factory) {
+		var result = new TreeMap<String, Integer>();
+		for (var tab : factory.createModel(MenuManager.STANDARD_RIBBON).getTabs())
+			for (var band : tab.getBands())
+				for (var spec : band.getButtons())
+					result.put(spec.getId(), factory.getRibbonControlsFromId(spec.getId()).size());
+		return result;
 	}
 
 	private static void resize(JPanel host, int width) {

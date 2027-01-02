@@ -54,6 +54,7 @@ final class RibbonBandFactory {
 	private static final int BAND_HORIZONTAL_INSET = BAND_SIDE_PADDING + 4;
 	private static final int BAND_HORIZONTAL_INSETS = BAND_HORIZONTAL_INSET * 2;
 	private static final int INLINE_COLUMN_GAP = 4;
+	private static final int INLINE_ROWS = 3;
 	private static final int LARGE_BUTTON_GAP = 2;
 	private static final int DIALOG_LAUNCHER_SIZE = 16;
 
@@ -91,6 +92,35 @@ final class RibbonBandFactory {
 		this.commandSource = Objects.requireNonNull(commandSource);
 		this.strings = Objects.requireNonNull(strings);
 		this.dropDownSource = Objects.requireNonNull(dropDownSource);
+	}
+
+	/**
+	 * Upper envelope of the standard band presentations. Full, compact and
+	 * mixed density share these command measurements and the same caption row.
+	 * Measure labels only; constructing an inactive tab would also register
+	 * commands and their popup/listener state a second time.
+	 */
+	int reservedStandardBandHeight(List<SwingRibbonModel.RibbonTab> tabs) {
+		JButton overflow = new JButton("…");
+		theme.styleSmallButton(overflow);
+		int inlineRow = Math.max(buttonStyler.mediumRowHeight(), overflow.getPreferredSize().height);
+		int content = Math.max(theme.largeButtonHeight(), INLINE_ROWS * inlineRow);
+		int caption = theme.bandTitleHeight();
+		for (var tab : tabs) {
+			if ("FileRibbonTask".equals(tab.getId())) continue;
+			for (var band : tab.getBands()) {
+				caption = Math.max(caption, createBandTitle(band).getPreferredSize().height);
+				if (band.getDialogLauncherId() != null)
+					caption = Math.max(caption, DIALOG_LAUNCHER_SIZE);
+				for (var spec : band.getButtons()) {
+					if (spec.getButtonSize() == SwingRibbonModel.ButtonSize.LARGE) {
+						String text = strings.apply(spec.getId() + ".text");
+						content = Math.max(content, buttonStyler.largeLabelHeight(text == null ? spec.getText() : text, spec.getId()));
+					}
+				}
+			}
+		}
+		return content + caption + 2;
 	}
 
 	RibbonBandPanel buildBand(SwingRibbonModel.RibbonBand band, RibbonDensity ribbonDensity) {
@@ -431,8 +461,8 @@ final class RibbonBandFactory {
 		columnConstraints.anchor = GridBagConstraints.NORTHWEST;
 		columnConstraints.insets = new Insets(0, 0, 0, 0);
 
-		for (int start = 0; start < buttons.size(); start += 3) {
-			columns.add(buildInlineButtonColumn(buttons.subList(start, Math.min(start + 3, buttons.size()))), columnConstraints);
+		for (int start = 0; start < buttons.size(); start += INLINE_ROWS) {
+			columns.add(buildInlineButtonColumn(buttons.subList(start, Math.min(start + INLINE_ROWS, buttons.size()))), columnConstraints);
 			columnConstraints.gridx++;
 			columnConstraints.insets = new Insets(0, INLINE_COLUMN_GAP, 0, 0);
 		}
