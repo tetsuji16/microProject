@@ -249,7 +249,7 @@ public class TimesheetAssignment implements Schedule, AssignmentSpecificFields, 
 		
 	}
 	public void setActualFinish(long actualFinish) {
-		assignment.restoreRecordedActualFinish(assignment.getActualStart(), actualFinish);
+		assignment.setActualFinish(actualFinish);
 	}
 	public void setActualDuration(long actualDuration) {
 		assignment.setActualDuration(actualDuration);

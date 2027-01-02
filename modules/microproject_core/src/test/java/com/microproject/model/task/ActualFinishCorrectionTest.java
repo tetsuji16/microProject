@@ -138,6 +138,38 @@ class ActualFinishCorrectionTest {
 		}
 	}
 
+	@Test
+	void finishWithoutActualStartCannotEraseUnstartedAssignmentWork() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("unstarted-finish", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(16L * 3_600_000L);
+		project.recalculate();
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		project.recalculate();
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getActualStart());
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+		var field = Configuration.getFieldFromId("Field.actualFinish");
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		var snapshot = state(task);
+		assertThrows(FieldParseException.class, () -> field.setValue(assignment, this, new Date(start), context));
+		assertEquals(snapshot, state(task));
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+		long finish = assignment.getEnd();
+		field.setValue(assignment, this, new Date(finish), context);
+		project.recalculate();
+		assertEquals(finish, assignment.getActualFinish());
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+	}
+
 	private void assertRefused(NormalTask task, long finish) {
 		var before = state(task);
 		var field = Configuration.getFieldFromId("Field.actualFinish");

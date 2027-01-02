@@ -2365,8 +2365,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Finishing nonzero work needs a positive working span on this assignment's own calendar. */
 	public boolean refusesActualFinish(long finish, long start) {
-		return finish > 0L && start != 0L && getDurationMillis() > 0L
-			&& (finish <= start || getEffectiveWorkCalendar().compare(finish, start, false) <= 0L);
+		long boundary = start != 0L ? start : getStart();
+		return finish > 0L && boundary != 0L && (getDurationMillis() > 0L || getWork(null) > 0L)
+			&& (finish <= boundary || getEffectiveWorkCalendar().compare(finish, boundary, false) <= 0L);
 	}
 
 	public void setActualFinish(long actualFinish) {
@@ -2375,7 +2376,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		writeActualFinish(actualFinish);
 	}
 
-	/** Restores a recorded actual from an import or timesheet, not a newly authored sheet date.
+	/** Restores a recorded actual from an external project file, not a newly authored sheet date.
 	 * The source work and contour can be applied *after* the finish. Do not judge that historical
 	 * value against the provisional working calendar or discard it at this point. */
 	public void restoreRecordedActualFinish(long sourceStart, long sourceFinish) {

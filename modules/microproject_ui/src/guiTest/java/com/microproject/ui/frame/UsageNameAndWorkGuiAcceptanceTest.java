@@ -106,6 +106,9 @@ class UsageNameAndWorkGuiAcceptanceTest {
 				bounds.translate(origin.x, origin.y);
 				return bounds;
 			});
+			var dirty = onEdt(project::isDirty);
+			var history = onEdt(() -> List.copyOf(project.getUndoController().getEditNames()));
+			var recorded = onEdt(() -> workers.stream().map(x -> x.getActualFinish()).toList());
 			var key = new java.awt.datatransfer.StringSelection(com.microproject.options.EditOption.getInstance().getShortDateFormat()
 				.format(new java.util.Date(project.getStart() - 3L * 24L * HOUR)));
 			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(key, key);
@@ -130,11 +133,26 @@ class UsageNameAndWorkGuiAcceptanceTest {
 			try {
 				assertEquals(work, workers.stream().map(a -> a.getWork(null)).toList());
 				assertEquals(total, task.getWork(null)); assertEquals(duration, task.getDurationMillis());
+				assertEquals(dirty, onEdt(project::isDirty));
+				assertEquals(history, onEdt(() -> List.copyOf(project.getUndoController().getEditNames())));
+				assertEquals(recorded, onEdt(() -> workers.stream().map(x -> x.getActualFinish()).toList()));
 			} finally {
 				app.robot().keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 				app.robot().keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
 				GuiAcceptanceSupport.await(() -> !dialog.get().isShowing(), "physical Escape did not close the refusal");
 			}
+			var valid = new java.awt.datatransfer.StringSelection(com.microproject.options.EditOption.getInstance().getShortDateFormat()
+				.format(new java.util.Date(workers.getFirst().getEnd())));
+			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(valid, valid);
+			click(app.robot(), cell);
+			app.robot().keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			app.robot().keyPress(java.awt.event.KeyEvent.VK_V);
+			app.robot().keyRelease(java.awt.event.KeyEvent.VK_V);
+			app.robot().keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> workers.getFirst().getActualFinish() > 0L),
+				"valid completion must succeed through the same cell");
+			assertEquals(work.get(1), onEdt(() -> workers.get(1).getWork(null)));
+
 		} finally {
 			com.microproject.util.Alert.setPresenter(null);
 			com.microproject.util.Environment.setClientSide(client);
