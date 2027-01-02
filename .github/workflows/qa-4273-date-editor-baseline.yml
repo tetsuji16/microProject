@@ -50,11 +50,11 @@ jobs:
           python -c 'import os,xml.etree.ElementTree as E; r=E.parse(os.path.join(os.environ["RUNNER_TEMP"],"date-evidence","RED.xml")).getroot(); print(r.attrib); print(r.findtext("system-out")); print([x.attrib for x in r.iter("failure")]); assert r.get("tests")=="1" and r.get("skipped")=="0"'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 9c8adf79d2f37a46bfd66989853310470f60c439
+          ref: f81d444e18cf73ae883680e9455df07a78813f50
           persist-credentials: false
       - name: Candidate all text geometry tests
         run: |
-          test "$(git rev-parse HEAD)" = 9c8adf79d2f37a46bfd66989853310470f60c439
+          test "$(git rev-parse HEAD)" = f81d444e18cf73ae883680e9455df07a78813f50
           python scripts/resolve_dependencies.py
           set +e
           bash gradlew :microproject_ui:test --tests '*CellTextPositionTest' --max-workers=1 --console=plain -PtestTimeZone=UTC > "$RUNNER_TEMP/date-evidence/GREEN.log" 2>&1
