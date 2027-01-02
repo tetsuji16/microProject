@@ -1,0 +1,47 @@
+name: QA only external dependency live identity fix
+on:
+  push:
+    branches: ['qa/4305-live-core-91f04164']
+    paths: ['.github/workflows/qa-4305-live-core.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '91f0416403992f2b3c480029a9be6cf6bd55aba4'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact core live open, actual schedule, cycle and duplicate, legacy file
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '91f0416403992f2b3c480029a9be6cf6bd55aba4'
+          git rev-parse HEAD^{tree}
+          status=0
+          bash gradlew :microproject_core:test --tests '*DependencyServiceTest' --tests '*ProjectFactorySubprojectReplacementTest' :microproject_exchange:test --tests '*PodRoundTripTest.podRoundTripPreservesExternalPredecessorForCrossProjectLink' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa.log 2>&1 || status=$?
+          grep -A 6 'error:' /tmp/qa.log || true
+          tail -n 65 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          expected={'DependencyServiceTest','ProjectFactorySubprojectReplacementTest','PodRoundTripTest'}
+          counts={}; failures=[]
+          for path in list(pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*.xml'))+list(pathlib.Path('modules/microproject_exchange/build/test-results/test').glob('TEST-*.xml')):
+              root=ET.parse(path).getroot(); name=root.attrib['name'].split('.')[-1]
+              counts[name]={k:int(root.attrib.get(k,0)) for k in ('tests','failures','errors','skipped')}
+              print(name,counts[name])
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'),(fail.text or '')[:1300])
+                      failures.append(name)
+          assert set(counts)==expected,counts
+          assert all(v['tests']>0 and not v['failures'] and not v['errors'] and not v['skipped'] for v in counts.values()),counts
+          assert int(os.environ['QA_EXIT'])==0
+          PY
