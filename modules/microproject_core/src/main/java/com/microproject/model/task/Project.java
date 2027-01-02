@@ -821,6 +821,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	public void dispose() {
 		logger.fine("disposing project " + this);
+		DocumentAdmission.discard(this);
 		synchronized (this) {
 			transientDocumentState = null;
 			documentContent = null;

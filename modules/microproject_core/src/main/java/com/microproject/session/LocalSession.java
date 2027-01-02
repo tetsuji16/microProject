@@ -55,6 +55,7 @@ import com.microproject.job.Job;
 import com.microproject.job.JobRunnable;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.ProjectFactory;
@@ -368,10 +369,10 @@ public class LocalSession extends AbstractSession{
 
 	        job.addSwingRunnable(new JobRunnable("LocalAccess: loadProject.begin",1.0f){
 	    		public Object run() throws Exception{
-	    			ResourcePool resourcePool=null;
-					if (MICROSOFT_PROJECT_IMPORTER.equals(opt.getImporter())){
+					// The importer replaces this placeholder, so it is never accepted.
+					if (MICROSOFT_PROJECT_IMPORTER.equals(opt.getImporter())) try (var _ = DocumentAdmission.begin()) {
 	    				DataFactoryUndoController undoController=new DataFactoryUndoController();
-	    				resourcePool = ResourcePoolFactory.getInstance().createResourcePool("",undoController);
+						ResourcePool resourcePool = ResourcePoolFactory.getInstance().createResourcePool("",undoController);
 	    				resourcePool.setLocal(importer.getResourceMapping()==null);
 	    				Project project = Project.createProject(resourcePool,undoController);
 	    				
@@ -395,6 +396,7 @@ public class LocalSession extends AbstractSession{
 					// Do not publish a model whose chosen filename changed while it was read.
 					// Dispose any extracted embedded MPO projects since no frame will own them.
 					IOException changed = changedReadTarget();
+					DocumentAdmission.discard(project);
 					var artifacts = PORT_REGISTRY.artifactLifecycle(opt.getImporter());
 					if (artifacts != null) {
 						try {

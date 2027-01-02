@@ -1,0 +1,303 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.exchange;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.microproject.job.JobQueue;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.BaseCalendarChoicesFixture;
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.node.NodeFactory;
+import com.microproject.session.LocalSession;
+import com.microproject.session.SessionFactory;
+import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.util.UiDispatch;
+import com.microproject.util.UiDispatcher;
+
+/** Issue #4115: reading, merging and recovering one MPO never moves what another open document owns. */
+class MpoAdmissionIsolationTest {
+	@RegisterExtension final BaseCalendarChoicesFixture choices = new BaseCalendarChoicesFixture();
+	@RegisterExtension final OpenedProjectContext opened = new OpenedProjectContext();
+	@TempDir Path dir;
+	private Path owner;
+	private Path shared;
+
+	@BeforeEach void files() throws Exception {
+		// Written by documents that are never opened.
+		owner = mpo(OpenDocumentProbe.ownerXml(), "owner.mpo");
+		shared = mpo(OpenDocumentProbe.foreignXml("0"), "shared.mpo");
+	}
+
+	@Test void malformedSidecarIsRefusedWithoutPublishing() throws Exception {
+		Path bad = malformed(shared);
+		byte[] original = Files.readAllBytes(bad);
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			var reader = new MpoFileImporter();
+			reader.setFileName(bad.toString());
+			assertThrows(IOException.class, reader::importFile);
+			assertNull(reader.getProject());
+			a.assertUntouched();
+			assertArrayEquals(original, Files.readAllBytes(bad));
+
+			reader.setFileName(shared.toString());
+			reader.importFile();
+			Project c = reader.getProject();
+			a.assertUntouched(c);
+			assertTrue(a.factory.addProject(c, false, false));
+			assertSame(OpenDocumentProbe.foreignResource(c), ResourcePool.findResource(OpenDocumentProbe.FOREIGN_RESOURCE));
+			assertNotNull(CalendarService.findBaseCalendar(OpenDocumentProbe.FOREIGN_CALENDAR));
+			a.assertUnchanged();
+		}
+	}
+
+	@Test void openCommandRefusesAMalformedFileAndOpensTheNextOne() throws Exception {
+		Path bad = malformed(shared);
+		var session = SessionFactory.getInstance().getLocalSession();
+		var previous = session.getJobQueue();
+		session.setJobQueue(new JobQueue("mpo-admission", false));
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			assertNull(a.openCommand(LocalSession.MPO_PROJECT_IMPORTER, bad));
+			a.assertUntouched();
+			Project c = a.openCommand(LocalSession.MPO_PROJECT_IMPORTER, shared);
+			assertNotNull(c);
+			assertSame(OpenDocumentProbe.foreignResource(c), ResourcePool.findResource(OpenDocumentProbe.FOREIGN_RESOURCE));
+			a.assertUnchanged();
+		} finally {
+			session.setJobQueue(previous);
+		}
+	}
+
+	/** The child files of a refused master are already extracted when its schedules are read. */
+	@Test void refusedMasterReleasesItsExtractedChildren() throws Exception {
+		Project master = open(shared);
+		var link = new DefaultSubProj(master, 9501L);
+		link.setName("Child");
+		link.setSubprojectFile(owner.toString());
+		master.connectTask(link);
+		master.addToDefaultOutline(null, NodeFactory.getInstance().createNode(link));
+		Path file = dir.resolve("master.mpo");
+		save(master, file);
+		int extractions = MpoExtractionOwnershipRegistry.size();
+		MpoFileImporter.setExtractionWorkspaceRoot(dir.resolve("extracted"));
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			Project valid = open(file);
+			assertEquals(extractions + 1, MpoExtractionOwnershipRegistry.size());
+			assertTrue(MpoExtractionOwnershipRegistry.close(valid));
+			valid.dispose();
+			var reader = new MpoFileImporter();
+			reader.setFileName(malformed(file).toString());
+			assertThrows(IOException.class, reader::importFile);
+			assertEquals(extractions, MpoExtractionOwnershipRegistry.size());
+			a.assertUntouched();
+		} finally {
+			MpoFileImporter.setExtractionWorkspaceRoot(null);
+		}
+	}
+
+	/** Valid up to the schedule sidecar, which is read after the embedded project was converted. */
+	private Path malformed(Path source) throws IOException {
+		var entries = entries(source);
+		String schedules = new String(entries.get(MpoFileImporter.TASK_SCHEDULES_ENTRY), StandardCharsets.UTF_8);
+		return replaceEntry(entries, MpoFileImporter.TASK_SCHEDULES_ENTRY,
+			schedules.replaceFirst("\"constraintType\":\\d+", "\"constraintType\":" + Integer.MAX_VALUE), "bad.mpo");
+	}
+
+	@Test void concurrentMergeKeepsTheOtherDocument() throws Exception {
+		Project local = open(shared);
+		Project peer = open(shared);
+		OpenDocumentProbe.task(peer).setNotes("peer note");
+		save(peer, shared);
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			local.setName("Renamed locally");
+			local.setDirty(true);
+			int[] checks = { 0 };
+			var writer = new ObservedWriter(() -> { a.assertUntouched(local); checks[0]++; });
+			writer.setProject(local);
+			writer.setFileName(shared.toString());
+			writer.exportFile();
+			a.assertUntouched(local);
+			assertEquals(3, checks[0], "staged, replaced and acknowledged");
+			var result = open(shared);
+			assertEquals("peer note", OpenDocumentProbe.task(result).getNotes());
+			assertEquals("peer note", OpenDocumentProbe.task(local).getNotes());
+			a.assertUntouched(local);
+		}
+	}
+
+	/** The desktop replays the operations of a peer on the event thread, not on the one that saves. */
+	@Test void mergeReplayOnTheEventThreadPublishesNoCandidate() throws Exception {
+		Project seed = open(shared);
+		var extra = (NormalTask) seed.createLocalTaskNode(null).getImpl();
+		extra.setName("Extra");
+		extra.setUniqueId(77L);
+		save(seed, shared);
+		Project local = open(shared);
+		Project peer = open(shared);
+		var resource = peer.getResourcePool().newResourceInstance();
+		resource.setName("Peer engineer");
+		peer.getResourcePool().setResourceUniqueId(resource, 55L);
+		AssignmentService.getInstance().newAssignment((NormalTask) peer.findByUniqueId(77L), resource, 1D, 0L, null, false);
+		save(peer, shared);
+		UiDispatch.setDispatcher(new UiDispatcher() {
+			@Override public void invokeLater(Runnable task) { SwingUtilities.invokeLater(task); }
+			@Override public boolean isDispatchThread() { return SwingUtilities.isEventDispatchThread(); }
+			@Override public void invokeAndWait(Runnable task)
+					throws InterruptedException, java.lang.reflect.InvocationTargetException {
+				SwingUtilities.invokeAndWait(task);
+			}
+		});
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			local.setName("Renamed locally");
+			local.setDirty(true);
+			int[] checks = { 0 };
+			var writer = new MpoFileImporter() {
+				@Override protected void moveTemporary(Path temporary, Path target) throws IOException {
+					try { a.assertUntouched(local); } catch (Exception failure) { throw new AssertionError(failure); }
+					checks[0]++;
+					super.moveTemporary(temporary, target);
+				}
+			};
+			writer.setProject(local);
+			writer.setFileName(shared.toString());
+			writer.exportFile();
+			assertEquals(1, checks[0]);
+			a.assertUnchanged();
+			var merged = ResourcePool.findResourceByName("Peer engineer", local.getResourcePool());
+			assertNotNull(merged);
+			assertTrue(CalendarService.getInstance().getDerivedCalendars().contains(merged.getWorkCalendar()),
+				"the live document keeps its registration");
+		} finally {
+			UiDispatch.setDispatcher(null);
+		}
+	}
+
+	@Test void conflictRecoveryCopyKeepsTheOtherDocument() throws Exception {
+		Project local = open(shared);
+		Project peer = open(shared);
+		OpenDocumentProbe.task(peer).setNotes("peer note");
+		save(peer, shared);
+		byte[] original = Files.readAllBytes(shared);
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			OpenDocumentProbe.task(local).setNotes("local note");
+			int[] checks = { 0 };
+			var writer = new ObservedWriter(() -> { a.assertUntouched(local); checks[0]++; });
+			writer.setProject(local);
+			writer.setFileName(shared.toString());
+			var conflict = assertThrows(MpoConflictRecoveryException.class, writer::exportFile);
+			a.assertUntouched(local);
+			assertEquals(1, checks[0], "the recovery copy is staged");
+			assertArrayEquals(original, Files.readAllBytes(shared));
+			assertEquals("local note", OpenDocumentProbe.task(open(conflict.recoveryCopy())).getNotes());
+			a.assertUntouched(local);
+		}
+	}
+
+	private interface Check { void run() throws Exception; }
+
+	/** Looks at the open document while the file is staged, replaced and acknowledged. */
+	private static final class ObservedWriter extends MpoFileImporter {
+		private final Check check;
+		ObservedWriter(Check check) { this.check = check; }
+		private void observe() {
+			try { check.run(); } catch (Exception failure) { throw new AssertionError(failure); }
+		}
+		@Override protected File createTemporaryFile(File target) throws IOException {
+			observe();
+			return super.createTemporaryFile(target);
+		}
+		@Override protected void moveTemporary(Path temporary, Path target) throws IOException {
+			super.moveTemporary(temporary, target);
+			observe();
+		}
+		@Override protected void applyMergedOperationsOnEdt(Project project,
+				java.util.List<com.microproject.collaboration.OperationLog.Operation> operations,
+				java.util.Set<String> applied) throws IOException {
+			super.applyMergedOperationsOnEdt(project, operations, applied);
+			if (project == this.project) observe();
+		}
+	}
+
+	private Path mpo(String xml, String name) throws Exception {
+		var importer = new MicrosoftImporter();
+		importer.setFileName(name + ".xml");
+		Project project = importer.loadProject(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+		project.setLocal(true);
+		Path file = dir.resolve(name);
+		save(project, file);
+		return file;
+	}
+
+	private Project open(Path file) throws Exception {
+		var reader = new MpoFileImporter();
+		reader.setFileName(file.toString());
+		reader.importFile();
+		return opened.open(reader.getProject());
+	}
+
+	private static void save(Project project, Path file) throws Exception {
+		var writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(file.toString());
+		writer.exportFile();
+		assertTrue(writer.markSavedAfterConfirmation(project));
+	}
+
+	private static Map<String, byte[]> entries(Path file) throws IOException {
+		var entries = new LinkedHashMap<String, byte[]>();
+		try (var zip = new ZipInputStream(Files.newInputStream(file))) {
+			for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+				entries.put(entry.getName(), zip.readAllBytes());
+		}
+		return entries;
+	}
+
+	private Path replaceEntry(Map<String, byte[]> entries, String name, String value, String file) throws IOException {
+		byte[] previous = entries.put(name, value.getBytes(StandardCharsets.UTF_8));
+		assertNotNull(previous);
+		assertTrue(!java.util.Arrays.equals(previous, entries.get(name)));
+		String manifest = new String(entries.get(MpoFileImporter.MANIFEST_ENTRY), StandardCharsets.UTF_8);
+		String updated = manifest.replace(MpoFileImporter.sha256(previous), MpoFileImporter.sha256(entries.get(name)));
+		assertTrue(!manifest.equals(updated));
+		entries.put(MpoFileImporter.MANIFEST_ENTRY, updated.getBytes(StandardCharsets.UTF_8));
+		var bytes = new ByteArrayOutputStream();
+		try (var zip = new ZipOutputStream(bytes)) {
+			MpoFileImporter.writeMimetypeEntry(zip);
+			for (var entry : entries.entrySet())
+				if (!MpoFileImporter.MIMETYPE_ENTRY.equals(entry.getKey()))
+					MpoFileImporter.writeEntry(zip, entry.getKey(), entry.getValue());
+		}
+		return Files.write(dir.resolve(file), bytes.toByteArray());
+	}
+}

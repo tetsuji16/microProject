@@ -266,6 +266,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	}
 
 	private void publishAttachedProject(Project project) {
+		DocumentAdmission.publish(project);
 		com.microproject.model.resource.ResourcePoolFactory.getInstance().registerPool(project.getResourcePool());
     	handleExternalTasks(project,true, false); 		// external link handling
 
@@ -327,10 +328,12 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		com.microproject.model.resource.ResourcePoolFactory pools = com.microproject.model.resource.ResourcePoolFactory.getInstance();
 		com.microproject.model.resource.SharedResourcePoolService.ResolutionScope sharedPoolTransaction =
 			com.microproject.model.resource.SharedResourcePoolService.getInstance().beginResolutionTransaction();
+		DocumentAdmission.Publication publication = null;
 		boolean replacementPoolRegistered = pools.getResourcePools().contains(replacement.getResourcePool());
 		try {
 			previous.getResourcePool().removeProject(previous);
 			nodeModel.replaceImpl(node, replacement, this, NodeModel.SILENT);
+			publication = DocumentAdmission.publish(replacement);
 			com.microproject.model.resource.ResourcePoolFactory.getInstance().registerPool(replacement.getResourcePool());
 			replacement.getResourcePool().addProject(replacement);
 			afterProjectMembershipReplacement.run();
@@ -359,6 +362,10 @@ public class Portfolio implements Document, NodeModelDataFactory {
 					pools.getResourcePools().remove(replacement.getResourcePool());
 			} catch (RuntimeException | Error rollbackFailure) {
 				failure.addSuppressed(rollbackFailure);
+			}
+			if (publication != null) {
+				try { publication.rollback(); }
+				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
 			}
 			try { com.microproject.transaction.ProjectMutationState.rollback(mutationCheckpoint); }
 			catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }

@@ -89,6 +89,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 			if (clearedUsers == null) clearedUsers = new ReferenceQueue<>();
 			WeakIdentityReference.prune(objectsUsing, clearedUsers);
 			objectsUsing.add(new WeakIdentityReference<>(cal, clearedUsers));
+			CalendarAdmission.recordUse(this, cal);
 		});
 	}
 	public void removeObjectUsing(HasCalendar cal) {
