@@ -2875,6 +2875,21 @@ public class DocumentFrame extends NamedFrame implements
 
 	WorkspaceSetting restoreWorkspaceFor(BaseView view) {
 		WorkspaceSetting ws = getWorkspaceFor(view);
+        if (view instanceof ReportView) {
+            // The report selector chooses a task/resource/project projection and
+            // can replace the cache. Restore that selector before its filter.
+            if (ws != null) view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+            if (view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache cache) {
+                Project owner = getProject();
+                if (owner != null) cache.bindFilterWorkspaceFrame(owner.getUniqueId());
+                if (ws != null && workspace.viewFilters != null) {
+                    boolean ownerMatches = owner != null && workspace.projectId == owner.getUniqueId();
+                    cache.withWorkspaceFilterRestoreAllowed(ownerMatches, () ->
+                        cache.restoreUserFilterState(workspace.viewFilters.get(ACTION_REPORT)));
+                }
+            }
+            return ws;
+        }
         if (view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache cache) {
             Project owner = getProject();
             if (owner != null) cache.bindFilterWorkspaceFrame(owner.getUniqueId());
@@ -2898,7 +2913,7 @@ public class DocumentFrame extends NamedFrame implements
 	private WorkspaceSetting getWorkspaceFor(BaseView view) {
 		if (workspace == null || workspace.views == null)
 			return null;
-		return workspace.views.get(view.getViewName());
+		return workspace.views.get(view instanceof ReportView ? ACTION_REPORT : view.getViewName());
 	}
 
 	private void saveViewWorkspace(Workspace ws, String name, BaseView view) {

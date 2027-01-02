@@ -215,6 +215,103 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
         } finally { UiServices.setFileChooserProvider(previousChooser); }
     }
 
+    @Test
+    void reportFilterStateSurvivesTheSameOwnersUnopenedSave(@TempDir Path temp) throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+        Path file = temp.resolve("report-filter.mpo");
+        var previousChooser = UiServices.getFileChooserProvider();
+        try (GuiProjectWindow app = GuiProjectWindow.open(project())) {
+            DocumentFrame original = onEdt(app.manager()::getCurrentFrame);
+            String[] expected = onEdt(() -> {
+                configureReportFilter(original);
+                original.activateGanttView();
+                var ws = (DocumentFrame.Workspace) original.createWorkspace(SavableToWorkspace.VIEW);
+                String[] state = ws.viewFilters.get(ACTION_REPORT);
+                assertNotNull(state, "the real Report filter was captured");
+                assertEquals("Filter.IncompleteTasks", state[2]);
+                return state.clone();
+            });
+            save(app, original, file, true, "Original filter");
+            close(app, original.getProject());
+            DocumentFrame hidden = open(app, file);
+            onEdt(() -> {
+                assertNull(hidden.reportView);
+                assertArrayEquals(expected, hidden.workspace.viewFilters.get(ACTION_REPORT), "same-owner pre-save filter receipt");
+                return null;
+            });
+            save(app, hidden, file, false, "Hidden filter save");
+            close(app, hidden.getProject());
+            DocumentFrame fresh = open(app, file);
+            onEdt(() -> {
+                assertArrayEquals(expected, fresh.workspace.viewFilters.get(ACTION_REPORT), "same-owner deferred receipt");
+                var view = showReport(fresh);
+                assertEquals("Task Information", reportValues(view).report());
+                assertEquals("Filter.IncompleteTasks", reportFilterId(view), "actual restored owner-scoped Report filter");
+                return null;
+            });
+            close(app, fresh.getProject());
+        } finally { UiServices.setFileChooserProvider(previousChooser); }
+    }
+
+    @Test
+    void foreignReportFilterCannotBeAdoptedBySavingAnUnopenedView(@TempDir Path temp) throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+        Path sourceFile = temp.resolve("source.mpo");
+        Path destinationFile = temp.resolve("destination.mpo");
+        var previousChooser = UiServices.getFileChooserProvider();
+        try (GuiProjectWindow app = GuiProjectWindow.open(project())) {
+            DocumentFrame source = onEdt(app.manager()::getCurrentFrame);
+            DocumentFrame.Workspace foreign = onEdt(() -> {
+                configureReportFilter(source);
+                source.activateGanttView();
+                var ws = (DocumentFrame.Workspace) source.createWorkspace(SavableToWorkspace.VIEW);
+                assertNotNull(ws.viewFilters.get(ACTION_REPORT));
+                assertEquals("Filter.IncompleteTasks", ws.viewFilters.get(ACTION_REPORT)[2]);
+                return ws;
+            });
+            String[] sourceFilter = foreign.viewFilters.get(ACTION_REPORT).clone();
+            save(app, source, sourceFile, true, "Foreign source");
+            close(app, source.getProject());
+
+            Project destination = onEdt(DeferredViewWorkspaceGuiAcceptanceTest::project);
+            GuiAcceptanceSupport.await(() -> onEdt(() -> app.manager().getFrameForProject(destination) != null
+                && app.manager().getCurrentFrame() == app.manager().getFrameForProject(destination)), "destination frame did not open");
+            DocumentFrame receiver = onEdt(app.manager()::getCurrentFrame);
+            onEdt(() -> {
+                assertNotEquals(foreign.projectId, destination.getUniqueId());
+                receiver.restoreWorkspace(foreign, SavableToWorkspace.VIEW);
+                assertNull(receiver.reportView, "foreign layout has not instantiated Report");
+                assertArrayEquals(sourceFilter, foreign.viewFilters.get(ACTION_REPORT), "source receipt not mutated");
+                return null;
+            });
+            save(app, receiver, destinationFile, true, "Foreign receiver");
+            close(app, destination);
+            DocumentFrame fresh = open(app, destinationFile);
+            onEdt(() -> {
+                var view = showReport(fresh);
+                assertNotEquals("Filter.IncompleteTasks", reportFilterId(view),
+                    "foreign filter cannot be adopted when the outer workspace is re-saved for another owner");
+                return null;
+            });
+            close(app, fresh.getProject());
+            assertArrayEquals(sourceFilter, foreign.viewFilters.get(ACTION_REPORT));
+        } finally { UiServices.setFileChooserProvider(previousChooser); }
+    }
+
+    private static void configureReportFilter(DocumentFrame owner) {
+        var view = showReport(owner);
+        choose(view, "Task Information");
+        var cache = assertInstanceOf(com.microproject.ui.view.model.cache.ViewNodeModelCache.class, view.getCache());
+        assertTrue(cache.getViewTransformer().restoreUserFilterState(new String[] {"Filter.IncompleteTasks"}),
+            "the Report supports the real configured filter");
+        assertEquals("Filter.IncompleteTasks", reportFilterId(view));
+    }
+
+    private static String reportFilterId(ReportView view) {
+        var cache = assertInstanceOf(com.microproject.ui.view.model.cache.ViewNodeModelCache.class, view.getCache());
+        return cache.getViewTransformer().getUserFilterId();
+    }
+
     private static void assertCcpmModel(DocumentFrame owner) {
         var settings = new CriticalChainService().findSettings(owner.getProject());
         assertNotNull(settings, "explicit project settings survive the portable file");
