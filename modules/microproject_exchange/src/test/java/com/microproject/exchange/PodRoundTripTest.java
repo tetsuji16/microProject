@@ -781,7 +781,9 @@ public class PodRoundTripTest {
 		List<TaskState> juneStates = snapshot(june);
 		assertEquals(8, juneStates.size());
 		assertEquals("June 1 Sample Project", juneStates.getFirst().name);
-		assertEquals("Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:1585267068834414592],[Unassigned:1.0:0:0:0]]",
+		// 08:00 is outside the working hours of this calendar. A task without duration finishes there and not at the next
+		// working time (#4270), so that reading it back from an MPO does not give it work.
+		assertEquals("Kickoff[parent=June 1 Sample Project,1783411200000,1783411200000,0,0.0,500,[Scope check:1:1585267068834414592],[Unassigned:1.0:0:0:0]]",
 			stateNamed(juneStates, "Kickoff").toString());
 		assertEquals(List.of("未割り当て", "tetsu"), june.getResourcePool().getResourceList().stream().map(Resource::getName).toList());
 
@@ -800,7 +802,7 @@ public class PodRoundTripTest {
 	@Test
 	public void fixedPodFixturesPreserveLiteralSelectedSemanticsThroughCurrentMpoReload() throws Exception {
 		assertMpoReloadManifest("June_1_sample.pod", 8, "June 1 Sample Project", "Kickoff",
-			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:115200000:0:115200000]]");
+			"Kickoff[parent=June 1 Sample Project,1783411200000,1783411200000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:0:0:0]]");
 		String constructionTask = "Prepare and submit project schedule";
 		// The fixed POD encodes this dependency's zero lag with the HOURS unit
 		// bit (10 << 57); MSPDI/MPO normalizes it to zero milliseconds.

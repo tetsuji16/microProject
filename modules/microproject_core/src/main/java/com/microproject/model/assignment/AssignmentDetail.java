@@ -1034,7 +1034,16 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		return finishAfter(getEffectiveWorkCalendar().add(getStart(), getDuration(), true));
 	}
 
+	/**
+	 * In a task without duration there is no working time to measure, so this assignment ends when it starts. The
+	 * calendar would move the end to the nearest working time, which can be before the start (#4270).
+	 */
+	boolean takesNoTime() {
+		return getDuration() == 0L && Duration.millis(getTaskSchedule().getRawDuration()) == 0L;
+	}
+
 	private long finishAfter(long finish) {
+		if (takesNoTime()) return getStart();
 		WorkCalendar cal = getEffectiveWorkCalendar();
 		if (getPercentComplete() > 0.0 && getPercentComplete() < 1.0) {
 			// #2457: a predecessor delays only the remaining work, from where the actual work stopped.

@@ -634,6 +634,7 @@ public class MspImporter {
 				}
 			}
 			applyScheduleFromDefault();
+			if ("xml".equalsIgnoreCase(effectiveExtension)) finishInstantsWhenTheyStart();
 			state.setMpxProjectFile(mpxProjectFile);
 		}
 	}
@@ -651,6 +652,26 @@ public class MspImporter {
 		});
 	}
 
+	/**
+	 * Earlier versions saved a task without duration that starts outside working hours with a finish at the working
+	 * time before it. Such a task, and a baseline of it, finishes when it starts (#4270).
+	 */
+	private void finishInstantsWhenTheyStart() {
+		for (org.mpxj.Task task : mpxProjectFile.getTasks()) {
+			if (isFinishedBeforeItsStart(task.getStart(), task.getFinish(), task.getDuration()))
+				task.setFinish(task.getStart());
+			if (isFinishedBeforeItsStart(task.getBaselineStart(), task.getBaselineFinish(), task.getBaselineDuration()))
+				task.setBaselineFinish(task.getBaselineStart());
+			for (int slot = 1; slot <= 10; slot++)
+				if (isFinishedBeforeItsStart(task.getBaselineStart(slot), task.getBaselineFinish(slot), task.getBaselineDuration(slot)))
+					task.setBaselineFinish(slot, task.getBaselineStart(slot));
+		}
+	}
+
+	private static boolean isFinishedBeforeItsStart(java.time.LocalDateTime start, java.time.LocalDateTime finish, Duration duration) {
+		return start != null && finish != null && finish.isBefore(start) && (duration == null || duration.getDuration() == 0D);
+	}
+
 	private void parseWorkbook(byte[] data) throws Exception {
 		MicroProjectXlsxReader workbookReader = new MicroProjectXlsxReader();
 		switch (workbookReader.readForImport(data)) {
@@ -665,6 +686,7 @@ public class MspImporter {
 				reader = workbookReader;
 				mpxProjectFile = converted.projectFile();
 				applyScheduleFromDefault();
+				if (embeddedMspdiXml != null) finishInstantsWhenTheyStart();
 				state.setMpxProjectFile(mpxProjectFile);
 			}
 		}

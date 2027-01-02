@@ -529,8 +529,10 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 			if (time != -1) {
 				break;
 			}
+			// Adding nothing to a day off moves to the nearest edge of a working day and not across its work (#4270).
 			currentDay = iterator.nextDay(currentDay);
 			current = iterator.getNext(currentDay);
+			duration -= current.getDuration();
 		}
 		return currentDay + time;
 	}

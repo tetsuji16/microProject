@@ -758,6 +758,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		// The two progress-reporting durations are rounded independently to seconds;
 		// adding them can make the containing task finish before its own assignment.
 		if (ahead && remainingOnly) {
+			if (detail.takesNoTime()) return start;
 			WorkCalendar calendar = getEffectiveWorkCalendar();
 			long finish = calendar.add(start, detail.getDuration(), useSooner);
 			double complete = getPercentComplete();

@@ -2100,6 +2100,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		// duration. Returning the empty-assignment sentinel (0/Long.MAX_VALUE)
 		// makes finish-based dependencies retain stale successor dates.
 		if (!hasRealAssignments()) {
+			// Without duration there is nothing to place in working time: the task finishes when it starts, and its
+			// start can be outside working hours (#4270).
+			if (ahead && remainingOnly && isZeroDuration())
+				return getPercentComplete() == 0.0d ? Math.max(startDate, dependencyDate) : startDate;
 			long d = remainingOnly ? Duration.millis(getRemainingDuration()) : getDurationMillis();
 			if (!ahead)
 				d = -d;

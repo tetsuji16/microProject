@@ -833,7 +833,12 @@ public class MpxAssignmentConverter {
 		// invalidate previously imported source metadata when a user edits a baseline.
 		for (Map.Entry<Integer, MpxImportState.RawMspdiAssignmentBaseline> entry : scalarBaselines.entrySet()) {
 			MpxImportState.RawMspdiAssignmentBaseline values = entry.getValue();
-			assignment.importBaselineValues(entry.getKey().intValue(), values.start(), values.finish(), values.work());
+			Long start = values.start(), finish = values.finish(), work = values.work();
+			// Earlier versions saved the baseline of a task without duration that started outside working hours with a
+			// finish at the working time before it (#4270).
+			if (start != null && finish != null && finish < start && work != null && work == 0L)
+				finish = start;
+			assignment.importBaselineValues(entry.getKey().intValue(), start, finish, work);
 		}
 	}
 

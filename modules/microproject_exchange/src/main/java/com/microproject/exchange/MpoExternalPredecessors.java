@@ -308,7 +308,12 @@ public final class MpoExternalPredecessors {
 				if (!link.path("reference").isTextual() || !link.path("start").isIntegralNumber()
 						|| !link.path("finish").isIntegralNumber()) throw unreadableDates(null);
 				long start = link.path("start").longValue(), finish = link.path("finish").longValue();
-				if (start <= 0 || finish < start) throw unreadableDates(null);
+				if (start <= 0) throw unreadableDates(null);
+				if (finish < start) {
+					if (!state.endsAtTheWorkingTimeBefore(link.path("reference").asText(), start, finish))
+						throw unreadableDates(null);
+					finish = start;
+				}
 				dates.put(link.path("reference").asText(), new long[] { start, finish });
 			}
 		} catch (IOException invalid) {
@@ -326,6 +331,17 @@ public final class MpoExternalPredecessors {
 			state.pin(placeholder, saved);
 		}
 		state.warnAboutUndated(project);
+	}
+
+	/**
+	 * Earlier versions gave a task without duration that starts outside working hours a finish at the working time
+	 * before it (#4270). The entry holds no duration, but there is no working time between two such dates.
+	 */
+	private boolean endsAtTheWorkingTimeBefore(String reference, long start, long finish) {
+		for (var entry : references.entrySet())
+			if (finish > 0 && reference.equals(referenceKey(entry.getValue().file(), entry.getValue().row())))
+				return entry.getKey().getEffectiveWorkCalendar().compare(start, finish, false) == 0L;
+		return false;
 	}
 
 	private void pin(NormalTask placeholder, long[] dates) {

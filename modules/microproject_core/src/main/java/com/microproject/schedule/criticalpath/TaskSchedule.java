@@ -725,7 +725,8 @@ public final class TaskSchedule implements Cloneable {
 			if (oppositeEnd != 0) {
 				if (begin == 0)
 					begin = Long.MAX_VALUE;
-				begin = Math.min(begin, task.calcOffsetFrom(oppositeEnd,dependencyDate,false, false, useSooner));
+				if (begin > oppositeEnd || !isLimitedByAnInstant(context, begin))
+					begin = Math.min(begin, task.calcOffsetFrom(oppositeEnd,dependencyDate,false, false, useSooner));
 			}
 			// For SNLT
 			long oppositeBegin = -getOppositeSchedule().getWindowEnd();
@@ -772,7 +773,8 @@ public final class TaskSchedule implements Cloneable {
 				begin = actualStart;
 		}
 		setBegin(begin); 		
-		long end = (task).calcOffsetFrom(begin,remainingBegin,true, true, true);
+		long end = task != context.sentinel ? (task).calcOffsetFrom(begin,remainingBegin,true, true, true)
+			: isLimitedByAnInstant(context, begin) ? begin : task.getEffectiveWorkCalendar().add(begin, 0L, true);
 		if (!context.forward && task instanceof NormalTask normal && !normal.isWbsParent()
 				&& normal.hasRealAssignments() && normal.getActualStart() > 0L
 				&& end < 0L && -end < normal.getActualStart()) {
@@ -786,7 +788,21 @@ public final class TaskSchedule implements Cloneable {
 		
 	}
 
-	
+	/**
+	 * The project starts and finishes at a working time. Only a first or last task without duration, which keeps its
+	 * date outside working hours, moves the limit to that date, so that the project contains its tasks (#4270).
+	 */
+	private boolean isLimitedByAnInstant(CalculationContext context, long date) {
+		if (task != context.sentinel)
+			return false;
+		for (Association association : task.getDependencyList(forward)) {
+			TaskSchedule last = ((Task) ((Dependency) association).getTask(forward)).getSchedule(type);
+			if (last.getBegin() == date && last.getEnd() == date)
+				return true;
+		}
+		return false;
+	}
+
 	public void dump() {
 		logger.fine("Task " + task + " schedule " + type + " start " + new Date(start) + " finish " + new Date(finish));
 	}

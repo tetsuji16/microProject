@@ -390,7 +390,7 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 		long lead = getLeadValue();
 		long t = 0;
 		long requiredDate = calcForwardDependencyBoundary(begin, end, hasDuration, kind, lead);
-		if (kind.successorUsesFinish()) {
+		if (kind.successorUsesFinish() && !joinsInstants(lead)) {
 			Task successorTask = (Task) successor;
 			long successorDurationMillis = Duration.millis(successorTask.getDurationMillis());
 			t = ((ScheduleWindow) successor).calcOffsetFrom(requiredDate, requiredDate, false, false,
@@ -447,8 +447,18 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 			case SF -> ((ScheduleWindow)getPredecessor()).calcOffsetFrom(begin,begin,false,false, cannotFinishAtDayStart);
 			default -> 0;
 		};
-		lateDate = getEffectiveWorkCalendar().add(t, getLeadValue(), cannotFinishAtDayStart);
+		long lead = getLeadValue();
+		lateDate = joinsInstants(lead) ? end : getEffectiveWorkCalendar().add(t, lead, cannotFinishAtDayStart);
 		return lateDate;
+	}
+
+	/** Without lag, two tasks without duration meet at one date, which can be outside working hours (#4270). */
+	private boolean joinsInstants(long lead) {
+		return Duration.millis(lead) == 0L && isInstant((Task) predecessor) && isInstant((Task) successor);
+	}
+
+	private static boolean isInstant(Task task) {
+		return task.isZeroDuration() && !task.isWbsParent();
 	}
 
 	public long getDate(boolean early) {

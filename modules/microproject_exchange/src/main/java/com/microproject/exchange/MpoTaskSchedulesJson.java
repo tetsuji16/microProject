@@ -190,7 +190,12 @@ final class MpoTaskSchedulesJson {
 					+ " found=" + (task == null ? "null" : task.getClass().getName()));
 			if (com.microproject.schedule.ConstraintType.Kind.fromCodeOrNull(constraintType) == null)
 				throw new IOException("Invalid mpo task schedule constraint type");
-			if (finish < start) throw new IOException("Invalid mpo task schedule boundaries");
+			if (finish < start) {
+				// Earlier versions saved a task without duration that starts outside working hours with a finish at the
+				// working time before it. Such a task finishes when it starts (#4270).
+				if (!normalTask.isZeroDuration()) throw new IOException("Invalid mpo task schedule boundaries");
+				finish = start;
+			}
 			if (percentComplete != null && normalTask.isWbsParent())
 				throw new IOException("MPO task schedule percent complete is only valid for leaf tasks");
 			if (unassignedWork != null && (!normalTask.isNormal() || normalTask.hasRealAssignments()))

@@ -179,6 +179,18 @@ The earlier calendar calculation put Task 7 and Task 8 on Saturday 2027-01-02
 these dates. SHA-256:
 `8d691deb23acf2679afa194a1bc836c63b45596a38eebd44e64b60874b72bca3`.
 
+## Tasks without duration outside working hours
+
+`zero-duration-previous-writer.mpo` was written by the code at commit
+`1a0a06a5f`, before the fix of #4270, with
+`zero-duration-previous-writer-generator.java.txt` as a test of this module.
+The project starts on Friday 2030-06-07 17:30, and its tasks without duration
+were saved with the finish at 17:00, before their start: in a summary, with a
+baseline and with an assignment. That version could not open the file again.
+Opening it must give these tasks and the baseline one date, 17:30. It holds
+synthetic data only. SHA-256:
+`af483d370450e7f7f75cc0b47a91fbdf2b9bfd9415864bacdae8037819b6c33d`.
+
 ## Work board entry
 
 `work-board-v1.mpo` is an MPOF archive with the optional `microproject/work-board-v1.json`
