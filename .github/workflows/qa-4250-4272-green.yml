@@ -1,0 +1,51 @@
+name: QA only failed restore boundary
+on:
+  push:
+    branches: ['qa/4250-4272-green-1c351f6f']
+    paths: ['.github/workflows/qa-4250-4272-green.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '1c351f6f46df03b71da1ed20144aadec1d44f821'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Run exact failed-restore and all owner contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '1c351f6f46df03b71da1ed20144aadec1d44f821'
+          git rev-parse HEAD^{tree}
+          status=0
+          bash gradlew :microproject_core:test --tests '*FatalRestoreFailureTest' --tests '*ModelTransactionTest' --tests '*SharedResourcePoolServiceTest' --tests '*CommandRollbackTest' --tests '*CommandAnnouncementIsolationTest' --tests '*ResourceLevelingServiceTest' --tests '*UpdateProjectRequestTest' :microproject_ui:test --tests '*TaskFormatPainterServiceTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC -PtestLanguage=en -PtestCountry=US --console=plain --info > /tmp/qa.log 2>&1 || status=$?
+          tail -n 70 /tmp/qa.log
+          grep -E 'FatalRestoreFailureTest.*(caughtOrdinary|actualTaskMutation)|ModelTransactionTest.*(fatalRestoreErrorIsPrimary|fatalApplyErrorWithSuccessfulRestore|distinctFatalRestore)|SharedResourcePoolServiceTest.*(fatalSharedPoolRestore|resolutionScopeCannotRetry)' /tmp/qa.log || true
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          expected={'FatalRestoreFailureTest','ModelTransactionTest','SharedResourcePoolServiceTest','CommandRollbackTest','CommandAnnouncementIsolationTest','ResourceLevelingServiceTest','UpdateProjectRequestTest','TaskFormatPainterServiceTest'}
+          exact_three={'FatalRestoreFailureTest','ModelTransactionTest','SharedResourcePoolServiceTest'}
+          files=list(pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*.xml'))+list(pathlib.Path('modules/microproject_ui/build/test-results/test').glob('TEST-*.xml'))
+          counts={}; total={}; failures=[]
+          for path in files:
+              root=ET.parse(path).getroot()
+              name=root.attrib['name'].split('.')[-1]
+              counts[name]={k:int(root.attrib.get(k,0)) for k in ['tests','failures','errors','skipped']}
+              print(name,counts[name])
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'), (fail.text or '')[:1300])
+                      failures.append((name,testcase.attrib['name']))
+          assert set(counts)==expected, (set(counts),expected)
+          assert sum(counts[name]['tests'] for name in exact_three)==76, counts
+          assert all(c['tests']>0 and not c['failures'] and not c['errors'] and not c['skipped'] for c in counts.values()), counts
+          assert int(os.environ['QA_EXIT'])==0
+          PY
