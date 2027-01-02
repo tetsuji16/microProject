@@ -153,22 +153,93 @@ class TeamPlannerCanvasTest {
 	}
 
 
-	/** Earlier versions saved the unassigned placeholder as a resource; it must not become a second row (#3113). */
+	/** A real resource with the localized placeholder's name must not disappear from the lane list. */
 	@Test
-	void unassignedWorkHasOneRowAndTheTooltipIsTranslated() throws Exception {
+	void unassignedLaneAndSameNamedResourceAreDistinctAndTheTooltipIsTranslated() throws Exception {
 		Fixture fixture = fixture();
 		String unassigned = Messages.getString("Text.Unassigned");
 		int before = canvas(fixture).rows().size();
-		fixture.project.getResourcePool().newResourceInstance().setName(unassigned);
+		ResourceImpl real = fixture.project.getResourcePool().newResourceInstance();
+		real.setName(unassigned);
 		fixture.project.getResourcePool().newResourceInstance().setName("Tester");
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
-		assertEquals(before + 1, canvas.rows().size());
-		assertEquals(1, canvas.rows().stream().map(TeamPlannerService::displayName).filter(unassigned::equals).count());
+		assertEquals(before + 2, canvas.rows().size());
+		assertEquals(2, canvas.rows().stream().map(TeamPlannerService::displayName).filter(unassigned::equals).count());
+		assertTrue(canvas.rows().getFirst() == ResourceImpl.getUnassignedInstance());
+		assertEquals(1L, canvas.rows().stream().filter(row -> row == ResourceImpl.getUnassignedInstance()).count());
+		assertTrue(canvas.rows().stream().anyMatch(row -> row == real));
 
 		String tooltip = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, findBar(canvas, "Planned work")));
 		assertTrue(tooltip.contains(UsabilityStrings.text("team.tip.project") + " team-planner-canvas"), tooltip);
 		assertTrue(tooltip.contains(com.microproject.options.EditOption.getInstance().getShortDateFormat().format(new java.util.Date(fixture.project.getStart()))), tooltip);
 		assertTrue(tooltip.contains(java.text.MessageFormat.format(UsabilityStrings.text("team.tip.units"), 100)), tooltip);
+	}
+
+	@ParameterizedTest
+	@ValueSource(doubles = {0.5D, 1D})
+	void actualCanvasDragToSameNamedRealResourceUsesItsOwnCapacity(double capacity) throws Exception {
+		Fixture f = fixture();
+		ResourceImpl target = f.project.getResourcePool().newResourceInstance();
+		target.setName(Messages.getString("Text.Unassigned"));
+		target.setMaximumUnits(capacity);
+		var source = ((com.microproject.model.assignment.Assignment) f.task.getAssignments().iterator().next()).getResource();
+		var original = f.task.findAssignment(source);
+		f.project.markSaved();
+		f.project.getUndoController().clear();
+		long start = f.task.getStart(), finish = f.task.getEnd();
+		var settings = new TeamPlannerViewSettings();
+		settings.setPreventOverallocation(true);
+		var holder = new TeamPlannerDialogBox.TeamPlannerCanvas[1];
+		SwingUtilities.invokeAndWait(() -> {
+			holder[0] = new TeamPlannerDialogBox.TeamPlannerCanvas(f.project, settings, () -> { });
+			holder[0].setSize(holder[0].getPreferredSize());
+			paint(holder[0]);
+		});
+		var canvas = holder[0];
+		int row = -1;
+		for (int n = 0; n < canvas.rows().size(); n++)
+			if (canvas.rows().get(n) == target) row = n;
+		assertTrue(row > 0, "real resource must have a distinct lane");
+		Point bar = findBar(canvas, "Planned work");
+		assertNotNull(bar);
+		Point drop = new Point(bar.x, canvas.rowTop(row) + 10);
+		var warning = new java.util.concurrent.atomic.AtomicBoolean();
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.Timer dismiss = new javax.swing.Timer(50, event -> {
+				for (java.awt.Window window : java.awt.Window.getWindows())
+					if (window instanceof javax.swing.JDialog dialog && dialog.isShowing()
+							&& UsabilityStrings.text("team.title").equals(dialog.getTitle())) {
+						warning.set(true);
+						dialog.dispose();
+					}
+			});
+			dismiss.start();
+			try {
+				canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_PRESSED, bar));
+				canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_DRAGGED, drop));
+				canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_RELEASED, drop));
+			} catch (java.awt.HeadlessException expected) {
+				// The actual rejected release reached the warning path; headless cannot display it.
+				warning.set(true);
+			} finally { dismiss.stop(); }
+		});
+		if (capacity < 1D) {
+			assertTrue(warning.get());
+			assertTrue(f.task.findAssignment(source) == original);
+			assertNull(f.task.findAssignment(target));
+			assertFalse(f.project.getUndoController().canUndo());
+			assertFalse(f.project.needsSaving());
+		} else {
+			assertFalse(warning.get());
+			assertNotNull(f.task.findAssignment(target));
+			assertNull(f.task.findAssignment(source));
+			assertTrue(f.project.getUndoController().canUndo());
+			f.project.getUndoController().undo();
+			assertNotNull(f.task.findAssignment(source));
+			assertNull(f.task.findAssignment(target));
+		}
+		assertEquals(start, f.task.getStart());
+		assertEquals(finish, f.task.getEnd());
 	}
 
 	@Test

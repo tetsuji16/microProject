@@ -52,6 +52,35 @@ class MpoHistoricalFixtureTest {
 		MpoExtractionOwnershipRegistry.closeAll();
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({
+		"fixed-schedule-previous-writer.mpo, Unassigned, 1",
+		"ccpm-sample-previous-release.mpo, 未割り当て, 2",
+		"v024-1265-previous-writer.mpo, Unassigned, 0"
+	})
+	void savedPlaceholderIdentityDoesNotEraseAmbiguousHistoricalRows(String filename, String sameName, int expected)
+			throws Exception {
+		Path fixture = Path.of("modules", "microproject_exchange", "testdata", "mpo", filename);
+		if (!Files.isRegularFile(fixture)) fixture = Path.of("testdata", "mpo", filename);
+		Project imported = load(Files.readAllBytes(fixture));
+		literalResourceRows(imported, sameName, expected);
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(imported, saved));
+		Project reopened = load(saved.toByteArray());
+		literalResourceRows(reopened, sameName, expected);
+		assertEquals(resourceNames(imported), resourceNames(reopened));
+	}
+
+	private static void literalResourceRows(Project project, String name, int expected) {
+		var matching = project.getResourcePool().getResourceList().stream()
+			.filter(resource -> name.equals(resource.getName())).toList();
+		assertEquals(expected, matching.size());
+		for (var resource : matching)
+			assertTrue(!com.microproject.model.resource.TeamPlannerService.isUnassignedPlaceholder(resource));
+		assertTrue(com.microproject.model.resource.TeamPlannerService.isUnassignedPlaceholder(
+			com.microproject.model.resource.ResourceImpl.getUnassignedInstance()));
+	}
+
 	@Test
 	void priorReleaseMpoFixturePreservesSelectedFieldsAndReopens() throws Exception {
 		Path fixture = Path.of("modules", "microproject_exchange", "testdata", "mpo", FIXTURE);

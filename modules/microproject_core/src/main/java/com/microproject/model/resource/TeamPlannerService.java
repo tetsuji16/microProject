@@ -413,12 +413,12 @@ public final class TeamPlannerService {
 	}
 
 	/**
-	 * Whether a pool resource is only the saved copy of the unassigned placeholder, which earlier versions wrote
-	 * into the resource list. It stands for the same work as the unassigned row.
+	 * The unassigned lane is the shared placeholder, not a named resource. In older files a row
+	 * may have lost its placeholder identity; a name, a UID and an empty assignment list cannot
+	 * distinguish that row from a real resource. Preserve ambiguous rows as ordinary resources.
 	 */
 	public static boolean isUnassignedPlaceholder(Resource resource) {
-		return resource == ResourceImpl.getUnassignedInstance() || resource.getAssignments().isEmpty()
-			&& Messages.getString("Text.Unassigned").equals(resource.getName());
+		return resource == ResourceImpl.getUnassignedInstance();
 	}
 
 	public static String displayName(Resource resource) {
