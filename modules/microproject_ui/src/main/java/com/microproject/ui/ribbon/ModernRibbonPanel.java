@@ -177,6 +177,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	/** Sizes of the groups built so far with the typography of {@link #bandMeasureGeometry}; they do not depend on the width. */
 	private final Map<BandPresentation, BandMeasure> bandMeasures = new java.util.HashMap<>();
 	private HeightGeometry bandMeasureGeometry;
+	/** Groups built only for their size show no values: the document behind those may still be opening or closing. */
+	private boolean measuringOnly;
 	private int provisionalBandHeight;
 	private final List<Consumer<RibbonDisplayMode>> displayModeListeners = new ArrayList<>();
 	private final List<AbstractButton> taskBarProxies = new ArrayList<>();
@@ -231,7 +233,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		this.theme = new FlatLafRibbonTheme();
 		this.buttonStyler = new RibbonButtonStyler(theme);
 		this.bandFactory = new RibbonBandFactory(theme, buttonStyler, commandSource, this::getStringOrNull,
-			() -> dropDownSource.get());
+			() -> measuringOnly ? null : dropDownSource.get());
 		this.bandHeights = new LinkedHashMap<>();
 		setOpaque(true);
 		setBackground(theme.chromeBackground());
@@ -2238,8 +2240,12 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private BandMeasure measure(BandPresentation presentation) {
 		BandMeasure known = bandMeasures.get(presentation);
 		if (known != null) return known;
-		RibbonBandPanel panel = buildBand(presentation);
-		unregisterButtons(List.of(panel));
+		measuringOnly = true;
+		try {
+			unregisterButtons(List.of(buildBand(presentation)));
+		} finally {
+			measuringOnly = false;
+		}
 		return bandMeasures.get(presentation);
 	}
 

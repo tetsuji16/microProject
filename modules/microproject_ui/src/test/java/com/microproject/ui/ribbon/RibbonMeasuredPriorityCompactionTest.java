@@ -176,6 +176,38 @@ class RibbonMeasuredPriorityCompactionTest {
 		}
 	}
 
+	/** A window is laid out while its document is still opening, so only the tab that is shown may ask for its values. */
+	@Test
+	void reservingTheHeightOfEveryTabReadsNoDocumentValues() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var previousLaf = UIManager.getLookAndFeel();
+			try {
+				FlatLightLaf.setup();
+				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.ENGLISH);
+				var factory = new SwingRibbonFactory(new MenuRibbonCommandSource(
+					new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles)), bundles);
+				JPanel host = factory.createPanel(MenuManager.STANDARD_RIBBON, () -> { });
+				var ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+				assertTrue(ribbon.selectTab("TaskRibbonTask"));
+				Set<String> read = new HashSet<>();
+				factory.setDropDownSource(new RibbonDropDownSource() {
+					@Override public String currentValue(String commandId) { read.add(commandId); return "value"; }
+					@Override public List<String> choices(String commandId) { return List.of("value"); }
+					@Override public void select(String commandId, int index) { }
+				});
+				for (int width : new int[] { 2560, 1584, 1024, 680, 300 }) resize(host, UIScale.scale(width));
+				assertTrue(!read.contains("RibbonTimescaleGallery"), "values read for a tab that is not shown: " + read);
+				assertTrue(ribbon.selectTab("ViewRibbonTask"));
+				resize(host, UIScale.scale(2560));
+				assertTrue(read.contains("RibbonTimescaleGallery"), "the tab that is shown has no values: " + read);
+			} finally {
+				try { UIManager.setLookAndFeel(previousLaf); }
+				catch (Exception failure) { throw new AssertionError("restore test look and feel", failure); }
+			}
+		});
+	}
+
 	@Test
 	void reservingTheHeightOfEveryTabDoesNotBuildTheCommandsAgain() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
