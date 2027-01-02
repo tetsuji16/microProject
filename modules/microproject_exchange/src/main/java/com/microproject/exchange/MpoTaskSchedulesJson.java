@@ -54,6 +54,8 @@ final class MpoTaskSchedulesJson {
 					taskNode.put("durationPinnedByScheduleEdit", true);
 				taskNode.put("constraintType", normalTask.getConstraintType());
 				taskNode.put("constraintDate", normalTask.getConstraintDate());
+				if (normalTask.getEnd() < normalTask.getStart())
+					throw new IOException("Invalid mpo task schedule boundaries");
 				taskNode.put("start", normalTask.getStart());
 				taskNode.put("finish", normalTask.getEnd());
 				taskNode.put("actualStart", normalTask.getActualStart());
@@ -132,7 +134,7 @@ final class MpoTaskSchedulesJson {
 		return dates;
 	}
 
-	static void restoreTaskSchedules(Project project, byte[] bytes) throws IOException {
+	static void restoreTaskSchedules(Project project, byte[] bytes, byte[] projectXml) throws IOException {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray())
@@ -144,6 +146,7 @@ final class MpoTaskSchedulesJson {
 		java.util.Set<Long> seen = new java.util.HashSet<>();
 		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		java.util.ArrayList<TaskScheduleSnapshot> snapshots = new java.util.ArrayList<>();
+		Map<Long, long[]> legacyZeroDurationDates = null;
 		for (JsonNode taskNode : tasks) {
 			if (snapshots.size() >= MAX_RECORD_COUNT) throw new IOException("MPO contains too many task schedule records");
 			JsonNode uidNode = taskNode.path("taskUid");
@@ -190,7 +193,18 @@ final class MpoTaskSchedulesJson {
 					+ " found=" + (task == null ? "null" : task.getClass().getName()));
 			if (com.microproject.schedule.ConstraintType.Kind.fromCodeOrNull(constraintType) == null)
 				throw new IOException("Invalid mpo task schedule constraint type");
-			if (finish < start) throw new IOException("Invalid mpo task schedule boundaries");
+			if (finish < start) {
+				// Only the old native projection with an explicitly authored zero duration is repairable.
+				// Never infer a zero duration from invalid boundaries, an omitted duration or a milestone flag.
+				if (legacyZeroDurationDates == null) legacyZeroDurationDates = explicitZeroDurationDates(projectXml);
+				long[] original = legacyZeroDurationDates.get(serializedId);
+				if (original != null && original[0] == start && original[1] == finish && start > 0L
+						&& !normalTask.isWbsParent() && !normalTask.isManuallyScheduled() && !normalTask.isExternal()
+						&& actualStart == 0L && (percentComplete == null || percentComplete == 0D)
+						&& normalTask.getActualWork(null) == 0L
+						&& com.microproject.datatype.Duration.millis(normalTask.getRawDuration()) == 0L) finish = start;
+				else throw new IOException("Invalid mpo task schedule boundaries");
+			}
 			if (percentComplete != null && normalTask.isWbsParent())
 				throw new IOException("MPO task schedule percent complete is only valid for leaf tasks");
 			if (unassignedWork != null && (!normalTask.isNormal() || normalTask.hasRealAssignments()))
@@ -226,6 +240,39 @@ final class MpoTaskSchedulesJson {
 					throw new IOException("Invalid mpo task schedule unassigned work target", exception);
 				}
 			}
+		}
+	}
+
+	/** Read the independent MSPDI declaration, and only on a malformed native schedule. */
+	private static Map<Long, long[]> explicitZeroDurationDates(byte[] projectXml) throws IOException {
+		try {
+			var document = MspdiProjectBoundary.parseSecureDocument(projectXml);
+			String namespace = document.getDocumentElement().getNamespaceURI();
+			if (!"http://schemas.microsoft.com/project".equals(namespace))
+				throw new IOException("Invalid legacy MPO task projection");
+			var tasks = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Task"));
+			Map<Long, long[]> result = new HashMap<>();
+			for (int i = 0; i < tasks.getLength(); i++) {
+				var task = (org.w3c.dom.Element) tasks.item(i);
+				if (!"PT0H0M0S".equals(MspdiProjectBoundary.childText(task, "Duration", namespace))) continue;
+				// The recovered shape is an unstarted milestone, not a historical receipt.
+				String actualWork = MspdiProjectBoundary.childText(task, "ActualWork", namespace);
+				if (actualWork != null && !"PT0H0M0S".equals(actualWork)) continue;
+				if (MspdiProjectBoundary.childText(task, "ActualStart", namespace) != null
+						|| MspdiProjectBoundary.childText(task, "ActualFinish", namespace) != null) continue;
+				String uid = MspdiProjectBoundary.childText(task, "UID", namespace);
+				String start = MspdiProjectBoundary.childText(task, "Start", namespace);
+				String finish = MspdiProjectBoundary.childText(task, "Finish", namespace);
+				if (uid == null || start == null || finish == null) continue;
+				long first = MspdiProjectBoundary.parseWallTime(start);
+				long last = MspdiProjectBoundary.parseWallTime(finish);
+				if (last >= first) continue;
+				if (result.putIfAbsent(Long.valueOf(uid), new long[] { first, last }) != null)
+					throw new IOException("Duplicate legacy MPO task projection");
+			}
+			return result;
+		} catch (Exception exception) {
+			throw new IOException("Invalid legacy MPO task projection", exception);
 		}
 	}
 

@@ -548,6 +548,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 
 	/** The date at which the work before a profile position ends, or the work after it starts. */
 	private long dateOfPosition(long position, boolean endOfWork) {
+		if (position == 0L && getDuration() == 0L && splitPositions().total() == 0L) return getStart();
 		return getEffectiveWorkCalendar().add(getStart(), splitPositions().offsetOf(position, endOfWork), endOfWork);
 	}
 
@@ -1031,7 +1032,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 
 	/** The finish without the gaps of the split task, which the duration of the task does not include. */
 	long getEndWithoutSplitGaps() {
-		return finishAfter(getEffectiveWorkCalendar().add(getStart(), getDuration(), true));
+		return finishAfter(getDuration() == 0L ? getStart() : getEffectiveWorkCalendar().add(getStart(), getDuration(), true));
 	}
 
 	private long finishAfter(long finish) {

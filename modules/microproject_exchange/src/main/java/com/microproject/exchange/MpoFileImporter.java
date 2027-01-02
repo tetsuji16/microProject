@@ -656,7 +656,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		if (entries.containsKey(SHEET_COLUMN_WRAPS_ENTRY))
 			MpoViewStateJson.restoreSheetColumnWraps(project, entries.get(SHEET_COLUMN_WRAPS_ENTRY));
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY))
-			MpoTaskSchedulesJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY));
+			MpoTaskSchedulesJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY), projectXml);
 		delegate.installNativeTimephasedWork();
 		if (entries.containsKey(BASELINE_PROFILES_ENTRY))
 			MpoBaselineProfilesJson.restoreBaselineProfiles(project, entries.get(BASELINE_PROFILES_ENTRY));

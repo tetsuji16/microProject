@@ -2129,6 +2129,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			long d = remainingOnly ? Duration.millis(getRemainingDuration()) : getDurationMillis();
 			if (!ahead)
 				d = -d;
+			// An instantaneous task has no calendar span to normalize. Keep its authored boundary.
+			if (!isManuallyScheduled() && Duration.millis(getRawDuration()) == 0L
+					&& taskSplitIntervals.isEmpty() && splitRelocation == null)
+				return startDate;
 			long start = startDate;
 			// A progressed split has a fixed actual prefix and gaps relative to
 			// the actual start. Advancing the prefix on a continuous calendar skips its

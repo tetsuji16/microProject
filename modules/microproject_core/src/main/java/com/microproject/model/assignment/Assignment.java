@@ -753,6 +753,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			start = computeStart(startDate,dependencyDate);
 		else
 			start = startDate;
+		// A zero-length assignment without a delay occupies one instant, even outside working time.
+		if (detail.getDuration() == 0L && calcTotalDelay() == 0L) return start;
 		// A forward remaining-pass finish includes the actual prefix as well as the
 		// remaining work. Use the assignment's stored span once, as getEnd() does.
 		// The two progress-reporting durations are rounded independently to seconds;
