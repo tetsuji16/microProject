@@ -226,8 +226,9 @@ public final class CcpmLevelingPanel extends JPanel {
 				trial = CcpmShorteningTrial.of(project, service, scope, settings, shortening);
 				comparison = null;
 			} else {
-				var analysis = session.preview(scope, settings);
-				comparison = CcpmLevelingComparison.of(project, analysis, service.movements(project, session.proposal()));
+				session.preview(scope, settings);
+				var outcome = service.movements(project, session.proposal());
+				comparison = CcpmLevelingComparison.of(project, outcome.applied(), outcome.movements());
 				trial = null;
 			}
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
@@ -445,7 +446,7 @@ public final class CcpmLevelingPanel extends JPanel {
 		}
 		long direct = shown.rows().stream().filter(CcpmLevelingComparison.Row::direct).count();
 		finish(MessageFormat.format(text("applied"), shown.changedTasks(), direct), plan,
-			shown.analysis().projectBufferMillis(), UsabilityStrings::ccpmDuration);
+			service.findBaseline(project).projectBufferMillis(), UsabilityStrings::ccpmDuration);
 	}
 
 	private void applyShortening() {
