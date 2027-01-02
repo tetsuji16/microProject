@@ -571,4 +571,29 @@ class ProjectMutationStateTest {
 			return super.getEditSupport();
 		}
 	}
+	/** The independent metadata withdrawals finish, but an earlier ordinary failure must not hide the first fatal. */
+	@Test
+	void withdrawalKeepsTheFirstFatalErrorAndFinishesMetadataCleanup() {
+		var ordinary = new IllegalStateException("ordinary withdrawal");
+		var fatal = new InternalError("first fatal withdrawal");
+		var laterFatal = new OutOfMemoryError("second fatal withdrawal");
+		var order = new ArrayList<String>();
+		ProjectMutationState.coordinated(() -> {
+			var checkpoint = ProjectMutationState.checkpoint();
+			ProjectMutationState.publishAfterAllScopes(() -> { throw new AssertionError("withdrawn publication"); },
+				() -> order.add("metadata cleanup"));
+			ProjectMutationState.publishAfterAllScopes(() -> { throw new AssertionError("withdrawn publication"); },
+				() -> { order.add("second fatal"); throw laterFatal; });
+			ProjectMutationState.publishAfterAllScopes(() -> { throw new AssertionError("withdrawn publication"); },
+				() -> { order.add("first fatal"); throw fatal; });
+			ProjectMutationState.publishAfterAllScopes(() -> { throw new AssertionError("withdrawn publication"); },
+				() -> { order.add("ordinary"); throw ordinary; });
+			org.junit.jupiter.api.Assertions.assertSame(fatal,
+				assertThrows(Error.class, () -> ProjectMutationState.rollback(checkpoint)));
+			assertEquals(List.of(ordinary, laterFatal), List.of(fatal.getSuppressed()));
+			assertEquals(List.of("ordinary", "first fatal", "second fatal", "metadata cleanup"), order);
+		});
+		assertFalse(ProjectMutationState.isCoordinatorHeldByCurrentThread());
+	}
+
 }
