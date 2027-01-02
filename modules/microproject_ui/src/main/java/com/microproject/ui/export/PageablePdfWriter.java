@@ -28,7 +28,12 @@ final class PageablePdfWriter {
     @FunctionalInterface interface ReportStreamFactory { OutputStream open(File file) throws IOException; }
     private final ReportStreamFactory reportStream;
     PageablePdfWriter() { this(FileOutputStream::new); }
-    PageablePdfWriter(ReportStreamFactory reportStream) { this.reportStream=java.util.Objects.requireNonNull(reportStream); }
+    private final java.util.function.Supplier<LocalPdfFonts> fonts;
+    PageablePdfWriter(ReportStreamFactory reportStream) { this(reportStream, LocalPdfFonts::new); }
+    PageablePdfWriter(ReportStreamFactory reportStream, java.util.function.Supplier<LocalPdfFonts> fonts) {
+        this.reportStream=java.util.Objects.requireNonNull(reportStream);
+        this.fonts=java.util.Objects.requireNonNull(fonts);
+    }
 
 	void write(GraphPageable pageable, File file, DoubleConsumer progress) throws Exception {
 		com.microproject.reports.render.ReportPrintable report = pageable.getReportPrintable();
@@ -94,7 +99,7 @@ final class PageablePdfWriter {
 	private void writePages(File file, DoubleConsumer progress, int pageCount, double pageWidth,
 			double pageHeight, PagePainter painter, PageGraphics pageGraphics, boolean swingBacked) throws Exception {
 		Document document = new Document();
-		LocalPdfFonts fontMapper = new LocalPdfFonts();
+		LocalPdfFonts fontMapper = fonts.get();
 		try (OutputStream fileOutput = swingBacked ? new FileOutputStream(file) : reportStream.open(file)) {
 			var output = new PagePaintOutputStream(fileOutput);
 			PdfWriter writer = PdfWriter.getInstance(document, output);
