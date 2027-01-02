@@ -112,13 +112,14 @@ class NodeCacheEventTraversalTest {
 					if (entry == first) {
 						nodes.clearEvents();
 						nodes.addEvent(other);
+						nodes.addEvent(other);
 					}
 				}
 			});
 			cache.fireEvents(this, nodes);
 			assertEquals(List.of(first, other), seen);
 			cache.fireEvents(this, nodes);
-			assertEquals(List.of(first, other, other), seen);
+			assertEquals(List.of(first, other, other, other), seen);
 		});
 	}
 
