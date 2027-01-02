@@ -18,6 +18,8 @@ import java.awt.Component;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 
+import javax.swing.AbstractButton;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 
@@ -32,6 +34,7 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
@@ -127,6 +130,102 @@ class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 		physicalSelectAllCommitsAnActiveEdit(robot, documents[0], sheets[0], cells[0], tasks[0]);
 	}
 
+	/** The font menus of a collapsed group belong to the document window in which they were opened. */
+	@Test
+	void collapsedFontMenuReturnsTheFocusToItsOwnDocument() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		Project[] projects = { project("Font Alpha"), project("Font Beta") };
+		NormalTask[] tasks = { task(projects[0], "Alpha task"), task(projects[1], "Beta task") };
+		DocumentFrame[] documents = new DocumentFrame[2];
+		SpreadSheet[] sheets = new SpreadSheet[2];
+		int[][] cells = new int[2][2];
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("Two-document font menus", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			documents[0] = manager.addProjectFrame(projects[0]);
+			window.setSize(MainRibbonFrame.MINIMUM_SIZE);
+			window.setLocation(40, 40);
+			window.setVisible(true);
+			documents[1] = manager.addProjectFrame(projects[1]);
+		});
+		GuiAcceptanceSupport.await(() -> documents[0].isShowing() && documents[1].isShowing(),
+			"both project documents did not become visible");
+		SwingUtilities.invokeAndWait(() -> {
+			SwingUtilities.getWindowAncestor(documents[1]).setBounds(window.getBounds());
+			for (int i = 0; i < 2; i++) {
+				sheets[i] = documents[i].getActiveSpreadSheet();
+				cells[i][0] = findTaskRow(sheets[i], tasks[i]);
+				cells[i][1] = findNameColumn(sheets[i]);
+			}
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		for (int index : new int[] { 1, 0 }) {
+			NormalTask task = tasks[index];
+			NormalTask other = tasks[1 - index];
+			Integer otherSize = other.getFontSize();
+			Integer original = task.getFontSize();
+			selectTask(robot, index, documents, sheets, cells);
+			java.awt.Window owner = SwingUtilities.getWindowAncestor(documents[index]);
+			GuiAcceptanceSupport.awaitLaidOut(owner, "the minimum-width ribbon did not lay out");
+
+			openCollapsedFontSizes(robot, owner);
+			for (int level = 0; level < 2 && MenuSelectionManager.defaultManager().getSelectedPath().length > 0; level++) {
+				robot.keyPress(KeyEvent.VK_ESCAPE); robot.keyRelease(KeyEvent.VK_ESCAPE);
+				robot.waitForIdle();
+			}
+			GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+				"Esc did not close the collapsed font menus");
+			assertEquals(original, task.getFontSize(), "a canceled font menu changed the task");
+			assertSelectedTask(sheets[index], cells[index][0], task);
+
+			AbstractButton size = openCollapsedFontSizes(robot, owner);
+			Point[] target = new Point[1];
+			SwingUtilities.invokeAndWait(() -> {
+				target[0] = size.getLocationOnScreen();
+				target[0].translate(size.getWidth() / 2, size.getHeight() / 2);
+			});
+			robot.mouseMove(target[0].x, target[0].y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> Integer.valueOf(20).equals(task.getFontSize()), "the font size did not change");
+			GuiAcceptanceSupport.await(sheets[index]::isFocusOwner, "the table of document " + index + " did not get the focus back");
+			assertSame(documents[index], manager.getCurrentFrame(), "the font menu activated another document");
+			assertSelectedTask(sheets[index], cells[index][0], task);
+
+			chord(robot, KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> java.util.Objects.equals(original, task.getFontSize()), "Ctrl+Z did not undo the font size");
+			chord(robot, KeyEvent.VK_Y);
+			GuiAcceptanceSupport.await(() -> Integer.valueOf(20).equals(task.getFontSize()), "Ctrl+Y did not redo the font size");
+			assertEquals(otherSize, other.getFontSize(), "the other document changed");
+			assertSelectedTask(sheets[index], cells[index][0], task);
+		}
+	}
+
+	private static AbstractButton openCollapsedFontSizes(Robot robot, java.awt.Window owner) throws Exception {
+		AbstractButton menu = RibbonGuiSupport.findVisibleOrExpand(robot, owner, "RibbonFontSize");
+		assertTrue(menu instanceof javax.swing.JMenu, "the fixture must reach the font sizes through the collapsed group");
+		Point[] target = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			target[0] = menu.getLocationOnScreen();
+			target[0].translate(menu.getWidth() / 2, menu.getHeight() / 2);
+		});
+		robot.mouseMove(target[0].x, target[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		AbstractButton[] item = new AbstractButton[1];
+		GuiAcceptanceSupport.await(() -> {
+			for (Component component : ((javax.swing.JMenu) menu).getPopupMenu().getComponents())
+				if (component instanceof AbstractButton button && button.isShowing() && "20".equals(button.getText())) item[0] = button;
+			return item[0] != null;
+		}, "the collapsed font size menu did not open");
+		return item[0];
+	}
+
 	private void physicalSelectAllCommitsAnActiveEdit(Robot robot, DocumentFrame document, SpreadSheet sheet,
 			int[] cell, NormalTask task) throws Exception {
 		Rectangle[] bounds = new Rectangle[1];
@@ -210,6 +309,16 @@ class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 	}
 
 	private void selectAndClear(Robot robot, int index, DocumentFrame[] documents, SpreadSheet[] sheets, int[][] cells) throws Exception {
+		selectTask(robot, index, documents, sheets, cells);
+		chord(robot, KeyEvent.VK_DELETE);
+	}
+
+	private static void chord(Robot robot, int key) {
+		robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(key);
+		robot.keyRelease(key); robot.keyRelease(KeyEvent.VK_CONTROL);
+	}
+
+	private void selectTask(Robot robot, int index, DocumentFrame[] documents, SpreadSheet[] sheets, int[][] cells) throws Exception {
 		Rectangle[] cell = new Rectangle[1];
 		SwingUtilities.invokeAndWait(() -> {
 			manager.activateDocumentWindow(documents[index]);
@@ -239,8 +348,6 @@ class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 			sheets[index].changeSelection(cells[index][0], cells[index][1], false, false);
 			sheets[index].requestFocusInWindow();
 		});
-		robot.keyPress(KeyEvent.VK_CONTROL); robot.keyPress(KeyEvent.VK_DELETE);
-		robot.keyRelease(KeyEvent.VK_DELETE); robot.keyRelease(KeyEvent.VK_CONTROL);
 	}
 
 	private static void assertSelectedTask(SpreadSheet sheet, int row, NormalTask expected) throws Exception {

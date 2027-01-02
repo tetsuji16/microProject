@@ -5,13 +5,13 @@
 package com.microproject.schedule.ccpm;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
+import com.microproject.transaction.ProjectMutationState;
 
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.resource.Resource;
@@ -46,15 +46,16 @@ public final class CriticalChainManagementSnapshot {
 		Double bufferConsumptionPercent, Double reconstructedConsumptionRatio, Long overrunMillis,
 		int completedTaskCount, String warning) { }
 
-	private static final Map<Project, CriticalChainManagementSnapshot> PUBLISHED =
-		Collections.synchronizedMap(new WeakHashMap<>());
-
+	// Every open document owns a distinct mutation state, even for equal names. The weak
+	// token also prevents republishing an asynchronous result after the document is disposed.
+	private final WeakReference<ProjectMutationState> owner;
 	private final Map<Long, Integer> attentionCounts;
 	private final long revision;
 	private final Summary summary;
 	private final Map<Long, Row> rows;
 
-	private CriticalChainManagementSnapshot(long revision, Summary summary, Map<Long, Row> rows, Map<Long, Integer> counts) {
+	private CriticalChainManagementSnapshot(ProjectMutationState owner, long revision, Summary summary, Map<Long, Row> rows, Map<Long, Integer> counts) {
+		this.owner = new WeakReference<>(owner);
 		this.attentionCounts = Map.copyOf(counts);
 		this.revision = revision;
 		this.summary = summary;
@@ -64,7 +65,8 @@ public final class CriticalChainManagementSnapshot {
 	/** Captures current schedule and one analysis/replay pass; it never applies a plan. */
 	public static CriticalChainManagementSnapshot capture(Project project, CriticalChainService service) {
 		if (project == null || service == null) throw new IllegalArgumentException("Project and service are required");
-		long revision = project.getMutationState().revision();
+		var owner = project.getMutationState();
+		long revision = owner.revision();
 		CriticalChainService.Baseline baseline = service.findBaseline(project);
 		boolean applied = baseline != null && service.findSettings(project) != null && service.findSettings(project).isEnabled();
 		PlanGenerations.Plan generation = PlanGenerations.read(project).active();
@@ -228,19 +230,30 @@ public final class CriticalChainManagementSnapshot {
 					parent = parent.getWbsParentTask())
 				counts.merge(parent.getUniqueId(), 1, Integer::sum);
 		}
-		return new CriticalChainManagementSnapshot(revision, summary, rows, counts);
+		return new CriticalChainManagementSnapshot(owner, revision, summary, rows, counts);
 	}
 
 	public static void publish(Project project, CriticalChainManagementSnapshot snapshot) {
 		if (project == null) return;
-		if (snapshot == null) PUBLISHED.remove(project);
-		else PUBLISHED.put(project, snapshot);
+		synchronized (project) {
+			var owner = project.findTransientDocumentState(ProjectMutationState.class);
+			if (snapshot != null && (owner == null || snapshot.owner.get() != owner))
+				throw new IllegalArgumentException("CCPM snapshot belongs to a different or closed document");
+			// A late background result must not displace a newer, still valid projection.
+			if (snapshot != null && snapshot.revision != owner.revision()) return;
+			project.removeTransientDocumentState(CriticalChainManagementSnapshot.class);
+			if (snapshot != null)
+				project.getOrCreateTransientDocumentState(CriticalChainManagementSnapshot.class, () -> snapshot);
+		}
 	}
 
 	public static CriticalChainManagementSnapshot current(Project project) {
 		if (project == null) return null;
-		CriticalChainManagementSnapshot snapshot = PUBLISHED.get(project);
-		return snapshot != null && snapshot.revision == project.getMutationState().revision() ? snapshot : null;
+		synchronized (project) {
+			var snapshot = project.findTransientDocumentState(CriticalChainManagementSnapshot.class);
+			var owner = project.findTransientDocumentState(ProjectMutationState.class);
+			return snapshot != null && owner != null && snapshot.owner.get() == owner && snapshot.revision == owner.revision() ? snapshot : null;
+		}
 	}
 
 	public static Row rowFor(Task task) {
