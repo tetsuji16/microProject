@@ -28,7 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.i18n.Messages;
@@ -250,20 +249,31 @@ class UncertainDocumentSaveTest {
 
 	/** #4176: a rescue copy moves a document away from its file, and no other document may take that file then. */
 	@ParameterizedTest
-	@ValueSource(classes = { OutOfMemoryError.class, InternalError.class, ThreadDeath.class })
-	void noDocumentReplacesTheLastGoodFileOfAnotherOneAfterBothWereRescued(Class<? extends Error> kind) throws Exception {
+	@CsvSource({ "java.lang.OutOfMemoryError,false", "java.lang.InternalError,false", "java.lang.ThreadDeath,false",
+		"java.lang.OutOfMemoryError,true", "java.lang.InternalError,true", "java.lang.ThreadDeath,true" })
+	void noDocumentReplacesTheLastGoodFileOfAnotherOneAfterBothWereRescued(Class<? extends Error> kind, boolean caughtInside)
+			throws Exception {
 		withItsOwnFactory(factory -> {
 			Project a = savedAndOpen(factory, "a"), b = savedAndOpen(factory, "b"), healthy = savedAndOpen(factory, "healthy");
 			Path fileA = Path.of(a.getFileName()), fileB = Path.of(b.getFileName());
 			byte[] goodA = Files.readAllBytes(fileA), goodB = Files.readAllBytes(fileB);
-			failFatally(a, b, kind.getConstructor().newInstance());
+			failFatally(a, b, kind.getConstructor().newInstance(), caughtInside);
 			assertTrue(a.isContentUncertain() && b.isContentUncertain() && a.isReadOnly() && b.isReadOnly());
 
 			// Before the rescue the files are the current ones of two open documents.
 			assertRefused(a, fileB, inAnotherWindow(fileB), fileB, goodB);
 			assertRefused(b, fileA, inAnotherWindow(fileA), fileA, goodA);
+			for (Project project : List.of(a, b)) {
+				assertFalse(save(project, Path.of(project.getFileName()), false));
+				SaveOptions snapshot = options(folder.resolve("snapshot.mpo"), true);
+				snapshot.setRecoverySnapshot(true);
+				assertNull(factory.getSaveProjectJob(project, snapshot));
+			}
 			assertTrue(save(a, folder.resolve("rescued-a.mpo"), true));
 			assertTrue(save(b, folder.resolve("rescued-b.mpo"), true));
+
+			assertEquals(List.of("Half done"), taskNames(folder.resolve("rescued-a.mpo")));
+			assertEquals(List.of("Half done"), taskNames(folder.resolve("rescued-b.mpo")));
 
 			for (Path spelling : spellings(fileB, "b")) {
 				assertRefused(a, spelling, uncertain(b), fileB, goodB);
@@ -415,19 +425,23 @@ class UncertainDocumentSaveTest {
 		return project;
 	}
 
-	/** One edit changes both documents, fails, and the way back is cut off before it restores anything. */
-	private static void failFatally(Project a, Project b, Error fatal) {
-		assertThrows(Throwable.class, () -> a.runModelMutation(outer -> {
+	/** One edit changes both documents, and the way back of B is cut off before it restores anything. */
+	private static void failFatally(Project a, Project b, Error fatal, boolean caughtInside) {
+		assertSame(fatal, assertThrows(Throwable.class, () -> a.runModelMutation(outer -> {
 			outer.run();
 			a.getTasks().getFirst().setName("Half done");
-			b.runModelMutation(inner -> {
-				inner.run();
-				b.getTasks().getFirst().setName("Half done");
-				return true;
-			});
-			a.beforeRestore(() -> { throw fatal; });
-			throw new IllegalStateException("the edit failed");
-		}));
+			try {
+				b.runModelMutation(inner -> {
+					inner.run();
+					b.getTasks().getFirst().setName("Half done");
+					b.beforeRestore(() -> { throw fatal; });
+					throw new IllegalStateException("the edit failed");
+				});
+			} catch (Throwable failure) {
+				if (!caughtInside) throw failure;
+			}
+			return true;
+		})));
 		assertEquals("Half done", a.getTasks().getFirst().getName());
 		assertEquals("Half done", b.getTasks().getFirst().getName());
 	}

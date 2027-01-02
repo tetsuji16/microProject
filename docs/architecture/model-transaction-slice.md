@@ -151,6 +151,10 @@ remains pending rather than inferred from these module tests.
     Save asks for another file instead of replacing the last good one (#3409). As long as that document is
     open, no other document may replace the file either, also after the content was rescued into another
     file. A healthy document that was opened from the last good file still saves to it (#4176).
+  - **A fatal error during a restore** (`VirtualMachineError`, `ThreadDeath`). It ends the whole outermost
+    command: nothing more is restored or written, no command in it succeeds even when a caller catches the
+    error, and every caller receives the error itself with the failed edit as a suppressed one. The
+    documents are protected as above. This does not promise that the virtual machine is still usable (#4177).
   - A project that is not initialized is not captured: a failed import discards it.
 
   `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a
