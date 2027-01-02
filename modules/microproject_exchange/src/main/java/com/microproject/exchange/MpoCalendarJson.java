@@ -120,14 +120,15 @@ final class MpoCalendarJson {
 		JsonNode exceptionsNode = node.path("exceptions");
 		JsonNode periodsNode = node.path("workWeeks");
 		JsonNode recurringNode = node.path("recurringExceptions");
-		if (!node.path("name").isTextual() || !weekNode.isArray()
+		JsonNode name = node.path("name");
+		if ((!name.isTextual() && !name.isNull()) || !weekNode.isArray()
 				|| weekNode.size() != WorkWeek.DAYS_IN_WEEK || !exceptionsNode.isArray()
 				|| exceptionsNode.size() > MAX_RECORD_COUNT || !periodsNode.isArray()
 				|| periodsNode.size() > MAX_RECORD_COUNT || !recurringNode.isArray()
 				|| recurringNode.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo " + context + " calendar");
 		WorkingCalendar calendar = WorkingCalendar.getInstance();
-		calendar.setName(node.path("name").textValue());
+		calendar.setName(name.textValue());
 		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++)
 			calendar.setWeekDay(day, readCalendarDay(weekNode.get(day), effective));
 		for (JsonNode exception : exceptionsNode) calendar.addOrReplaceException(readCalendarDay(exception, effective));
