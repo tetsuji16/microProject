@@ -1,0 +1,45 @@
+name: QA only external link real MPO RED
+on:
+  push:
+    branches: ['qa/4305-mpo-red-84baf394']
+    paths: ['.github/workflows/qa-4305-mpo-red.yml']
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '84baf39436496414d38f8f1b105da0823ba4ca13'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Two real saved files opened in either order
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '84baf39436496414d38f8f1b105da0823ba4ca13'
+          git rev-parse HEAD^{tree}
+          status=0
+          bash gradlew :microproject_exchange:test --tests '*MpoExternalLinkAdmissionTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain > /tmp/qa.log 2>&1 || status=$?
+          grep -A 5 'error:' /tmp/qa.log || true
+          tail -n 60 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          paths=list(pathlib.Path('modules/microproject_exchange/build/test-results/test').glob('TEST-*.xml'))
+          assert len(paths)==1,paths
+          root=ET.parse(paths[0]).getroot();print(root.attrib)
+          assert int(root.attrib['tests'])==2 and int(root.attrib.get('skipped',0))==0
+          failures=[]
+          for t in root.findall('testcase'):
+              for f in list(t.findall('failure'))+list(t.findall('error')):
+                  print('FAIL',t.attrib['name'],f.attrib.get('message'),(f.text or '')[:1400])
+                  failures.append((t.attrib['name'],f.attrib.get('message')))
+          assert len(failures)==2 and all('not a duplicate of itself' in m for n,m in failures),failures
+          assert int(os.environ['QA_EXIT'])!=0
+          PY
