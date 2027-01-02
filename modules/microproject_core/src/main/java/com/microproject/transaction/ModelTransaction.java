@@ -66,6 +66,7 @@ public final class ModelTransaction {
 	public interface RestoreBoundary {
 		Throwable failed(Throwable edit, Throwable restore);
 		default Error pendingFatal() { return null; }
+		default Throwable pendingUnrepaired() { return null; }
 	}
 
 	/** Runs the transaction in the documented order and returns the mutation result. */
@@ -76,29 +77,31 @@ public final class ModelTransaction {
 	public static <S, R> Mutation<R> execute(Steps<S, R> steps, RestoreBoundary boundary) throws ModelTransactionException {
 		Objects.requireNonNull(steps, "steps");
 		Objects.requireNonNull(boundary, "boundary");
-		checkFatal(boundary);
-		run(Stage.VALIDATE, steps::validate);
-		run(Stage.AUTHORIZE, steps::authorize);
+		checkBoundary(boundary, Stage.VALIDATE);
+		runBeforeWrite(Stage.VALIDATE, steps::validate, boundary);
+		runBeforeWrite(Stage.AUTHORIZE, steps::authorize, boundary);
 
 		final S snapshot;
 		try {
 			snapshot = steps.capture();
 		} catch (Throwable failure) {
+			propagatePreviousFatal(boundary, failure);
 			if (failure instanceof Error fatal)
 				throw fatal;
 			throw new ModelTransactionException(Stage.CAPTURE, failure, null);
 		}
 
+		checkBoundary(boundary, Stage.CAPTURE);
 		Mutation<R> mutation;
 		try {
 			mutation = Objects.requireNonNull(steps.apply(), "apply result");
-			checkFatal(boundary);
+			checkBoundary(boundary, Stage.APPLY);
 			if (!mutation.changed())
 				return mutation;
 			run(Stage.SCHEDULE, steps::schedule);
-			checkFatal(boundary);
+			checkBoundary(boundary, Stage.SCHEDULE);
 			run(Stage.INVARIANT, steps::checkInvariants);
-			checkFatal(boundary);
+			checkBoundary(boundary, Stage.INVARIANT);
 		} catch (ModelTransactionException failure) {
 			throw rollback(steps, snapshot, failure, boundary);
 		} catch (Throwable failure) {
@@ -127,9 +130,31 @@ public final class ModelTransaction {
 		}
 	}
 
-	private static void checkFatal(RestoreBoundary boundary) {
+	private static void runBeforeWrite(Stage stage, CheckedAction action, RestoreBoundary boundary) throws ModelTransactionException {
+		try { run(stage, action); }
+		catch (ModelTransactionException failure) {
+			propagatePreviousFatal(boundary, failure.getCause());
+			throw failure;
+		} catch (Error failure) {
+			propagatePreviousFatal(boundary, failure);
+			throw failure;
+		}
+		checkBoundary(boundary, stage);
+	}
+
+	private static void propagatePreviousFatal(RestoreBoundary boundary, Throwable failure) {
+		Error fatal = boundary.pendingFatal();
+		if (fatal != null) {
+			RestorationFailure.primary(failure, fatal);
+			throw fatal;
+		}
+	}
+
+	private static void checkBoundary(RestoreBoundary boundary, Stage stage) throws ModelTransactionException {
 		Error fatal = boundary.pendingFatal();
 		if (fatal != null) throw fatal;
+		Throwable unrepaired = boundary.pendingUnrepaired();
+		if (unrepaired != null) throw new ModelTransactionException(stage, unrepaired, null);
 	}
 
 	private static <S, R> ModelTransactionException rollback(Steps<S, R> steps, S snapshot,
