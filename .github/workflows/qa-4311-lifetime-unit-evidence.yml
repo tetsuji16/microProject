@@ -1,4 +1,4 @@
-name: "QA #4311 Gantt command lifetime evidence V3"
+name: "QA #4311 Gantt command lifetime evidence V4"
 on:
   push:
     branches: [qa/4311-lifetime-unit-evidence]
@@ -23,7 +23,7 @@ jobs:
           path: red
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ca25f88898c877b5c15eb1169dde589490855a6a
+          ref: 71b033ea7a18a92b7caac6cdcd41d23fd5f2195f
           persist-credentials: false
           path: green
       - name: Run exact test-only revision
@@ -45,7 +45,7 @@ jobs:
         if: always()
         run: |
           set -eo pipefail
-          test "$(git rev-parse HEAD)" = "ca25f88898c877b5c15eb1169dde589490855a6a"
+          test "$(git rev-parse HEAD)" = "71b033ea7a18a92b7caac6cdcd41d23fd5f2195f"
           git rev-parse HEAD
           set +e
           bash ./gradlew :microproject_ui:test --tests com.microproject.ui.frame.GanttCommandLifetimeTest --tests com.microproject.ui.frame.GanttAnnotationChooserOwnerTest --tests com.microproject.ui.frame.TaskFormDocumentCloseTest --console=plain --no-build-cache -PtestTimeZone=Asia/Tokyo > "$RUNNER_TEMP/green.log" 2>&1
