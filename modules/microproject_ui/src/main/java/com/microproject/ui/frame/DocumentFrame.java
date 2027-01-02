@@ -2937,11 +2937,11 @@ public class DocumentFrame extends NamedFrame implements
 		saveDeferredViewWorkspace(ws, ACTION_PROJECTS, projectView);
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
-		ws.saveViewWorkspace(ACTION_REPORT,reportView);
+		saveDeferredViewWorkspace(ws, ACTION_REPORT, reportView);
 		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
 		saveDeferredViewWorkspace(ws, ACTION_CALENDAR_VIEW, calendarView);
-		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
-		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);
+		saveDeferredViewWorkspace(ws, ACTION_DELEGATE_TASKS, teamPlannerView);
+		saveDeferredViewWorkspace(ws, ACTION_CCPM_NETWORK, criticalChainNetworkView);
 		return ws;
 	}
 
