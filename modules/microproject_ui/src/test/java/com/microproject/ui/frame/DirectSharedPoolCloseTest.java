@@ -1633,7 +1633,11 @@ class DirectSharedPoolCloseTest {
                 globalPoolField.set(null, previousGlobalPool);
                 Environment.setNewLook(newLook); Environment.setClientSide(client); Environment.setBatchMode(batch);
             }
-            assertTrue(deferredFailures.isEmpty(), () -> "Deferred EDT errors " + deferredFailures);
+            if (!deferredFailures.isEmpty()) {
+                AssertionError error = new AssertionError("Deferred EDT errors: " + deferredFailures.size());
+                deferredFailures.forEach(error::addSuppressed);
+                throw error;
+            }
             assertTrue(severe.isEmpty(), () -> "Unexpected severe logs " + severe);
         }
     }
