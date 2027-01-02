@@ -60,17 +60,28 @@ public final class ComplexScriptProbe {
         System.out.println("JDK=" + Runtime.version() + " OpenPDF=" +
             Document.class.getProtectionDomain().getCodeSource().getLocation());
         for (Sample sample : samples) {
-            Path file = sample.file().toRealPath();
-            byte[] bytes = Files.readAllBytes(file);
-            requireEmbeddableStaticTrueType(bytes);
-            Font font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(SIZE);
-            if (font.canDisplayUpTo(sample.text()) != -1) {
-                throw new IllegalArgumentException("Fixture lacks requested glyphs: " + sample.id() + " / " + font.getPSName());
-            }
-            System.out.println(sample.id() + " font=" + font.getPSName() + " bytes=" + bytes.length +
-                " sha256=" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
             Files.writeString(out.resolve(sample.id() + ".expected.txt"), sample.text() + "\n", StandardCharsets.UTF_8);
-            reference(out, sample, font);
+            Path file;
+            byte[] bytes;
+            Font font;
+            try {
+                file = sample.file().toRealPath();
+                bytes = Files.readAllBytes(file);
+                requireEmbeddableStaticTrueType(bytes);
+                font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(SIZE);
+                int missing = font.canDisplayUpTo(sample.text());
+                if (missing != -1) {
+                    throw new IllegalArgumentException("Fixture lacks U+" + Integer.toHexString(sample.text().codePointAt(missing)) +
+                        ": " + sample.id() + " / " + font.getPSName());
+                }
+                System.out.println(sample.id() + " font=" + font.getPSName() + " bytes=" + bytes.length +
+                    " sha256=" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+                reference(out, sample, font);
+            } catch (Exception failure) {
+                Files.writeString(out.resolve(sample.id() + ".setup-error.txt"), failure.toString(), StandardCharsets.UTF_8);
+                System.err.println(sample.id() + " setup failed: " + failure);
+                continue;
+            }
             for (Variant variant : Variant.values()) {
                 Path pdf = out.resolve(sample.id() + "-" + variant + ".pdf");
                 try {
