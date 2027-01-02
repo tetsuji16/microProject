@@ -143,6 +143,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		Node oldNode=nodeModel.search(project, (node, candidate) -> node instanceof Node existing
 				&& existing.getImpl() instanceof Project owner && excludedOwners.contains(owner)
 				? 1 : sameDocument.compare(node, candidate));
+		Job acceptedClose = null;
 		if (oldNode!=null){
 			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
 					|| !mayReplace((Project)oldNode.getImpl())){
@@ -151,21 +152,21 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			}else{
 				Job job=getReplacementCloseJob((Project)oldNode.getImpl());
 				if (job==null) return false; // The open project stays, for example after "Cancel" at its save prompt.
-				// Do not wait here; it deadlocks the shared job queue. The new project does not depend on the result
-				// either: its window can already show, and late input can still keep the open project beside it.
-				SessionFactory.getInstance().getLocalSession().schedule(job);
+				// Keep the close consent, but do not schedule the old owner until the new attachment commits.
+				acceptedClose = job;
 			}
 		}
 
+		Job close = acceptedClose;
 		if (!createJob){
-			_addProject(project);
+			_addProject(project, close);
 			return true;
 		}
 
 		Job addProjectJob=new Job(SessionFactory.getInstance().getLocalSession().getJobQueue(),"addProject","Adding project...",false);
 	   	addProjectJob.addSwingRunnable(new JobRunnable("Local: addProject",1.0f){
     		public Object run() throws Exception{
-    			_addProject(project);
+			_addProject(project, close);
     			setProgress(1.0f);
     			return null;
     		}
@@ -195,14 +196,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			if (load.isCanceled() || creating || (previous == null
 					? nodeModel.search(candidate, sameDocument) != null
 					: !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) || !stillAvailable.getAsBoolean()) return false;
-			Node node = NodeFactory.getInstance().createNode(candidate);
-			nodeModel.add(node, NodeModel.SILENT);
-			if (!isExactTopLevelNode(node, candidate)) return false;
-			// No close was scheduled if insertion failed. The accepted close still waits
-			// behind the existing load on the same queue, with its normal semantics.
-			if (close != null) close.getJobQueue().schedule(close);
-			publishAttachedProject(candidate);
-			return isExactTopLevelNode(node, candidate);
+			return attachProjectCoordinated(candidate, close);
 		});
 	}
 
@@ -257,22 +251,80 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		return confirmation == Alert.YES_OPTION;
 	}
 
-	private void _addProject(Project project){
-		com.microproject.transaction.ProjectMutationState.coordinated(() -> addProjectCoordinated(project));
-	}
-	private void addProjectCoordinated(Project project){
-    	nodeModel.add(NodeFactory.getInstance().createNode(project),NodeModel.SILENT);
-		publishAttachedProject(project);
+	private void _addProject(Project project) { _addProject(project, null); }
+	private void _addProject(Project project, Job close) {
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (!attachProjectCoordinated(project, close))
+				throw new IllegalStateException("Project attachment failed");
+		});
 	}
 
-	private void publishAttachedProject(Project project) {
-		DocumentAdmission.publish(project);
-		com.microproject.model.resource.ResourcePoolFactory.getInstance().registerPool(project.getResourcePool());
-    	handleExternalTasks(project,true, false); 		// external link handling
-
-    	objectEventManager.fireCreateEvent(this,project);
-    	project.getResourcePool().addProject(project);
-		resolveSharedResourcePools();
+	/** Admission, external-task binding and all shared-pool resolutions form one reversible operation. */
+	private boolean attachProjectCoordinated(Project project, Job close) {
+		var checkpoint = com.microproject.transaction.ProjectMutationState.checkpoint();
+		var existing = new ArrayList<>(distinctProjects());
+		var externalCheckpoints = new java.util.IdentityHashMap<Project, Integer>();
+		var scopes = new java.util.IdentityHashMap<Project, com.microproject.transaction.ProjectMutationState.Scope>();
+		var opened = new ArrayList<com.microproject.transaction.ProjectMutationState.Scope>();
+		var originalPool = project.getResourcePool();
+		var factory = com.microproject.model.resource.ResourcePoolFactory.getInstance();
+		boolean wasOffered = factory.getResourcePools().stream().anyMatch(pool -> pool == originalPool);
+		boolean wasMember = originalPool.getProjects().stream().anyMatch(member -> member == project);
+		var transaction = SharedResourcePoolService.getInstance().beginResolutionTransaction();
+		DocumentAdmission.Publication publication = null;
+		Node node = NodeFactory.getInstance().createNode(project);
+		try {
+			for (Project peer : existing) {
+				var scope = peer.getMutationState().begin();
+				opened.add(scope);
+				scopes.put(peer, scope);
+				externalCheckpoints.put(peer, peer.beginExternalTaskResolutionTransaction());
+			}
+			nodeModel.add(node, NodeModel.SILENT);
+			if (!isExactTopLevelNode(node, project))
+				throw new IllegalStateException("Project node was not attached");
+			publication = DocumentAdmission.publish(project);
+			factory.registerPool(originalPool);
+			originalPool.addProject(project);
+			handleExternalTasks(project, true, false);
+			resolveSharedResourcePools();
+			for (Project peer : existing)
+				if (peer.retainedExternalTaskResolutionCount() > externalCheckpoints.get(peer))
+					scopes.get(peer).commit(true);
+			for (Project peer : existing)
+				peer.commitExternalTaskResolutionTransaction(externalCheckpoints.get(peer));
+			transaction.commit();
+		} catch (RuntimeException | Error failure) {
+			try { transaction.rollback(); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			for (var entry : externalCheckpoints.entrySet()) {
+				try { entry.getKey().rollbackExternalTaskResolutionTransaction(entry.getValue()); }
+				catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			}
+			try { if (!wasMember) originalPool.removeProject(project); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			try { if (exactAttachedProjectNode(project) == node) nodeModel.remove(node, NodeModel.SILENT); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			try { if (publication != null) publication.rollback(); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			try { if (!wasOffered) factory.getResourcePools().removeIf(pool -> pool == originalPool); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			try { com.microproject.transaction.ProjectMutationState.rollback(checkpoint); }
+			catch (RuntimeException | Error rollback) { if (rollback != failure) failure.addSuppressed(rollback); }
+			throw failure;
+		} finally {
+			try { transaction.close(); }
+			finally { com.microproject.transaction.ProjectMutationState.closeAll(opened); }
+		}
+		// Publication is explicitly post-commit. Observers may fail, but cannot roll back an
+		// attached document they may already have shown. The coordinator reports their errors
+		// and still runs every independently queued callback, including the consented close.
+		com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
+			() -> objectEventManager.fireCreateEvent(this, project));
+		if (close != null)
+			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(
+				() -> close.getJobQueue().schedule(close));
+		return true;
 	}
 
 	/**

@@ -387,24 +387,33 @@ public class ProjectFactory {
 				boolean verifiedChooserMpo = !alreadyRegistered && project != null && verifiedStandaloneFile != null
 						&& opt.isExplicitFileChooserOpen() && FileHelper.isMpoFile(opt.getFileName())
 						&& LocalSession.MPO_PROJECT_IMPORTER.equals(opt.getImporter()) && opt.getResourceMapping() == null;
-				if (verifiedChooserMpo) {
-					Project candidate = project;
-					if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
-							|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
-								() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
-						if (portfolio.exactAttachedProjectNode(candidate) == null) {
-							// The load worker releases only this unpublished project's extracted artifacts.
-							getJob().addCompletionRunnable(() ->
-								discardUnpublishedOpen(candidate, LocalSession.MPO_PROJECT_IMPORTER));
+				try {
+					if (verifiedChooserMpo) {
+						Project candidate = project;
+						if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
+								|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
+									() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
+							if (portfolio.exactAttachedProjectNode(candidate) == null) {
+								// The load worker releases only this unpublished project's extracted artifacts.
+								getJob().addCompletionRunnable(() ->
+									discardUnpublishedOpen(candidate, LocalSession.MPO_PROJECT_IMPORTER));
+							}
+							completion.accept(null);
+							return null;
 						}
+					}
+					if (!alreadyRegistered && !verifiedChooserMpo && project != null && !registerOpened(project, opt, completion)) {
+						discardUnpublishedOpen(project, opt.getImporter());
 						completion.accept(null);
 						return null;
 					}
-				}
-				if (!alreadyRegistered && !verifiedChooserMpo && project != null && !registerOpened(project, opt, completion)) {
-					discardUnpublishedOpen(project, opt.getImporter());
-					completion.accept(null);
-					return null;
+				} catch (RuntimeException | Error failure) {
+					// A rejected attachment retains a reversible receipt for direct callers. This load
+					// will not retry that model, so release the receipt and extracted files on the load worker.
+					Project rejected = project;
+					if (rejected != null && !alreadyRegistered && portfolio.exactAttachedProjectNode(rejected) == null)
+						getJob().addCompletionRunnable(() -> discardUnpublishedOpen(rejected, opt.getImporter()));
+					throw failure;
 				}
 				return finishProjectOpen(project, completion, loadedProject -> {
 					// A canonical local file can be recovered from the portfolio instead
