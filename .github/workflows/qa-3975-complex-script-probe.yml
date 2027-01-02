@@ -1,4 +1,4 @@
-name: QA 3975 standard RTL marked content and logical tags
+name: QA 3975 independent structure and four additional scripts
 on:
   push:
     branches: [qa/3975-complex-script-probe-linux]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e42ebbfb4f2369399ab0a64fcef099780270813a
+          ref: 0ee873ed8c109a27fc17ba07c6bd9c6f12e7a595
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -21,13 +21,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "e42ebbfb4f2369399ab0a64fcef099780270813a"
+          test "$(git rev-parse HEAD)" = "0ee873ed8c109a27fc17ba07c6bd9c6f12e7a595"
           mkdir -p "$RUNNER_TEMP/3975-deps" "$RUNNER_TEMP/3975-classes" "$RUNNER_TEMP/3975-receipts"
           cd "$RUNNER_TEMP/3975-deps"
           curl --fail --retry 3 --location --silent --show-error -o openpdf-4.0.1.jar https://repo.maven.apache.org/maven2/com/github/librepdf/openpdf/4.0.1/openpdf-4.0.1.jar
           echo 'f05589afdc290ca162c6ecb0c57d6a348914e62c26967c6e05b77ad3695418c4  openpdf-4.0.1.jar' | sha256sum -c -
           base='https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac'
-          for font in NotoSansArabic NotoSansDevanagari NotoSansThai NotoSans; do
+          for font in NotoSansArabic NotoSansDevanagari NotoSansThai NotoSans NotoSansTamil NotoSansKhmer NotoNastaliqUrdu; do
             curl --fail --retry 3 --location --silent --show-error -o "$font-Regular.ttf" "$base/hinted/ttf/$font/$font-Regular.ttf"
           done
           curl --fail --location --silent --show-error -o OFL.txt "$base/LICENSE"
@@ -35,6 +35,9 @@ jobs:
           test "$(git hash-object --no-filters NotoSansDevanagari-Regular.ttf)" = d9167f632b699b82eb81e0e0ad1ddb89bcdbd6c3
           test "$(git hash-object --no-filters NotoSansThai-Regular.ttf)" = 47c3fa8d536c10c2fd170e0cfe215fbbf0815e08
           test "$(git hash-object --no-filters NotoSans-Regular.ttf)" = d55220958aa51eeeb85048d746eabe43d2cd9f14
+          test "$(git hash-object --no-filters NotoSansTamil-Regular.ttf)" = e64d13fe042ce2705eba95658c481552044f3476
+          test "$(git hash-object --no-filters NotoSansKhmer-Regular.ttf)" = 964efbe8ed08c3183d28c0c8092f250f24d3fced
+          test "$(git hash-object --no-filters NotoNastaliqUrdu-Regular.ttf)" = 5c529ebe2f0db0bb6b7b2f9a33acc41664d4441e
           test "$(git hash-object --no-filters OFL.txt)" = c82d72e422e2d08c5ab439b6bac7c2177ea0c565
           cp OFL.txt "$RUNNER_TEMP/3975-receipts/"
           sha256sum openpdf-4.0.1.jar *-Regular.ttf OFL.txt | tee "$RUNNER_TEMP/3975-receipts/input-sha256.txt"
@@ -54,13 +57,36 @@ jobs:
           cp "$RUNNER_TEMP/3975-deps/OFL.txt" "$RUNNER_TEMP/3975-receipts/"
           deps="$RUNNER_TEMP/3975-deps"
           javac -encoding UTF-8 -cp "$deps/openpdf-4.0.1.jar" -d "$RUNNER_TEMP/3975-classes" research/3975/ComplexScriptProbe.java
-          java -Djava.awt.headless=true -Dmicroproject.research.cidOnly=true -cp "$RUNNER_TEMP/3975-classes:$deps/openpdf-4.0.1.jar" ComplexScriptProbe "$RUNNER_TEMP/3975-results" "$deps/NotoSansArabic-Regular.ttf" "$deps/NotoSansDevanagari-Regular.ttf" "$deps/NotoSansThai-Regular.ttf" "$deps/NotoSans-Regular.ttf" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/generator.log"
+          java -Djava.awt.headless=true -Dmicroproject.research.cidOnly=true -cp "$RUNNER_TEMP/3975-classes:$deps/openpdf-4.0.1.jar" ComplexScriptProbe "$RUNNER_TEMP/3975-results" "$deps/NotoSansArabic-Regular.ttf" "$deps/NotoSansDevanagari-Regular.ttf" "$deps/NotoSansThai-Regular.ttf" "$deps/NotoSans-Regular.ttf" "$deps/NotoSansTamil-Regular.ttf" "$deps/NotoSansKhmer-Regular.ttf" "$deps/NotoNastaliqUrdu-Regular.ttf" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/generator.log"
       - name: Build isolated CID subset candidates using QA-only FontTools
+        id: cid
         shell: bash
         run: |
           set -euo pipefail
           /usr/bin/python3 research/3975/build_cid.py "$RUNNER_TEMP/3975-results" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/cid-generator.log"
+      - name: Second independent logical structure extraction (QA-only PDFBox)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/3975-deps"
+          url='https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/3.0.8/pdfbox-app-3.0.8.jar'
+          curl --fail --retry 3 --location --silent --show-error -o pdfbox-app-3.0.8.jar "$url"
+          verified=false
+          for algo in sha512 sha256 sha1; do
+            if curl --fail --location --silent --show-error -o checksum "$url.$algo"; then
+              expected="$(awk '{print $1}' checksum)"
+              printf '%s  %s\n' "$expected" pdfbox-app-3.0.8.jar | "${algo}sum" -c -
+              verified=true
+              break
+            fi
+          done
+          test "$verified" = true
+          sha256sum pdfbox-app-3.0.8.jar | tee "$RUNNER_TEMP/3975-receipts/pdfbox-sha256.txt"
+          cd "$GITHUB_WORKSPACE"
+          javac -encoding UTF-8 -cp "$RUNNER_TEMP/3975-deps/pdfbox-app-3.0.8.jar" -d "$RUNNER_TEMP/3975-classes" research/3975/MarkedLogicalProbe.java
+          java -Djava.awt.headless=true -cp "$RUNNER_TEMP/3975-classes:$RUNNER_TEMP/3975-deps/pdfbox-app-3.0.8.jar" MarkedLogicalProbe "$RUNNER_TEMP/3975-results" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/pdfbox-logical.log"
       - name: Independent render and extraction (failure is evidence, not pass)
+        if: ${{ !cancelled() && steps.cid.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -69,7 +95,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-3975-rtl-semantic-research
+          name: qa-3975-additional-script-research
           path: |
             ${{ runner.temp }}/3975-results
             ${{ runner.temp }}/3975-receipts
