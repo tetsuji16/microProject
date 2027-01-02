@@ -94,8 +94,9 @@ class UsageNameAndWorkGuiAcceptanceTest {
 			var sheet = openUsage(app, true).getSpreadSheet();
 			var cell = onEdt(() -> {
 				var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualFinish");
-				var fields = new ArrayList<>(sheet.getFieldArray());
-				if (!fields.contains(field)) fields.add(field);
+				var fields = new ArrayList<>(List.of(
+					com.microproject.configuration.Configuration.getFieldFromId("Field.name"),
+					com.microproject.configuration.Configuration.getFieldFromId("Field.work"), field));
 				sheet.setFieldArray(fields);
 				var model = (SpreadSheetModel) sheet.getModel();
 				int row = java.util.stream.IntStream.range(0, model.getRowCount()).filter(r -> model.getObjectInRow(r) == workers.getFirst()).findFirst().orElseThrow();
@@ -113,23 +114,47 @@ class UsageNameAndWorkGuiAcceptanceTest {
 				.format(new java.util.Date(project.getStart() - 3L * 24L * HOUR)));
 			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(key, key);
 			click(app.robot(), cell);
-			GuiAcceptanceSupport.await(() -> onEdt(sheet::isFocusOwner), "assignment cell did not receive keyboard focus");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isFocusOwner()
+				&& sheet.getCurrentRowImpl() == workers.getFirst()
+				&& sheet.getCurrentViewColumn() >= 0
+				&& "Field.actualFinish".equals(((SpreadSheetModel) sheet.getModel())
+					.getFieldInViewColumn(sheet.getCurrentViewColumn()).getId())),
+				"physical click must select the target assignment Actual Finish cell");
+			assertTrue(onEdt(() -> app.manager().getCurrentFrame().getActiveSpreadSheet() == sheet));
+			assertTrue(com.microproject.util.Alert.allowPopups());
+			System.out.println("actual-finish target confirmed: row=" + onEdt(sheet::getCurrentRow)
+				+ ", field=Field.actualFinish, active usage sheet and keyboard focus confirmed");
 			app.robot().keyPress(java.awt.event.KeyEvent.VK_CONTROL);
 			app.robot().keyPress(java.awt.event.KeyEvent.VK_V);
 			app.robot().keyRelease(java.awt.event.KeyEvent.VK_V);
 			app.robot().keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 			var reason = com.microproject.i18n.Messages.getString("Message.assignmentFinishNotAfterStart");
 			var dialog = new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
+			try {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> {
-				for (var candidate : java.awt.Window.getWindows()) {
-					if (!(candidate instanceof javax.swing.JDialog d) || !d.isShowing() || !d.isModal()) continue;
-					if (com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(d).stream()
-							.anyMatch(c -> c instanceof javax.swing.JOptionPane pane && String.valueOf(pane.getMessage()).contains(reason))) {
-						dialog.set(d); return true;
+					for (var candidate : java.awt.Window.getWindows()) {
+						if (!(candidate instanceof javax.swing.JDialog d) || !d.isShowing() || !d.isModal()) continue;
+						var shown = new StringBuilder();
+						for (var c : com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(d)) {
+							if (c instanceof javax.swing.JLabel label) shown.append(label.getText()).append(' ');
+							else if (c instanceof javax.swing.text.JTextComponent area) shown.append(area.getText()).append(' ');
+						}
+						if (shown.toString().replaceAll("<[^>]*>", "").replaceAll("\\s+", "")
+							.contains(reason.replaceAll("\\s+", ""))) {
+							dialog.set(d); return true;
+						}
 					}
-				}
-				return false;
-			}), "visible paste refusal must explain the actual start / working time boundary");
+					return false;
+				}), "visible paste refusal must explain the actual start / working time boundary");
+			} catch (AssertionError noReason) {
+				System.err.println(onEdt(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+					.filter(java.awt.Window::isShowing).map(w -> w.getClass().getSimpleName() + ": " + w.getBounds()).toList()));
+				var snapshot = app.robot().createScreenCapture(onEdt(() -> app.window().getBounds()));
+				var image = java.nio.file.Path.of("build", "test-results", "guiTest", "assignment-finish-refusal-failed.png");
+				java.nio.file.Files.createDirectories(image.getParent());
+				javax.imageio.ImageIO.write(snapshot, "png", image.toFile());
+				throw noReason;
+			}
 			try {
 				assertEquals(work, workers.stream().map(a -> a.getWork(null)).toList());
 				assertEquals(total, task.getWork(null)); assertEquals(duration, task.getDurationMillis());

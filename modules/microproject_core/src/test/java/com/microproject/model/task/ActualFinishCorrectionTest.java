@@ -6,6 +6,8 @@ package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.time.Instant;
 import java.util.Date;
@@ -168,6 +170,52 @@ class ActualFinishCorrectionTest {
 		project.recalculate();
 		assertEquals(finish, assignment.getActualFinish());
 		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+	}
+
+	@Test
+	void zeroDurationImportedAggregateWithPositiveWorkMustNotBeAuthored() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("zero-work-boundary", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setDuration(0L);
+		project.recalculate();
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getDurationMillis());
+		var recorded = new com.microproject.model.assignment.Assignment.ImportedAggregateWork(3_600_000L, 0L, 3_600_000L, 0);
+		assignment.restoreImportedAggregateWork(recorded);
+		assertEquals(3_600_000L, assignment.getWork(null));
+		assertTrue(assignment.refusesActualFinish(start, start));
+		assertThrows(RuntimeException.class, () -> assignment.setActualFinish(start));
+		assertEquals(recorded, assignment.getImportedAggregateWork());
+		assertEquals(3_600_000L, assignment.getWork(null));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.EnumSource(value = com.microproject.model.resource.ResourceType.Kind.class, names = {"MATERIAL", "COST"})
+	void zeroDurationAndZeroQuantityDoNotBecomePositiveWorkFromUnitEncoding(com.microproject.model.resource.ResourceType.Kind kind) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("zero-quantity", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setDuration(0L);
+		project.recalculate();
+		var resource = pool.newResourceInstance();
+		resource.setResourceTypeKind(kind);
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, resource, 1D, 0L, this, true);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getDurationMillis());
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getWork(null)));
+		assertFalse(assignment.refusesActualFinish(start, start));
 	}
 
 	private void assertRefused(NormalTask task, long finish) {

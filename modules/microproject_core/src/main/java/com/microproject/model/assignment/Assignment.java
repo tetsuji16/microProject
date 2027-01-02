@@ -2366,7 +2366,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	/** Finishing nonzero work needs a positive working span on this assignment's own calendar. */
 	public boolean refusesActualFinish(long finish, long start) {
 		long boundary = start != 0L ? start : getStart();
-		return finish > 0L && boundary != 0L && (getDurationMillis() > 0L || getWork(null) > 0L)
+		return finish > 0L && boundary != 0L && (getDurationMillis() > 0L || Duration.millis(getWork(null)) > 0L)
 			&& (finish <= boundary || getEffectiveWorkCalendar().compare(finish, boundary, false) <= 0L);
 	}
 
