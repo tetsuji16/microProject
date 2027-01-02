@@ -53,6 +53,7 @@ import com.microproject.ui.util.FlatUiSupport;
  */
 public class NameCellComponent extends JPanel {
 	protected JComponent textComponent = null;
+	private JLabel editorBaselineReference;
 	protected JLabel iconLabel = null;
 	protected Box.Filler filler = null;
 	protected ImageIcon collapsedIcon;
@@ -317,6 +318,9 @@ public class NameCellComponent extends JPanel {
 			int textStart = wrappedTextOffset() - insets.right;
 			label.setBounds(textStart, insets.top, Math.max(0, getWidth() - textStart - insets.right),
 					Math.max(0, getHeight() - insets.top - insets.bottom));
+		} else if (textComponent instanceof javax.swing.JTextField field) {
+			if (editorBaselineReference == null) editorBaselineReference = new JLabel();
+			CellUtility.alignNameEditorText(this, field, editorBaselineReference);
 		} else if (offline){
 			textComponent.setSize(getWidth()-textComponent.getX(), textComponent.getHeight());
 		}
