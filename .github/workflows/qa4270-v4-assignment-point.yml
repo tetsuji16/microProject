@@ -1,0 +1,90 @@
+name: '4270 V4 assignment-point QA'
+on:
+  push:
+    branches: ['qa/4270-v4-point-6ed56d11']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '6ed56d11a5bd730d01c2041d12858681c74751af'
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Verify legacy assignments and unaffected positive/delayed tasks
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = '6ed56d11a5bd730d01c2041d12858681c74751af'
+          git rev-parse HEAD | tee "$out/source.txt"
+          git diff --exit-code
+          java -version 2>&1 | tee "$out/jdk.txt"
+          cat > "$RUNNER_TEMP/qa4270.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language', System.getProperty('qa.language'))
+                t.systemProperty('user.country', System.getProperty('qa.country'))
+                t.systemProperty('qa.expectedLocale', System.getProperty('qa.language'))
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          for lang in en ja de; do
+            case "$lang" in en) country=US; zone=UTC;; ja) country=JP; zone=Asia/Tokyo;; de) country=DE; zone=Europe/Berlin;; esac
+            set +e
+            bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4270.gradle" -Dqa.language="$lang" -Dqa.country="$country" -PtestTimeZone="$zone" :microproject_exchange:test --tests '*NonworkingProjectStartImportTest' --tests '*CcpmSampleImportTest' --tests '*MpoProjectDatesRoundTripTest' --console=plain > "$out/$lang.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$out/$lang.exit"
+            tail -25 "$out/$lang.log"
+            mkdir -p "$out/$lang"
+            cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/$lang/" || true
+          done
+          python - "$out" <<'PY'
+          import sys,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1])
+          errors=[]
+          for lang,zone in [('en','UTC'),('ja','Asia/Tokyo'),('de','Europe/Berlin')]:
+              if (out/f'{lang}.exit').read_text().strip()!='0': errors.append(lang+' gradle')
+              rows=[ET.parse(p).getroot() for p in (out/lang).glob('TEST-*.xml')]
+              counts={k:sum(int(r.attrib[k]) for r in rows) for k in ('tests','failures','errors','skipped')}
+              print(lang,counts)
+              if counts != dict(tests=53,failures=0,errors=0,skipped=0): errors.append(lang+' counts')
+              receipts=[r.findtext('system-out','') for r in rows if r.attrib['name'].endswith('.NonworkingProjectStartImportTest')]
+              if len(receipts)!=1: errors.append(lang+' receipt XML missing'); continue
+              receipt=receipts[0]
+              need=f'QA4270 locale={lang} testTimeZone={zone}'
+              if need not in receipt: errors.append(lang+' exact locale/timezone receipt')
+              for typ in ['assigned','unassigned']:
+                  point='1780680600000'
+                  # Derive literal UTC millis from the documented fixture, not from source output.
+                  from datetime import datetime,timezone
+                  point=str(int(datetime(2026,6,5,17,30,tzinfo=timezone.utc).timestamp()*1000))
+                  evidence=f'QA4270 legacy {typ} task={point} assignment={point}/{point}'
+                  count=receipt.count(evidence)
+                  print(lang,typ,'point receipts',count,evidence)
+                  if count != 2: errors.append(lang+' '+typ+' before/after save point receipts')
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4270-v4-6ed56d11-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
