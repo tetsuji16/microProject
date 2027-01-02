@@ -665,6 +665,7 @@ public class CalendarService {
 	public void add(WorkingCalendar cal) {
 		ProjectMutationState.coordinated(() -> {
 			if (cal.isBaseCalendar()) {
+				if (cal.getName() == null || cal.getName().isBlank()) return;
 				if (!baseCalendars.contains(cal)) {
 					boolean found = findBaseCalendar(cal.getName()) != null;
 					if (found) return;
