@@ -447,6 +447,71 @@ class Mpp14TaskCalendarTest {
         assertTrue(failure.getMessage().contains("task " + second.getUniqueID() + " calendar parent"), failure.getMessage());
     }
 
+    @Test
+    void excessiveWorkingDaysOnlyRecurrenceIsRejectedBeforeWriterExpansion(@TempDir Path folder) throws Exception {
+        var project = project();
+        var calendar = project.addDefaultBaseCalendar(); // one declaration: no upstream sorting expansion
+        calendar.setName("Bounded exception calendar");
+        var task = task(project, calendar);
+        var rule = new org.mpxj.RecurringData() {
+            @Override public LocalDate[] getDates() {
+                throw new AssertionError("writer reached getDates before checking the recurrence record bound");
+            }
+        };
+        rule.setRecurrenceType(org.mpxj.RecurrenceType.DAILY);
+        rule.setFrequency(1);
+        rule.setWorkingDaysOnly(true);
+        rule.setUseEndDate(true);
+        rule.setStartDate(LocalDate.of(2027, 1, 1));
+        rule.setFinishDate(LocalDate.of(2137, 1, 1));
+        calendar.addCalendarException(rule).setName("Unsupported oversized span");
+        var writer = new Mpp14Writer();
+        byte[] prefix = {2, 4, 6};
+        var stream = new ByteArrayOutputStream();
+        stream.write(prefix);
+        var error = assertThrows(IOException.class, () -> writer.write(project, stream));
+        assertTrue(error.getMessage().contains("before recurrence expansion"), error.getMessage());
+        Path absent = folder.resolve("oversized.mpp");
+        assertThrows(IOException.class, () -> writer.write(project, absent.toFile()));
+        Path existing = folder.resolve("existing.mpp");
+        Files.write(existing, prefix);
+        assertThrows(FileAlreadyExistsException.class, () -> writer.write(project, existing.toFile()));
+        assertFalse(Files.exists(absent));
+        assertArrayEquals(prefix, Files.readAllBytes(existing));
+        assertArrayEquals(prefix, stream.toByteArray());
+        assertSame(calendar, task.getCalendar());
+        assertSame(rule, calendar.getCalendarExceptions().getFirst().getRecurring());
+    }
+
+    @Test
+    void longContiguousDailySpanIsOneSupportedRecord() throws Exception {
+        var project = project();
+        var calendar = project.addDefaultBaseCalendar();
+        calendar.setName("Long contiguous calendar");
+        var task = task(project, calendar);
+        var rule = new org.mpxj.RecurringData();
+        rule.setRecurrenceType(org.mpxj.RecurrenceType.DAILY);
+        rule.setFrequency(1);
+        rule.setUseEndDate(true);
+        var first = LocalDate.of(2027, 1, 1);
+        var last = LocalDate.of(2137, 1, 1);
+        rule.setStartDate(first);
+        rule.setFinishDate(last);
+        calendar.addCalendarException(rule).setName("Long holiday span");
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        var read = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(List.of(), read.getIgnoredErrors());
+        var saved = read.getTaskByUniqueID(task.getUniqueID()).getCalendar();
+        assertNotNull(saved);
+        var exception = saved.getCalendarExceptions().getFirst();
+        assertEquals("Long holiday span", exception.getName());
+        assertEquals(first, exception.getFromDate());
+        assertEquals(last, exception.getToDate());
+        assertFalse(saved.isWorkingDate(first));
+        assertFalse(saved.isWorkingDate(last));
+    }
+
     private static ProjectFile project() {
         var project = new ProjectFile();
         var standard = project.addDefaultBaseCalendar();

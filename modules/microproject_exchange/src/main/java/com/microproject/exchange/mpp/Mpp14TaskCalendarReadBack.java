@@ -8,7 +8,6 @@ package com.microproject.exchange.mpp;
 import java.io.IOException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -20,7 +19,6 @@ import org.mpxj.LocalTimeRange;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectCalendarHours;
 import org.mpxj.ProjectFile;
-import org.mpxj.RecurrenceType;
 import org.mpxj.Task;
 
 /**
@@ -30,9 +28,6 @@ import org.mpxj.Task;
  * output is published. Calendar comparisons are shared by all referring tasks.
  */
 final class Mpp14TaskCalendarReadBack {
-    // Bound proof expansion of recurring exceptions; huge unprovable calendars
-    // must not lead to unbounded repeated work for every referencing task.
-    private static final long MAX_EXCEPTION_PROOF = 131_072;
     private final ProjectFile source;
     private final ProjectFile read;
     private final Mpp14ResourceIds resourceIds;
@@ -158,27 +153,7 @@ final class Mpp14TaskCalendarReadBack {
     private record ExceptionPeriod(LocalDate from, LocalDate through, List<LocalTimeRange> hours) {}
 
     private static List<ExceptionPeriod> exceptions(String key, ProjectCalendar calendar) throws IOException {
-        // Limit expansion before invoking MPXJ's expansion API, since a compact
-        // declaration can otherwise represent many thousands of occurrences.
-        long estimate = 0;
-        for (var exception : calendar.getCalendarExceptions()) {
-            var rule = exception.getRecurring();
-            if (rule == null || rule.getRecurrenceType() == RecurrenceType.DAILY && Integer.valueOf(1).equals(rule.getFrequency())) {
-                estimate++;
-            } else {
-                LocalDate first = rule.getStartDate();
-                LocalDate last = rule.getFinishDate();
-                long span = first == null || last == null ? 0L : Math.max(0L, ChronoUnit.DAYS.between(first, last) + 1);
-                long count = rule.getOccurrences() == null ? 0L : Math.max(0L, rule.getOccurrences());
-                if (span == 0L && count == 0L) {
-                    throw new IOException("Cannot prove recurring exceptions for MPP14 " + key);
-                }
-                estimate += Math.max(span, count);
-            }
-            if (estimate > MAX_EXCEPTION_PROOF) {
-                throw new IOException("Too many recurring exception dates to verify MPP14 " + key);
-            }
-        }
+        Mpp14Calendars.checkExceptionBudget(calendar.getCalendarExceptions(), false);
         return calendar.getExpandedCalendarExceptions().stream()
             .map(e -> new ExceptionPeriod(e.getFromDate(), e.getToDate(), List.copyOf(e))).toList();
     }
@@ -189,13 +164,14 @@ final class Mpp14TaskCalendarReadBack {
      * original declarations, using dates rather than the recurrence encoding. */
     private static List<NamedException> exceptionNames(String key, ProjectCalendar calendar) throws IOException {
         var names = new ArrayList<NamedException>();
-        for (var exception : calendar.getCalendarExceptions()) {
+        var declarations = calendar.getCalendarExceptions();
+        Mpp14Calendars.checkExceptionBudget(declarations, false);
+        for (var exception : declarations) {
             String name = text(exception.getName());
             var rule = exception.getRecurring();
             // Ordinary daily spans are kept by the writer. Other recurrence forms
             // can be encoded as individual occurrences; their labels must survive.
-            if (rule == null || rule.getRecurrenceType() == RecurrenceType.DAILY
-                    && Integer.valueOf(1).equals(rule.getFrequency()) && !rule.getWorkingDaysOnly()) {
+            if (rule == null || Mpp14Calendars.contiguousDailySpan(rule)) {
                 var from = exception.getFromDate();
                 var through = exception.getToDate();
                 if (from == null || through == null) throw new IOException("Invalid exception dates for MPP14 " + key);
@@ -203,7 +179,7 @@ final class Mpp14TaskCalendarReadBack {
             } else {
                 for (LocalDate day : rule.getDates()) names.add(new NamedException(day, day, name));
             }
-            if (names.size() > MAX_EXCEPTION_PROOF)
+            if (names.size() > Mpp14Calendars.MAX_EXCEPTION_PROOF)
                 throw new IOException("Too many exception labels to verify MPP14 " + key);
         }
         names.sort(java.util.Comparator.comparing(NamedException::from)
