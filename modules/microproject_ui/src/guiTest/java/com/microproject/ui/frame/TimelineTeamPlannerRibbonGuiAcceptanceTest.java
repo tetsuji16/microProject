@@ -336,7 +336,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		// The logical frame alone does not bring its native window forward (#4206 CI).
 		// A real caption click must precede an on-screen click in the first document.
 		var ownerWindow = onEdt(() -> SwingUtilities.getWindowAncestor(first));
-		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ownerWindow, sheet, robot, false, "first document before Timeline Close");
+		// The scrollable sheet can extend beyond the window. Verify the pane that owns Close.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ownerWindow, onEdt(first::getTimelineView), robot, false,
+			"first document before Timeline Close");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && timelineChecked()),
 			"physically returning to the first document must restore its check");
 		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
