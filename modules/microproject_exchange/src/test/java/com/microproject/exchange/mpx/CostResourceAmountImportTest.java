@@ -486,6 +486,50 @@ class CostResourceAmountImportTest {
         }
     }
 
+    @Test
+    void contradictoryProjectSummaryManualActualCannotDisappear(@TempDir Path directory) throws Exception {
+        String summary = "<Task><UID>0</UID><ID>0</ID><Name>Summary with independently stated cost</Name>"
+            + "<OutlineLevel>0</OutlineLevel><Summary>1</Summary><ActualCost>92345</ActualCost></Task>";
+        Path xml = directory.resolve("manual-summary.xml");
+        java.nio.file.Files.writeString(xml, manualActualCostXml().replace("<Tasks>", "<Tasks>" + summary));
+        var parsed = new org.mpxj.reader.UniversalProjectReader().read(xml.toFile());
+        assertTrue(parsed.getProjectProperties().getEditableActualCosts());
+        assertEquals(923.45D, parsed.getTaskByUniqueID(0).getActualCost().doubleValue(), 0.00001D);
+        byte[] source = java.nio.file.Files.readAllBytes(xml);
+        var importer = new MicrosoftImporter(); importer.setProjectFactory(ProjectFactory.getInstance()); importer.setFileName(xml.toString());
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, importer::importFile);
+        assertTrue(failure.getMessage().contains("923.45"), failure.getMessage());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(source, java.nio.file.Files.readAllBytes(xml));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Task", "Resource", "Task/Baseline", "Resource/Baseline", "Assignment/Baseline"})
+    void manualAssignmentCostPeriodsCannotBeSilentlyDiscardedFromOtherOwners(String owner, @TempDir Path directory) throws Exception {
+        String input = manualActualCostXml();
+        String entity = owner.split("/")[0];
+        String row = "<TimephasedData><Type>+006</Type><UID>1</UID><Start>2026-03-02T08:00:00</Start>"
+            + "<Finish>2026-03-02T17:00:00</Finish><Unit>2</Unit><Value>17321</Value></TimephasedData>";
+        Path xml = directory.resolve("wrong-owner-" + owner.replace('/', '-') + ".xml");
+        String entry = owner.endsWith("/Baseline") ? "<Baseline><Number>0</Number>" + row + "</Baseline>" : row;
+        java.nio.file.Files.writeString(xml, input.replace("</" + entity + ">", entry + "</" + entity + ">"));
+        byte[] source = java.nio.file.Files.readAllBytes(xml);
+        var importer = new MicrosoftImporter(); importer.setProjectFactory(ProjectFactory.getInstance()); importer.setFileName(xml.toString());
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, importer::importFile);
+        assertTrue(failure.getMessage().contains(entity + " UID 1"), failure.getMessage());
+        if (owner.endsWith("/Baseline")) assertTrue(failure.getMessage().contains("/Baseline"));
+        assertTrue(failure.getMessage().contains("17321"), failure.getMessage());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(source, java.nio.file.Files.readAllBytes(xml));
+    }
+
+    @Test
+    void aForeignExtensionPeriodDoesNotCountAsAnAssignmentCost(@TempDir Path directory) throws Exception {
+        String extension = "<other:TimephasedData xmlns:other='urn:example:vendor'><other:Type>6</other:Type>"
+            + "<other:Value>99900</other:Value></other:TimephasedData>";
+        Path file = directory.resolve("foreign-extension.xml");
+        java.nio.file.Files.writeString(file, manualActualCostXml().replace("</Task>", extension + "</Task>"));
+        assertEquals(173.21D, manualCostWorker(openXml(file)).getActualCost(null), 0.005D);
+    }
+
     private static String manualActualCostXml() {
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

@@ -359,6 +359,7 @@ public class MspImporter {
 			throws IOException {
 		String mode = xmlChildText(document.getDocumentElement(), "EditableActualCosts", namespace);
 		if (mode == null || !"1".equals(mode.trim()) && !"true".equals(mode.trim())) return;
+		rejectMisplacedManualCostPeriods(document.getDocumentElement(), namespace);
 		var assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));
 		Map<Long, RawManualCost> authored = new HashMap<>();
 		Map<String, String> tasks = xmlSourceNames(document, namespace, "Task");
@@ -390,6 +391,31 @@ public class MspImporter {
 				throw new IOException("Duplicate manual actual cost assignment: " + name);
 		}
 		rawManualAssignmentCosts = Map.copyOf(authored);
+	}
+
+	/** Only Assignment/TimephasedData can own a Type 6 row. Never guess an assignment from a task total. */
+	private static void rejectMisplacedManualCostPeriods(org.w3c.dom.Element project, String namespace) throws IOException {
+		for (String kind : List.of("Task", "Resource", "Assignment")) {
+			for (var container : xmlDirectChildren(project, kind + "s", namespace)) {
+				for (var owner : xmlDirectChildren(container, kind, namespace)) {
+					String identity = kind + " UID " + xmlChildText(owner, "UID", namespace);
+					if (!"Assignment".equals(kind))
+						rejectManualCostRows(owner, identity, namespace);
+					for (var baseline : xmlDirectChildren(owner, "Baseline", namespace))
+						rejectManualCostRows(baseline, identity + "/Baseline", namespace);
+				}
+			}
+		}
+	}
+
+	private static void rejectManualCostRows(org.w3c.dom.Element owner, String identity, String namespace)
+			throws IOException {
+		for (var row : xmlDirectChildren(owner, "TimephasedData", namespace)) {
+			String type = xmlChildText(row, "Type", namespace);
+			if (type != null && java.math.BigInteger.valueOf(6).equals(mspdiType(type)))
+				throw new IOException(MessageFormat.format(Messages.getString("Message.misplacedManualActualCost"),
+					identity, xmlChildText(row, "Value", namespace)));
+		}
 	}
 
 	private record RawTaskConstraint(org.mpxj.ConstraintType type, java.time.LocalDateTime date) { }

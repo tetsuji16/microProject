@@ -325,3 +325,37 @@ successful export as a native save. MPO continues to carry native data.
 - Physical Windows Robot acceptance passed on 2026-10-12 with JDK 25, Japanese locale, and UI scale 1. Command: `gradlew.bat :microproject_ui:installDist :microproject_ui:guiTest --tests "com.microproject.model.graphic.frames.RibbonExternalCommandGuiAcceptanceTest.robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource" -PguiTestLocale=ja -PguiTestUiScale=1 --no-daemon --max-workers=1 --console=plain`. The route imports the checked-in MPP copy, verifies cancellation and overwrite refusal preserve the source, saves MPO, reopens it, then opens a fixed MSPDI XML copy and verifies assignment baseline slots 0/9/10 survive Save As MPO and reopen. The checked-in New Product MPP currently has no assignment baseline scalars, so its round trip is not counted as scalar baseline evidence. The test report is `modules/microproject_ui/build/reports/tests/guiTest/index.html`.
 - The physical test first failed because it expected ordinary Save on an XML source to prompt for Save As; XML is a supported explicit export format and ordinary Save remains associated with that XML path. A later Save As attempt timed out at the save-completion assertion; the run did not record a modal owner/title, so it is not evidence of a window-ownership defect. The corrected route uses the explicit Save As command and native MPO default, and passed.
 - The October 2026 gate did not use installed Microsoft 365 Project or Project 2024. The MSPDI behavior above is based on the linked Microsoft schema references, not an empirical MSP comparison. Broader assignment baseline contour semantics remain an open interoperability gate beyond the bounded work/cost fixture contract above. MPP writing was excluded from that historical gate; the current [experimental exporter](#mpp-write-feasibility) has separate tests.
+
+
+### Manual actual costs: ownership and verification boundary
+
+A project that enables editable actual costs may state an assignment total (including an
+explicit zero). Keep it separate from “amount not stated”. A task's Actual Cost is also
+a reporting total; subtracting the assignments does **not** prove that the difference
+is an authored task-only charge. Never use a residual to manufacture an owner or a
+daily curve.
+
+MSPDI [period types and units](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/xml-schema-for-the-timephaseddatatype-complex-type?view=project-client-2016)
+identify type 6 as **assignment** actual cost. The period's Value is per time unit, not
+necessarily the total for the full interval. Task, Resource, and Baseline are valid
+containers for other period types, not substitutes for an assignment identity. In
+manual mode, refuse a type 6 row there before publishing the document. Correctly
+placed manual timephased amounts also remain unsupported; refusal is preferable to a
+successful open that drops the periods. This makes no new native MPP compatibility claim.
+
+To extend #4028, capture one independently authored Project desktop MPP and its XML
+export, plus the visible grand total, task-only charge (if any), assignment amounts
+and dated entries. Include a zero, an omitted amount, two unequal days, a partial
+working day and an automatic-calculation control. Record the Project version, cost
+settings and resource/task ownership, and check values after reopening the originals.
+Only redistribute a share if the source identifies its owner and date interval.
+Verify total, on-screen time periods, ACWP and reports against those independent
+observations after XML import, MPO reopen and XML export. Preserve fractional currency
+and distinguish missing from zero. A round trip that only matches microProject's own
+writer is not this evidence.
+
+The current manual-cost archive capability covers scalar values, not period ownership.
+A future profile needs an explicitly registered version/capability that an older reader
+must reject, including when nested in a subproject; do not silently extend the existing
+scalar marker or assign a major version without coordinating concurrent format changes.
+See also the [Microsoft Project actual-cost field semantics](https://support.microsoft.com/en-us/project/actual-cost-fields).
