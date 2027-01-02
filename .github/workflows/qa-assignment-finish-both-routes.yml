@@ -1,0 +1,47 @@
+name: Verify actual finish in both Usage views and paste routes
+on:
+  push:
+    branches: ['qa/4280-explicit-finish-7d8221f']
+permissions:
+  contents: read
+jobs:
+  assignment-finish:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7d8221f5d41db87cb28f337fc452409313efe7a5
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '7d8221f5d41db87cb28f337fc452409313efe7a5') { throw 'Unexpected product SHA' }
+          java -cp 'modules/microproject_core/src/main/resources' 'modules/microproject_core/src/test/java/com/microproject/i18n/ClientTranslationCheck.java'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $status = 0
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.frame.UsageNameAndWorkGuiAcceptanceTest.pastingFinishBeforeActualStartShowsReasonAndLeavesPeerWorkAlone' -Locale ja -Scale 1.25
+          } catch { Write-Host $_; $status = 1 }
+          if ($LASTEXITCODE -ne 0) { $status = 1 }
+          $reports = @(Get-ChildItem 'modules/microproject_ui/build/test-results' -Recurse -Filter 'TEST-com.microproject.ui.frame.UsageNameAndWorkGuiAcceptanceTest.xml')
+          foreach ($report in $reports) { Get-Content -Raw $report.FullName }
+          if ($reports.Count -ne 1) { throw "Expected one test report, got $($reports.Count)" }
+          $suite = ([xml](Get-Content -Raw $reports[0].FullName)).testsuite
+          if ([int]$suite.tests -ne 4 -or [int]$suite.skipped -ne 0 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0) { throw 'Four actual Usage-route tests must all pass' }
+          if ($status -ne 0) { exit $status }
+          Write-Host 'Verified four exact actual-finish routes (Task/Resource Usage x Ctrl+V/Ribbon) including Undo/Redo'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: assignment-finish-both-usage-routes
+          path: |
+            modules/microproject_ui/build/test-results/guiTest/
+            modules/microproject_ui/build/reports/tests/guiTest/
