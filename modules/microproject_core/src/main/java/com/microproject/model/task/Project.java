@@ -1612,6 +1612,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** Restore the optional board without creating an edit. Only a missing entry permits a fresh board. */
 	public void restoreWorkBoardData(WorkBoardData data, boolean entryPresent) {
+		requireReadableWorkBoard();
 		removeTransientDocumentState(WorkBoardData.class);
 		workBoardUnreadable = entryPresent && data == null;
 		if (data != null) getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);

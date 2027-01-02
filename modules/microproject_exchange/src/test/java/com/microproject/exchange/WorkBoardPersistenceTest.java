@@ -136,6 +136,11 @@ class WorkBoardPersistenceTest {
 			assertNull(project.findWorkBoardData());
 			assertThrows(IllegalStateException.class, () -> project.setWorkBoardData(open(file).getWorkBoardData()));
 			assertThrows(IllegalStateException.class, () -> project.setWorkBoardData(null));
+			assertThrows(java.io.IOException.class,
+					() -> WorkBoardCodec.capture(project, java.util.Map.of(), java.util.Map.of(), null));
+			assertThrows(IllegalStateException.class, () -> WorkBoardCodec.restore(project, null));
+			assertThrows(IllegalStateException.class, () -> WorkBoardCodec.restore(project, entry(file)));
+			assertNull(project.findWorkBoardData());
 			task(project, "First").setName("Renamed");
 			save(project, broken);
 			Project reopened = open(broken);

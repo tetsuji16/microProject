@@ -330,6 +330,10 @@ public final class WorkBoardCodec {
 	 */
 	static byte[] capture(Project project, Map<Long, Long> taskIds, Map<Long, Long> resourceIds, byte[] existing)
 			throws IOException {
+		if (project.isWorkBoardUnreadable()) {
+			if (existing == null) throw new IOException("Missing original unreadable work board");
+			return existing.clone();
+		}
 		WorkBoardData data = project.findWorkBoardData();
 		if (data != null) {
 			WorkBoardData bound = data.withProjectId(project.getUniqueId());
