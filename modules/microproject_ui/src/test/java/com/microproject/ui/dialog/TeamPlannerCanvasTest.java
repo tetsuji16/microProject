@@ -174,6 +174,121 @@ class TeamPlannerCanvasTest {
 		assertTrue(tooltip.contains(java.text.MessageFormat.format(UsabilityStrings.text("team.tip.units"), 100)), tooltip);
 	}
 
+	@ParameterizedTest
+	@ValueSource(doubles = {0.5D, 1D})
+	void actualCanvasDragToSameNamedRealResourceUsesItsOwnCapacity(double capacity) throws Exception {
+		Fixture f = fixture();
+		ResourceImpl target = f.project.getResourcePool().newResourceInstance();
+		target.setName(Messages.getString("Text.Unassigned"));
+		target.setMaximumUnits(capacity);
+		var source = ((com.microproject.model.assignment.Assignment) f.task.getAssignments().iterator().next()).getResource();
+		var original = f.task.findAssignment(source);
+		f.project.markSaved();
+		f.project.getUndoController().clear();
+		long start = f.task.getStart(), finish = f.task.getEnd();
+		var settings = new TeamPlannerViewSettings();
+		settings.setPreventOverallocation(true);
+		var warnings = new java.util.ArrayList<String>();
+		var holder = new TeamPlannerDialogBox.TeamPlannerCanvas[1];
+		SwingUtilities.invokeAndWait(() -> {
+			holder[0] = new TeamPlannerDialogBox.TeamPlannerCanvas(f.project, settings, () -> { },
+				(parent, message) -> {
+					assertTrue(parent == holder[0]);
+					warnings.add(message);
+				});
+			holder[0].setSize(holder[0].getPreferredSize());
+			paint(holder[0]);
+		});
+		var canvas = holder[0];
+		int row = -1;
+		for (int n = 0; n < canvas.rows().size(); n++)
+			if (canvas.rows().get(n) == target) row = n;
+		assertTrue(row > 0, "real resource must have a distinct lane");
+		Point bar = findBar(canvas, "Planned work");
+		assertNotNull(bar);
+		Point drop = new Point(bar.x, canvas.rowTop(row) + 10);
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_PRESSED, bar));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_DRAGGED, drop));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_RELEASED, drop));
+		});
+		if (capacity < 1D) {
+			assertEquals(java.util.List.of("No slot without overallocation was found for the task"), warnings);
+			assertTrue(f.task.findAssignment(source) == original);
+			assertNull(f.task.findAssignment(target));
+			assertFalse(f.project.getUndoController().canUndo());
+			assertFalse(f.project.needsSaving());
+		} else {
+			assertTrue(warnings.isEmpty());
+			assertNotNull(f.task.findAssignment(target));
+			assertNull(f.task.findAssignment(source));
+			assertTrue(f.project.getUndoController().canUndo());
+			f.project.getUndoController().undo();
+			assertNotNull(f.task.findAssignment(source));
+			assertNull(f.task.findAssignment(target));
+		}
+		assertEquals(start, f.task.getStart());
+		assertEquals(finish, f.task.getEnd());
+	}
+
+	@Test
+	void actualCanvasDragCanUnassignAndPromoteAgainWithoutConfusingSameNamedLane() throws Exception {
+		Fixture f = fixture();
+		ResourceImpl target = f.project.getResourcePool().newResourceInstance();
+		target.setName(Messages.getString("Text.Unassigned"));
+		var source = ((com.microproject.model.assignment.Assignment) f.task.getAssignments().iterator().next()).getResource();
+		var placeholder = ResourceImpl.getUnassignedInstance();
+		var settings = new TeamPlannerViewSettings();
+		settings.setPreventOverallocation(true);
+		var warnings = new java.util.ArrayList<String>();
+		var holder = new TeamPlannerDialogBox.TeamPlannerCanvas[1];
+		SwingUtilities.invokeAndWait(() -> {
+			holder[0] = new TeamPlannerDialogBox.TeamPlannerCanvas(f.project, settings, () -> { },
+				(parent, message) -> warnings.add(message));
+			holder[0].setSize(holder[0].getPreferredSize());
+			paint(holder[0]);
+		});
+		var canvas = holder[0];
+		assertTrue(canvas.rows().getFirst() == placeholder);
+		long start = f.task.getStart(), finish = f.task.getEnd();
+		f.project.getUndoController().clear();
+		Point bar = findBar(canvas, "Planned work");
+		assertNotNull(bar);
+		Point unassigned = new Point(bar.x, canvas.rowTop(0) + 10);
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_PRESSED, bar));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_DRAGGED, unassigned));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_RELEASED, unassigned));
+			paint(canvas);
+		});
+		assertNotNull(f.task.findAssignment(placeholder));
+		assertNull(f.task.findAssignment(source));
+		assertNull(f.task.findAssignment(target));
+		assertTrue(warnings.isEmpty());
+		int row = -1;
+		for (int n = 1; n < canvas.rows().size(); n++)
+			if (canvas.rows().get(n) == target) row = n;
+		assertTrue(row > 0);
+		Point unassignedBar = findBar(canvas, "Planned work");
+		assertNotNull(unassignedBar);
+		Point assigned = new Point(unassignedBar.x, canvas.rowTop(row) + 10);
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_PRESSED, unassignedBar));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_DRAGGED, assigned));
+			canvas.dispatchEvent(mouse(canvas, MouseEvent.MOUSE_RELEASED, assigned));
+		});
+		assertNotNull(f.task.findAssignment(target));
+		assertNull(f.task.findAssignment(placeholder));
+		assertTrue(warnings.isEmpty());
+		assertEquals(start, f.task.getStart());
+		assertEquals(finish, f.task.getEnd());
+		f.project.getUndoController().undo();
+		assertNotNull(f.task.findAssignment(placeholder));
+		f.project.getUndoController().undo();
+		assertNotNull(f.task.findAssignment(source));
+		assertNull(f.task.findAssignment(target));
+	}
+
 	@Test
 	void theNameOfAOneDayTaskIsReadableBesideItsBar() throws Exception {
 		Fixture fixture = fixture();
