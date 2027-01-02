@@ -22,7 +22,7 @@ class FrenchUsabilityTest {
 		try (var locale = LocaleOracleFixture.use("fr-FR")) {
 			assertEquals("Préférences", UsabilityStrings.text("preferences.title"));
 			assertEquals("Projets récents et épinglés", UsabilityStrings.text("welcome.recent"));
-			assertEquals("Début actuel", new ResourceLevelingDialogBox.ChangeTableModel().getColumnName(1));
+			assertEquals("Début actuel", new ResourceLevelingDialogBox.ChangeTableModel(null).getColumnName(1));
 			assertEquals("Appliquer le nivellement", UsabilityStrings.text("leveling.apply"));
 			assertEquals("Utiliser la gestion de projet par chaîne critique (CCPM)", UsabilityStrings.text("ccpm.enabled"));
 			assertEquals("Effacer le plan de la chaîne critique et tous les retards dus au nivellement ? "

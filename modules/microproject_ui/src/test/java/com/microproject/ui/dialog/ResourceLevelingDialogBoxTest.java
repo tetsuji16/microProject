@@ -32,6 +32,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.undo.DataFactoryUndoController;
 
 @ResourceLock(Resources.TIME_ZONE)
@@ -42,8 +43,8 @@ class ResourceLevelingDialogBoxTest {
 		var previous = TimeZone.getDefault();
 		try {
 			TimeZone.setDefault(TimeZone.getTimeZone(zone));
-			var model = new ResourceLevelingDialogBox.ChangeTableModel();
 			var project = sharedResourceProject(4L * 8L * 3_600_000L);
+			var model = new ResourceLevelingDialogBox.ChangeTableModel(project);
 			var service = new CriticalChainService();
 			var settings = new CriticalChainService.Settings();
 			settings.setEnabled(true);
@@ -81,12 +82,13 @@ class ResourceLevelingDialogBoxTest {
 	@ResourceLock(Resources.LOCALE)
 	void previewShowsADelayShorterThanAnHourAsWorkingTime(String tag, String expected) throws Exception {
 		try (var ignored = LocaleOracleFixture.use(tag)) {
-			var model = new ResourceLevelingDialogBox.ChangeTableModel();
+			var project = sharedResourceProject(30L * 60_000L);
+			var model = new ResourceLevelingDialogBox.ChangeTableModel(project);
 			var settings = new CriticalChainService.Settings();
 			settings.setEnabled(true);
 			// Day-by-day detection would push the second task to the next day instead.
 			settings.setSensitivity(ResourceLevelingService.Sensitivity.MINUTE);
-			model.setPlan(new CriticalChainService().preview(sharedResourceProject(30L * 60_000L), null, settings).levelingPlan());
+			model.setPlan(new CriticalChainService().preview(project, null, settings).levelingPlan());
 
 			assertEquals(1, model.getRowCount());
 			assertEquals("Second", model.getValueAt(0, 0));
@@ -117,7 +119,7 @@ class ResourceLevelingDialogBoxTest {
 					Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
 			assertEquals(1, plan.splits().size());
 
-			var model = new ResourceLevelingDialogBox.ChangeTableModel();
+			var model = new ResourceLevelingDialogBox.ChangeTableModel(project);
 			model.setPlan(plan);
 
 			var rows = java.util.stream.IntStream.range(0, model.getRowCount())
@@ -128,6 +130,13 @@ class ResourceLevelingDialogBoxTest {
 			assertEquals(model.getValueAt(row, 1), model.getValueAt(row, 2));
 			assertEquals(expected, model.getValueAt(row, 3));
 			assertEquals("Engineer", model.getValueAt(row, 4));
+			PrivacyDisplayMode.toggle(project);
+			try {
+				assertEquals(PrivacyDisplayMode.taskName(project, longTask), model.getValueAt(row, 0));
+				assertEquals(PrivacyDisplayMode.resourceName(project, resource), model.getValueAt(row, 4));
+			} finally {
+				PrivacyDisplayMode.toggle(project);
+			}
 		}
 	}
 
@@ -144,7 +153,7 @@ class ResourceLevelingDialogBoxTest {
 					Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
 			// The two-task fixture produces the priority refusal and residual overallocation.
 			assertEquals(2, plan.unresolved().size());
-			var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+			var panel = new ResourceLevelingDialogBox.UnresolvedPanel(project);
 			assertFalse(panel.isVisible());
 
 			panel.setPlan(plan);
@@ -154,6 +163,13 @@ class ResourceLevelingDialogBoxTest {
 			var first = plan.unresolved().getFirst();
 			assertEquals("Shared", panel.model.getValueAt(0, 0));
 			assertEquals(first.task().getName(), panel.model.getValueAt(0, 1));
+			PrivacyDisplayMode.toggle(project);
+			try {
+				assertEquals(PrivacyDisplayMode.resourceName(project, first.resource()), panel.model.getValueAt(0, 0));
+				assertEquals(PrivacyDisplayMode.taskName(project, first.task()), panel.model.getValueAt(0, 1));
+			} finally {
+				PrivacyDisplayMode.toggle(project);
+			}
 			assertEquals(UsabilityStrings.conflictReason(first.reason()), panel.model.getValueAt(0, 2));
 			// Check the single displayed numeric token, not ASCII containment (e.g. ٢ in Arabic).
 			assertEquals(List.of(expectedNumeral), Pattern.compile("\\p{Nd}+")
@@ -170,7 +186,7 @@ class ResourceLevelingDialogBoxTest {
 			panel.setPlan(null);
 			assertFalse(panel.isVisible());
 
-			var model = new ResourceLevelingDialogBox.UnresolvedTableModel();
+			var model = new ResourceLevelingDialogBox.UnresolvedTableModel(project);
 			model.setConflicts(java.util.List.of(new ResourceLevelingService.Conflict(null, null,
 				ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
 			assertEquals("\u2014", model.getValueAt(0, 0));
@@ -272,6 +288,97 @@ class ResourceLevelingDialogBoxTest {
 		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
 			() -> session.apply(incomplete, true, () -> true));
 		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void previewMasksNamesForOnlyTheViewedDocumentEvenAfterRename() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var other = sharedResourceProject(4L * 8L * 3_600_000L);
+		var resource = project.getResourcePool().getResourceList().getFirst();
+		var plan = new CriticalChainService().preview(project, null, settings(false)).levelingPlan();
+		var changes = new ResourceLevelingDialogBox.ChangeTableModel(project);
+		changes.setPlan(plan);
+		var task = changes.taskAt(0);
+		assertEquals("Shared", changes.getValueAt(0, 4));
+		resource.setName("Renamed");
+		var undo = project.getUndoController();
+		undo.discardAllEdits();
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.isDirty();
+		long start = task.getStart();
+		PrivacyDisplayMode.toggle(project);
+		try {
+			assertEquals(PrivacyDisplayMode.taskName(project, task), changes.getValueAt(0, 0));
+			assertEquals(UsabilityStrings.text("common.resource"), changes.getValueAt(0, 4));
+			var renderer = ResourceLevelingDialogBox.resourceRenderer(project);
+			var label = (javax.swing.JLabel)renderer.getListCellRendererComponent(
+				new javax.swing.JList<>(), resource, 0, true, true);
+			assertEquals(PrivacyDisplayMode.resourceName(project, resource), label.getText());
+			var unmasked = new ResourceLevelingDialogBox.ChangeTableModel(other);
+			unmasked.setPlan(plan);
+			assertEquals(task.getName(), unmasked.getValueAt(0, 0));
+			assertEquals("Shared", unmasked.getValueAt(0, 4));
+			assertEquals("Renamed", resource.getName());
+		} finally {
+			PrivacyDisplayMode.toggle(project);
+		}
+		assertEquals(task.getName(), changes.getValueAt(0, 0));
+		assertEquals("Shared", changes.getValueAt(0, 4));
+		assertEquals(revision, project.getMutationState().revision());
+		assertEquals(dirty, project.isDirty());
+		assertEquals(start, task.getStart());
+		assertFalse(undo.canUndo());
+	}
+
+	@Test
+	void staleOrdinaryLevelingPreservesBaselineUntilFreshAcceptance() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var resource = (com.microproject.model.resource.ResourceImpl)project.getResourcePool().getResourceList().getFirst();
+		var service = new CriticalChainService();
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		resource.setMaximumUnits(2D);
+		assertTrue(session.apply(session.preview(null, settings(true)).levelingPlan(), true, () -> true));
+		var baseline = service.findBaseline(project);
+		assertTrue(baseline != null);
+		var saved = service.findSettings(project);
+		resource.setMaximumUnits(1D);
+		var shown = service.preview(project, null, settings(false)).levelingPlan();
+		assertTrue(shown.hasChanges());
+		resource.setMaximumUnits(0.25D);
+		var undo = project.getUndoController();
+		undo.discardAllEdits();
+		var starts = project.getTaskList().stream().map(task -> task.getStart()).toList();
+		long revision = project.getMutationState().revision();
+		org.junit.jupiter.api.Assertions.assertThrows(ResourceLevelingService.StalePreviewException.class,
+			() -> session.apply(shown, false, () -> true));
+		assertSame(baseline, service.findBaseline(project));
+		assertSame(saved, service.findSettings(project));
+		assertFalse(undo.canUndo());
+		assertFalse(session.result.isVisible());
+		assertEquals(revision, project.getMutationState().revision());
+		assertEquals(starts, project.getTaskList().stream().map(task -> task.getStart()).toList());
+
+		resource.setMaximumUnits(1D);
+		var fresh = service.preview(project, null, settings(false)).levelingPlan();
+		var publishedWithBaseline = new java.util.concurrent.atomic.AtomicBoolean();
+		var published = new java.util.concurrent.atomic.AtomicBoolean();
+		project.addScheduleListener(event -> {
+			published.set(true);
+			if (service.findBaseline(project) != null) publishedWithBaseline.set(true);
+		});
+		assertTrue(session.apply(fresh, false, () -> true));
+		assertTrue(published.get());
+		assertFalse(publishedWithBaseline.get());
+		assertNull(service.findBaseline(project));
+		assertTrue(undo.canUndo());
+		var change = fresh.changes().getFirst();
+		assertEquals(change.projectedStart(), change.task().getStart());
+		undo.undo();
+		assertTrue(service.findBaseline(project) != null);
+		assertEquals(starts, project.getTaskList().stream().map(task -> task.getStart()).toList());
+		undo.redo();
+		assertNull(service.findBaseline(project));
+		assertEquals(change.projectedStart(), change.task().getStart());
 	}
 
 	@Test
@@ -591,7 +698,7 @@ class ResourceLevelingDialogBoxTest {
 		var service = new CriticalChainService();
 		var starts=p.getTaskList().stream().map(t -> t.getStart()).toList();
 		var plan = service.preview(p,null,settings(true)).levelingPlan();
-		var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+		var panel = new ResourceLevelingDialogBox.UnresolvedPanel(p);
 		panel.setPlan(plan);
 		assertTrue(panel.isVisible()); assertEquals(2,panel.model.getRowCount());
 		for (int i=0;i<2;i++) {
