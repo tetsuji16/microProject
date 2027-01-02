@@ -199,7 +199,6 @@ class BoardLimitsTest {
 		// A higher priority puts the last task first in both derived orders only where the rules say so.
 		edt(() -> { chain.getLast().setPriority(900); return null; });
 		quiet();
-		var recommended = CriticalChainDailyWorkService.capture(project).rows().stream().map(row -> row.taskId()).toList();
 
 		TaskBoard board = board();
 		assertEquals(List.of("Step 1", "Step 2", "Step 3"), names(board));
@@ -207,9 +206,11 @@ class BoardLimitsTest {
 				.contains(TaskBoard.limitText("buffer.PROJECT", "").strip()), "project buffer on a chain card");
 		long revision = project.getMutationState().revision();
 		edt(() -> { board.setOrder(BoardInsight.Order.RECOMMENDED); return null; });
-		assertEquals(recommended.stream().map(id -> "Step " + (id - 200L)).toList(), names(board));
+		// Only step 1 can start; the two blocked steps follow in the shared order, where the priority counts.
+		assertEquals(List.of("Step 1", "Step 3", "Step 2"), names(board));
 		edt(() -> { board.setOrder(BoardInsight.Order.BUFFER); return null; });
-		assertEquals(3, names(board).size());
+		// One project buffer for the whole chain, so the earlier due date decides between the blocked steps.
+		assertEquals(List.of("Step 1", "Step 2", "Step 3"), names(board));
 		edt(() -> { board.setOrder(BoardInsight.Order.MANUAL); return null; });
 		assertEquals(List.of("Step 1", "Step 2", "Step 3"), names(board));
 		assertEquals(revision, project.getMutationState().revision());
@@ -220,6 +221,113 @@ class BoardLimitsTest {
 		assertTrue(trial.trialBuffer().consumedMillis() >= trial.buffer().consumedMillis());
 		assertEquals(revision, project.getMutationState().revision());
 		assertFalse(project.needsSaving());
+	}
+
+	@Test
+	void startableWorkComesBeforeBlockedAndFinishedWorkInBothOrders() throws Exception {
+		var active = addTask(204L, "Active");
+		var service = new CriticalChainService();
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(true);
+		edt(() -> { service.apply(project, null, settings); return null; });
+		// Tuesday, so that the step after the finished one can start.
+		project.setStatusDate(MONDAY + 24L * HOUR);
+		edt(() -> {
+			chain.get(0).setPriority(900);
+			chain.get(2).setPriority(800);
+			chain.get(1).setPriority(100);
+			chain.get(0).setPercentComplete(1.0);
+			active.setPercentComplete(0.5);
+			return null;
+		});
+		var states = new java.util.HashMap<Long, CriticalChainDailyWorkService.State>();
+		CriticalChainDailyWorkService.capture(project).rows().forEach(row -> states.put(row.taskId(), row.state()));
+		assertEquals(java.util.Map.of(201L, CriticalChainDailyWorkService.State.DONE,
+				202L, CriticalChainDailyWorkService.State.READY, 203L, CriticalChainDailyWorkService.State.ADJUST,
+				204L, CriticalChainDailyWorkService.State.ACTIVE), states);
+
+		var insight = edt(() -> BoardInsight.capture(project));
+		var tasks = new ArrayList<Task>(chain);
+		tasks.add(active);
+		assertEquals(List.of(202L, 204L, 203L, 201L), ids(insight.sort(tasks, BoardInsight.Order.RECOMMENDED)));
+		assertTrue(insight.hasBuffers());
+		// No buffer is consumed yet, so the earlier due date goes first among the startable steps.
+		assertEquals(List.of(204L, 202L, 203L, 201L), ids(insight.sort(tasks, BoardInsight.Order.BUFFER)));
+	}
+
+	@Test
+	void choosingAnOrderInTheBoxKeepsItThroughUndoAndOnlySortsAgain() throws Exception {
+		var service = new CriticalChainService();
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(true);
+		edt(() -> { service.apply(project, null, settings); return null; });
+		TaskBoard board = board();
+		var box = (javax.swing.JComboBox<?>) find(board, "taskBoardOrder");
+		assertEquals(3, box.getItemCount(), "manual, recommended and buffer order");
+		int analyses = board.analyses;
+
+		edt(() -> { box.setSelectedIndex(1); return null; });
+		assertEquals(analyses, board.analyses, "another order needs no new analysis");
+		edt(() -> { board.refresh(); return null; });
+		assertEquals(analyses, board.analyses, "an unchanged document needs no new analysis");
+
+		assertTrue(edt(board::undo), "undo the application of the plan");
+		assertEquals(2, box.getItemCount(), "no buffers, no buffer order, no duplicates");
+		assertEquals(1, box.getSelectedIndex());
+		assertEquals(TaskBoard.limitText("order.RECOMMENDED"), box.getSelectedItem().toString());
+		assertTrue(edt(board::redo));
+		assertEquals(3, box.getItemCount());
+		assertEquals(1, box.getSelectedIndex());
+	}
+
+	@Test
+	void theAnalysisIsRenewedWhenTheStatusDateChangesWithoutANewRevision() throws Exception {
+		project.setStatusDate(MONDAY);
+		TaskBoard board = board();
+		int analyses = board.analyses;
+		project.setStatusDate(MONDAY + 7L * 24L * HOUR);
+		edt(() -> { board.refresh(); return null; });
+		assertEquals(analyses + 1, board.analyses);
+	}
+
+	@Test
+	void anElapsedDurationIsRefusedAndAnEstimatedOneIsTried() throws Exception {
+		var last = chain.getLast();
+		edt(() -> { last.setDuration(Duration.setAsEstimated(8L * HOUR, true)); project.recalculate(); return null; });
+		assertEquals(8L * HOUR, edt(() -> BoardLimits.tryDelay(project, last, 1)).movedMillis());
+		assertTrue(last.isEstimated());
+
+		edt(() -> { last.setDuration(Duration.getInstance(2, com.microproject.datatype.TimeUnit.ELAPSED_DAYS)); return null; });
+		assertEquals(BoardLimits.TrialBlock.UNSUPPORTED, BoardLimits.trialBlock(project, last));
+		assertThrows(IllegalArgumentException.class, () -> BoardLimits.tryDelay(project, last, 1));
+		TaskBoard board = board();
+		assertEquals(TaskBoard.limitText("delayUnsupported"), edt(() -> board.delayReport(203L, 1)));
+	}
+
+	private NormalTask addTask(long id, String name) throws Exception {
+		return edt(() -> {
+			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			task.setName(name);
+			task.setUniqueId(id);
+			task.setDuration(Duration.millis(8L * HOUR));
+			project.recalculate();
+			return task;
+		});
+	}
+
+	private static List<Long> ids(List<Task> tasks) {
+		return tasks.stream().map(Task::getUniqueId).toList();
+	}
+
+	private static java.awt.Component find(java.awt.Container root, String name) {
+		for (var child : root.getComponents()) {
+			if (name.equals(child.getName())) return child;
+			if (child instanceof java.awt.Container container) {
+				var found = find(container, name);
+				if (found != null) return found;
+			}
+		}
+		return null;
 	}
 
 	private List<String> names(TaskBoard board) {

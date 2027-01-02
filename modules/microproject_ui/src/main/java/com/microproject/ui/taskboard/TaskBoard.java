@@ -127,6 +127,11 @@ public final class TaskBoard extends JPanel {
 	private final JComboBox<OrderChoice> orderBox = new JComboBox<>();
 	private BoardInsight.Order order = BoardInsight.Order.MANUAL;
 	private transient BoardInsight insight;
+	private transient BoardInsight.Stamp insightStamp;
+	/** How often the plan was analysed; for tests. */
+	transient int analyses;
+	/** True while the order box is refilled, whose events are not a choice of the user. */
+	private boolean offeringOrders;
 
 	/** Shows a message to the user. */
 	transient java.util.function.Consumer<String> notifier = text -> JOptionPane.showMessageDialog(this, text);
@@ -203,10 +208,8 @@ public final class TaskBoard extends JPanel {
 		orderLabel.setLabelFor(orderBox);
 		orderBox.setName("taskBoardOrder");
 		orderBox.addActionListener(e -> {
-			if (orderBox.getSelectedItem() instanceof OrderChoice choice && choice.order() != order) {
-				order = choice.order();
-				refresh();
-			}
+			if (!offeringOrders && orderBox.getSelectedItem() instanceof OrderChoice choice && choice.order() != order)
+				setOrder(choice.order());
 		});
 		second.add(limitButton);
 		second.add(orderLabel);
@@ -223,13 +226,16 @@ public final class TaskBoard extends JPanel {
 		List<BoardInsight.Order> offered = new ArrayList<>(List.of(BoardInsight.Order.MANUAL, BoardInsight.Order.RECOMMENDED));
 		if (insight.hasBuffers()) offered.add(BoardInsight.Order.BUFFER);
 		if (!offered.contains(order)) order = BoardInsight.Order.MANUAL;
-		if (orderBox.getItemCount() != offered.size()) {
-			BoardInsight.Order chosen = order;
-			orderBox.removeAllItems();
-			offered.forEach(value -> orderBox.addItem(new OrderChoice(value)));
-			order = chosen;
+		offeringOrders = true;
+		try {
+			if (orderBox.getItemCount() != offered.size()) {
+				orderBox.removeAllItems();
+				offered.forEach(value -> orderBox.addItem(new OrderChoice(value)));
+			}
+			orderBox.setSelectedIndex(offered.indexOf(order));
+		} finally {
+			offeringOrders = false;
 		}
-		orderBox.setSelectedIndex(offered.indexOf(order));
 	}
 
 	private record OrderChoice(BoardInsight.Order order) {
@@ -334,7 +340,8 @@ public final class TaskBoard extends JPanel {
 	/** What a delay of the task would do, in words; the document stays as it is. */
 	String delayReport(long taskId, int workingDays) {
 		Task task = findTask(taskId);
-		if (task == null) return limitText("delayUnsupported");
+		if (task == null || BoardLimits.trialBlock(project, task) == BoardLimits.TrialBlock.UNSUPPORTED)
+			return limitText("delayUnsupported");
 		BoardLimits.DelayTrial trial;
 		try {
 			trial = BoardLimits.tryDelay(project, task, workingDays);
@@ -713,6 +720,7 @@ public final class TaskBoard extends JPanel {
 	public boolean undo() {
 		if (project.getUndoController() == null || !project.getUndoController().canUndo()) return false;
 		project.getUndoController().undo();
+		insightStamp = null;
 		refresh();
 		return true;
 	}
@@ -721,13 +729,19 @@ public final class TaskBoard extends JPanel {
 	public boolean redo() {
 		if (project.getUndoController() == null || !project.getUndoController().canRedo()) return false;
 		project.getUndoController().redo();
+		insightStamp = null;
 		refresh();
 		return true;
 	}
 
 	/** Rebuilds the columns and cards from the project's current data, task names and progress. */
 	public void refresh() {
-		insight = BoardInsight.capture(project);
+		BoardInsight.Stamp stamp = BoardInsight.Stamp.of(project);
+		if (!stamp.equals(insightStamp)) {
+			insight = BoardInsight.capture(project);
+			insightStamp = stamp;
+			analyses++;
+		}
 		showCards();
 	}
 

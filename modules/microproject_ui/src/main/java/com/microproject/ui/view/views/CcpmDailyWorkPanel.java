@@ -92,11 +92,8 @@ final class CcpmDailyWorkPanel extends JPanel {
 		for (int i = 0; i < tabs.getTabCount(); i++) {
 			final int index = i;
 			var selected = snapshot.rows().stream().filter(r -> owner == null || owner.includes(r))
-				.filter(r -> switch (index) {
-					case 0 -> r.state() == State.ACTIVE || r.state() == State.READY;
-					case 1 -> r.state() == State.ADJUST;
-					default -> r.state() == State.DONE;
-				}).toList();
+				// The tabs are in the order of the shared groups.
+				.filter(r -> r.state().group().ordinal() == index).toList();
 			var table = (JTable) ((JScrollPane) tabs.getComponentAt(i)).getViewport().getView();
 			table.setModel(new Items(selected, i == 0));
 			int[] widths = {65, 180, 150, 115, 425};

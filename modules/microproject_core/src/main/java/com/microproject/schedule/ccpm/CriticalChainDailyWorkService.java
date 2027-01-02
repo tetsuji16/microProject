@@ -32,7 +32,14 @@ import com.microproject.schedule.ConstraintType;
 public final class CriticalChainDailyWorkService {
 	private CriticalChainDailyWorkService() { }
 
-	public enum State { ACTIVE, READY, ADJUST, DONE }
+	/** What can be worked on today, what has to be cleared first and what is finished; in display order. */
+	public enum Group { TODAY, ADJUST, DONE }
+	public enum State {
+		ACTIVE, READY, ADJUST, DONE;
+		public Group group() {
+			return this == DONE ? Group.DONE : this == ADJUST ? Group.ADJUST : Group.TODAY;
+		}
+	}
 	public enum Tier { ACTIVE_CHAIN, LOW_FEEDING_BUFFER, READY_CHAIN, ORDINARY }
 	public enum Reason {
 		UNASSIGNED(false), UNKNOWN_CAPACITY(false), FINISH_LINK(false), FORECAST_LEAD(false),

@@ -43,6 +43,10 @@ public final class BoardLimits {
 
 	public static TrialBlock trialBlock(Project project, Task task) {
 		if (!(task instanceof NormalTask normal) || normal.isSummary() || normal.isExternal() || normal.isSubproject()
+				// A delay is counted in working days, which an elapsed duration does not have.
+				|| Duration.isElapsed(normal.getRawDuration())
+				// An entry such as "2ed" is kept as the display unit, not in the raw value.
+				|| Duration.isElapsed(Duration.setAsTimeUnit(0L, normal.getDurationDisplayUnit()))
 				|| !project.isInitialized()) return TrialBlock.UNSUPPORTED;
 		return normal.getActualFinish() > 0L || normal.getPercentComplete() >= 1D ? TrialBlock.COMPLETED : TrialBlock.NONE;
 	}

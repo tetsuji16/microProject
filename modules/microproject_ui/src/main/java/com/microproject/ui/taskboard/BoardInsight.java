@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,7 @@ import com.microproject.schedule.ccpm.CriticalChainDailyWorkService;
 import com.microproject.schedule.ccpm.CriticalChainManagementSnapshot;
 import com.microproject.schedule.ccpm.CriticalChainService;
 
-/** What the CCPM analysis says about the cards, computed once for one refresh of the board. */
+/** What the CCPM analysis says about the cards, computed once for one state of the document. */
 final class BoardInsight {
 	/** The card order. It only changes what the board shows. */
 	enum Order { MANUAL, RECOMMENDED, BUFFER }
@@ -37,6 +38,32 @@ final class BoardInsight {
 	private final Map<Long, Integer> consumption = new HashMap<>();
 
 	private BoardInsight() { }
+
+	/**
+	 * What the analysis was computed from. The document revision alone is not enough: the status date, the CCPM
+	 * settings, an applied or undone plan and restored dates can change without a new revision.
+	 */
+	record Stamp(long revision, long asOf, Object baseline, List<Object> settings, long tasks) {
+		static Stamp of(Project project) {
+			var service = new CriticalChainService();
+			var settings = service.findSettings(project);
+			long tasks = 1L;
+			for (Task task : project.getTaskList()) {
+				for (long value : new long[] { task.getUniqueId(), task.getStart(), task.getEnd(), task.getRawDuration(),
+						Double.doubleToLongBits(task.getPercentComplete()), task.getPriority(), task.getActualStart(),
+						task.getActualFinish(), task.getConstraintDate() })
+					tasks = 31L * tasks + value;
+			}
+			return new Stamp(project.getMutationState().revision(),
+					project.isStatusDateSet() ? project.getStatusDate() : project.context().today(),
+					service.findBaseline(project),
+					settings == null ? List.of() : List.of(settings.isEnabled(), settings.getBufferFraction(),
+							settings.getLevelingOrder(), settings.isOnlyWithinAvailableSlack(), settings.isAllowTaskSplits(),
+							settings.isLevelAssignments(), settings.isIncludeProposedResources(),
+							settings.isLevelManuallyScheduledTasks(), settings.getSensitivity()),
+					tasks);
+		}
+	}
 
 	static BoardInsight capture(Project project) {
 		try {
@@ -56,8 +83,12 @@ final class BoardInsight {
 		var summary = management.summary();
 		var ends = new HashMap<Long, Long>();
 		for (Task task : project.getTaskList()) ends.put(task.getUniqueId(), task.getEnd());
-		var candidates = new ArrayList<DailyWorkPlanner.Candidate>();
-		for (var row : daily.rows()) {
+		var candidates = new EnumMap<CriticalChainDailyWorkService.Group, List<DailyWorkPlanner.Candidate>>(
+				CriticalChainDailyWorkService.Group.class);
+		// Startable work first, then blocked, then finished; the shared CCPM order within each.
+		var rows = daily.rows().stream().sorted(Comparator.comparing(
+				(CriticalChainDailyWorkService.Row row) -> row.state().group())).toList();
+		for (var row : rows) {
 			insight.recommended.put(row.taskId(), insight.recommended.size());
 			if (row.state() == CriticalChainDailyWorkService.State.DONE) continue;
 			var reasons = row.reasons().stream().filter(CriticalChainDailyWorkService.Reason::blocks).toList();
@@ -84,12 +115,17 @@ final class BoardInsight {
 			long end = ends.getOrDefault(row.taskId(), 0L);
 			LocalDate due = end <= 0L ? null : Instant.ofEpochMilli(end).atZone(ZoneOffset.UTC).toLocalDate();
 			// The planner breaks ties by the text of the ID, so pad it to sort as a number.
-			candidates.add(new DailyWorkPlanner.Candidate(String.format("%019d", row.taskId()), "",
+			candidates.computeIfAbsent(row.state().group(), unused -> new ArrayList<>()).add(new DailyWorkPlanner.Candidate(String.format("%019d", row.taskId()), "",
 					DailyWorkPlanner.State.READY, null, due, percent));
 		}
-		if (!insight.buffers.isEmpty())
-			for (var candidate : DailyWorkPlanner.byPriority(candidates))
-				insight.consumption.put(Long.parseLong(candidate.id()), insight.consumption.size());
+		if (!insight.buffers.isEmpty()) {
+			for (var group : candidates.values())
+				for (var candidate : DailyWorkPlanner.byPriority(group))
+					insight.consumption.put(Long.parseLong(candidate.id()), insight.consumption.size());
+			for (var row : rows)
+				if (row.state() == CriticalChainDailyWorkService.State.DONE)
+					insight.consumption.put(row.taskId(), insight.consumption.size());
+		}
 		return insight;
 	}
 
@@ -109,7 +145,7 @@ final class BoardInsight {
 	List<Task> sort(List<Task> tasks, Order order) {
 		Map<Long, Integer> ranks = order == Order.RECOMMENDED ? recommended : order == Order.BUFFER ? consumption : null;
 		if (ranks == null) return tasks;
-		// Finished tasks have no rank in the buffer order; they stay last, in project order.
+		// Tasks the analysis does not cover stay last, in project order.
 		return tasks.stream().sorted(Comparator.comparingInt(
 				(Task task) -> ranks.getOrDefault(task.getUniqueId(), Integer.MAX_VALUE))).toList();
 	}
