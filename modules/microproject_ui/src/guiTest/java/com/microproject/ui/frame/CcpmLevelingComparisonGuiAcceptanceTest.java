@@ -334,10 +334,10 @@ class CcpmLevelingComparisonGuiAcceptanceTest {
 			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 			task.setName(name);
 			task.getCurrentSchedule().setStart(project.getStart());
-			task.setDuration(8L * 3_600_000L);
+			// Set once: a second change before a calculation would be lost when the resource is assigned.
+			task.setDuration((name.equals("Survey") ? 4L : 1L) * 8L * 3_600_000L);
 			tasks.add(task);
 		}
-		tasks.get(0).setDuration(4L * 8L * 3_600_000L);
 		tasks.get(0).setPriority(900);
 		for (int index = 0; index < 2; index++)
 			com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(tasks.get(index), resource, 1.0, 0L, project);
