@@ -1,0 +1,108 @@
+name: "QA #4281 full Windows UI fork evidence"
+on:
+  push:
+    branches: [qa/4281-full-ui-fork-evidence]
+permissions:
+  contents: read
+jobs:
+  exact-windows-ui-forks:
+    runs-on: windows-latest
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3cc3416625dfdfe280635ea8d6dc5c30d33b01a8
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-disabled: true
+      - name: Download the candidate dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Run the complete UI test task with real three and one JVM forks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($head -ne '3cc3416625dfdfe280635ea8d6dc5c30d33b01a8') { throw "Unexpected checkout $head" }
+          java -version
+          New-Item -ItemType Directory -Force -Path evidence | Out-Null
+          Set-Content -Path evidence/head.txt -Value $head
+          $init = Join-Path $env:RUNNER_TEMP 'qa-4281.init.gradle'
+          @'
+          gradle.projectsEvaluated {
+              def ui = gradle.rootProject.project(':microproject_ui')
+              ui.tasks.named('test', org.gradle.api.tasks.testing.Test).configure {
+                  maxParallelForks = Integer.parseInt(System.getProperty('qa4281.forks'))
+                  doFirst {
+                      println("QA4281 effective maxParallelForks=" + maxParallelForks + "; forkEvery=" + forkEvery + "; maxWorkers=" + gradle.startParameter.maxWorkerCount)
+                  }
+              }
+          }
+          '@ | Set-Content -Path $init -Encoding utf8
+          foreach ($forks in @(3,1)) {
+              $dest = "evidence/forks-$forks"
+              New-Item -ItemType Directory -Force -Path "$dest/xml" | Out-Null
+              & .\gradlew.bat :microproject_ui:cleanTest --console=plain --no-configuration-cache
+              if ($LASTEXITCODE -ne 0) { throw "cleanTest failed for $forks" }
+              # Do not select only the print class: the actual failure was caused by suite order.
+              & .\gradlew.bat :microproject_ui:test --console=plain --info --no-configuration-cache --no-build-cache --max-workers=3 "-I" $init "-Dqa4281.forks=$forks" "-PtestTimeZone=Asia/Tokyo" *> "$dest/gradle.log"
+              $status = $LASTEXITCODE
+              Set-Content -Path "$dest/gradle.exit" -Value $status
+              if (Test-Path 'modules/microproject_ui/build/test-results/test') {
+                  Get-ChildItem 'modules/microproject_ui/build/test-results/test' -Filter 'TEST-*.xml' -File | Copy-Item -Destination "$dest/xml"
+              }
+              Write-Host "Complete UI task forks=$forks exit=$status"
+              Select-String -Path "$dest/gradle.log" -Pattern 'QA4281 effective maxParallelForks=','Starting process .*Gradle Test Executor','PrintPreviewPaperEdgeTest' | ForEach-Object { Write-Host $_.Line }
+              Get-Content "$dest/gradle.log" -Tail 70
+          }
+      - name: Verify both full execution target XML and literal worker configuration
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, re, xml.etree.ElementTree as ET
+          failures = []
+          target = 'com.microproject.ui.print.PrintPreviewPaperEdgeTest'
+          suites = []
+          for forks in (3, 1):
+              dest = pathlib.Path('evidence') / f'forks-{forks}'
+              assert int((dest/'gradle.exit').read_text().strip()) in (0, 1), 'gradation run missing/unexpected exit'
+              log = (dest/'gradle.log').read_text(encoding='utf-8', errors='replace')
+              assert f'QA4281 effective maxParallelForks={forks}; forkEvery=0; maxWorkers=3' in log, 'fork configuration not applied'
+              workers = set(re.findall(r"Starting process 'Gradle Test Executor (\d+)'", log))
+              print(f'forks={forks} test worker ids={sorted(workers)}')
+              assert len(workers) == forks, 'unexpected worker count'
+              files = sorted((dest/'xml').glob('TEST-*.xml'))
+              targetfile = dest/'xml'/f'TEST-{target}.xml'
+              assert targetfile in files, 'target XML absent'
+              suite = ET.parse(targetfile).getroot()
+              cases = suite.findall('testcase')
+              assert len(cases) == 5 and int(suite.attrib['tests']) == 5 and all(int(suite.attrib[k]) == 0 for k in ('skipped','failures','errors'))
+              assert all(c.find('failure') is None and c.find('error') is None and c.find('skipped') is None for c in cases)
+              assert any(c.get('name','').startswith('aPagePaintsOnlyInsideTheClipOfItsView') for c in cases)
+              print(f'forks={forks} target PASS 5/5')
+              all_cases = []
+              for f in files:
+                  s = ET.parse(f).getroot()
+                  for c in s.findall('testcase'):
+                      all_cases.append((c.get('classname'),c.get('name')))
+                      if c.find('failure') is not None or c.find('error') is not None:
+                          failures.append((forks,c.get('classname'),c.get('name')))
+              assert len(all_cases) > 1000, 'not the complete UI suite'
+              print(f'forks={forks} full={len(all_cases)} tests, reported other failures={sum(f[0]==forks for f in failures)}')
+              suites.append(sorted(all_cases))
+          assert suites[0] == suites[1], 'the two full executions did not run the same cases'
+          print('Target verified in both complete executions. Other failures:', failures)
+          if failures or any(int((pathlib.Path('evidence')/f'forks-{n}'/'gradle.exit').read_text().strip()) != 0 for n in (3,1)):
+              raise SystemExit('Full-task failure remains; see XML and logs for separate investigation')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: full-ui-windows-fork-evidence-4281
+          if-no-files-found: error
+          path: evidence/
