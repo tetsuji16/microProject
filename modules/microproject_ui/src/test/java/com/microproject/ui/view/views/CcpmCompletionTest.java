@@ -6,6 +6,7 @@ package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,6 +17,8 @@ import java.util.List;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
@@ -33,13 +36,51 @@ import com.microproject.util.Environment;
 import com.microproject.view.configuration.SpreadSheetCategories;
 
 class CcpmCompletionTest {
-	private static final long PLANNED = LocalDate.now().plusDays(60).atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+	// June 2030: the 3rd and the 10th are Mondays, the 8th is a Saturday. Every date is fixed.
+	private static final long START = at("2030-06-03T08:00:00Z");
+	private static final long PLANNED = at("2030-07-01T08:00:00Z");
+	private static final long DAY = 8L * 3_600_000L;
+
+	/** Today before the planned start, on it, and on a day off, before and after the planned start. */
+	@ParameterizedTest
+	@CsvSource({
+		// planned start, today, actual start, actual finish, duration days
+		"2030-07-01, 2030-06-05, 2030-06-04, 2030-06-05, 2",
+		"2030-06-10, 2030-06-10, 2030-06-10, 2030-06-10, 1",
+		"2030-07-01, 2030-06-08, 2030-06-06, 2030-06-07, 2",
+		"2030-06-03, 2030-06-08, 2030-06-03, 2030-06-07, 5",
+	})
+	void completingOnAGivenDayMatchesTypingThatDay(String planned, String day, String start, String finish, int days)
+			throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			List<String> results = new ArrayList<>();
+			for (boolean typed : new boolean[] { false, true }) {
+				Project project = project(START);
+				NormalTask task = planned(project, at(planned + "T08:00:00Z"));
+				SpreadSheet sheet = sheet(project);
+				sheet.setRowSelectionInterval(0, 0);
+				sheet.setColumnSelectionInterval(0, 0);
+				if (typed)
+					((SpreadSheetModel) sheet.getModel()).setValueAt(java.util.Date.from(Instant.parse(day + "T17:00:00Z")), 0,
+						sheet.convertColumnIndexToModel(column(sheet, "Field.actualFinish")));
+				else
+					assertTrue(CcpmCompletion.on(sheet, LocalDate.parse(day)));
+				project.recalculate();
+
+				assertEquals(at(start + "T08:00:00Z"), task.getActualStart(), "actual start");
+				assertEquals(at(finish + "T17:00:00Z"), task.getActualFinish(), "actual finish");
+				assertEquals(days * DAY, task.getDurationMillis(), "duration");
+				results.add(task.getStart() + "/" + task.getEnd() + " " + task.getWork(null));
+			}
+			assertEquals(results.get(0), results.get(1));
+		});
+	}
 
 	@Test
 	void completingTodayBeforeTheRecordedActualStartExplainsAndChangesNothing() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
-			Project project = project(Instant.now().toEpochMilli());
-			NormalTask task = planned(project);
+			Project project = project(START);
+			NormalTask task = planned(project, PLANNED);
 			SpreadSheet sheet = sheet(project);
 			task.setActualStart(PLANNED);
 			project.recalculate();
@@ -56,7 +97,7 @@ class CcpmCompletionTest {
 			try {
 				project.getUndoController().clear();
 
-				assertFalse(CcpmCompletion.today(sheet));
+				assertFalse(CcpmCompletion.on(sheet, LocalDate.parse("2030-06-05")));
 
 				assertEquals(List.of(Messages.getString("Message.invalidDate")), shown);
 				assertEquals(0L, task.getActualFinish());
@@ -68,14 +109,17 @@ class CcpmCompletionTest {
 		});
 	}
 
-	private static NormalTask planned(Project project) {
+	private static long at(String instant) {
+		return Instant.parse(instant).toEpochMilli();
+	}
+
+	private static NormalTask planned(Project project, long plannedStart) {
 		NormalTask task = project.createScriptedTask();
 		task.setName("A");
 		project.connectTask(task);
 		project.getTaskOutlines().addToAll(task, null);
 		task.setDuration(2L * 8L * 3_600_000L);
-		// Planned a month after the project starts.
-		task.setScheduleConstraint(ConstraintType.Kind.SNET, PLANNED);
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, plannedStart);
 		project.recalculate();
 		return task;
 	}

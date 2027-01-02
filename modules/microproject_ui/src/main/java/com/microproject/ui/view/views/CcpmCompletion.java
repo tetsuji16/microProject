@@ -18,6 +18,11 @@ public final class CcpmCompletion {
 	private CcpmCompletion() { }
 
 	public static boolean today(SpreadSheet sheet) {
+		return on(sheet, LocalDate.now());
+	}
+
+	/** {@link #today} with the day passed in. */
+	static boolean on(SpreadSheet sheet, LocalDate day) {
 		if (sheet == null || !(sheet.getModel() instanceof SpreadSheetModel model)) return false;
 		if (sheet.isEditing() && !sheet.getCellEditor().stopCellEditing()) return false;
 		if (sheet.getSelectedRowCount() != 1 || model.isReadOnly()) return false;
@@ -36,7 +41,7 @@ public final class CcpmCompletion {
 				var calendar = task.getProject().getCalendarOption();
 				endTime = com.microproject.options.CalendarOption.timeOfDay(calendar.getDefaultEndTime(), calendar.getDefaultEndHour());
 			}
-			var finish = LocalDate.now().atTime(endTime);
+			var finish = day.atTime(endTime);
 			// A refused finish is explained like a refused entry in the sheet.
 			Object value = Date.from(finish.toInstant(ZoneOffset.UTC));
 			int modelColumn = col;
