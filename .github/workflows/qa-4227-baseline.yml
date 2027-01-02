@@ -1,0 +1,44 @@
+name: Elapsed typed duration baseline evidence
+on:
+  pull_request:
+    branches: [scratch/4227-4316-elapsed-owner-design]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d2c11c8883ad934c388166503610b06f377846c4
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Capture baseline original behavior through real task table and MPO
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d2c11c8883ad934c388166503610b06f377846c4
+          for zone in UTC Asia/Tokyo Europe/Berlin; do
+            echo "BASE $zone"
+            status=0
+            bash gradlew :microproject_ui:test --tests '*ElapsedTaskOwnershipTest' -PtestTimeZone="$zone" --rerun || status=$?
+            echo "Gradle exit=$status"
+            python - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          fs=glob.glob("modules/microproject_ui/build/test-results/test/TEST-*ElapsedTaskOwnershipTest.xml")
+          assert len(fs)==1,fs
+          x=E.parse(fs[0]); print(x.getroot().attrib)
+          assert int(x.getroot().get("tests"))==8
+          assert int(x.getroot().get("skipped"))==0
+          for t in x.iter("testcase"): print(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())))
+          for tag in ("system-out","system-err"):
+              for node in x.iter(tag):
+                  print("\n".join(l for l in (node.text or "").splitlines() if "ELAPSED-DIAG" in l))
+          PY
+          done
