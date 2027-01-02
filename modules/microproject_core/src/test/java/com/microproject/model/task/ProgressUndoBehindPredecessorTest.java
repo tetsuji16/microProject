@@ -47,6 +47,8 @@ class ProgressUndoBehindPredecessorTest {
 		context.setTaskSheetUpdate(true);
 		model.setFieldValue(Configuration.getFieldFromId("Field.percentComplete"), model.search(task), this, 0D, context,
 			NodeModel.NORMAL);
+		assertEquals(0D, task.getPercentComplete(), "the entry clears the progress");
+		assertEquals(0L, task.getActualFinish(), "the entry removes the actual finish");
 		String cleared = state(task);
 
 		undo.undo();
