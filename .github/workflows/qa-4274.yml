@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 59b00bea1bca24d3dabc7ba15940da17f262cd2e
-          fetch-depth: 2
+          ref: c21d6d76a5fabede7c1a74af377f56f934557400
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -24,8 +24,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 59b00bea1bca24d3dabc7ba15940da17f262cd2e
-          git diff-tree --no-commit-id --name-only -r HEAD | grep /src/main/ | while read -r path; do git restore --source=HEAD^ -- "$path"; done
+          test "$(git rev-parse HEAD)" = c21d6d76a5fabede7c1a74af377f56f934557400
+          git diff --name-only 3c57d4ff2b8159f81632f5342444cb20f1b5b2d0 HEAD | grep /src/main/ | while read -r path; do git restore --source=3c57d4ff2b8159f81632f5342444cb20f1b5b2d0 -- "$path"; done
           if bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest.closing*' --rerun; then exit 1; fi
           python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_ui/build/test-results/test/*NodeCacheEventTraversalTest.xml"); assert len(files)==1; errors={t.get("name"):t.find("failure") for t in E.parse(files[0]).iter("testcase")}; assert len(errors)==2 and all(x is not None for x in errors.values()),errors; assert any("ConcurrentModificationException" in "".join(x.itertext()) for x in errors.values()); assert any("expected:" in "".join(x.itertext()) for x in errors.values())'
           git restore --source=HEAD -- modules/microproject_ui/src/main
