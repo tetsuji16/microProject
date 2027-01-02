@@ -31,6 +31,7 @@ import com.microproject.model.time.ImmutableInterval;
 import com.microproject.field.FieldContext;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.BaseCalendarChoicesFixture;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkWeek;
@@ -56,6 +57,9 @@ class NonworkingActualWorkRoundTripTest {
 	private static final String OTHER = "Untouched";
 
 	private enum Rest { PROJECT_HOLIDAY, TASK_HOLIDAY, RESOURCE_HOLIDAY, WORK_WEEK }
+
+	@RegisterExtension
+	final BaseCalendarChoicesFixture calendarChoices = new BaseCalendarChoicesFixture();
 
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
@@ -138,7 +142,11 @@ class NonworkingActualWorkRoundTripTest {
 		SwingUtilities.invokeAndWait(edit::undo);
 		recalculate(project);
 		assertEquals(planned, state(project));
+		assertEquals(choices, baseCalendars());
 		assertRoundTrip(project, 2, 1, directory);
+		// Reopening can register the project's named calendars independently of the edit.
+		assertNamed(baseCalendars());
+		choices = baseCalendars();
 		SwingUtilities.invokeAndWait(edit::redo);
 		recalculate(project);
 		assertEquals(recorded, state(project));
