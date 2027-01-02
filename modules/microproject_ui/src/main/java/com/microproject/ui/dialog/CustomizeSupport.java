@@ -7,6 +7,7 @@ package com.microproject.ui.dialog;
 
 import java.awt.Component;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -21,13 +22,30 @@ import com.microproject.ui.ribbon.RibbonCustomizationCatalog;
 final class CustomizeSupport {
 	private CustomizeSupport() { }
 
+	static void installMnemonic(JButton button, String key) {
+		String value = UsabilityStrings.text(key, "");
+		if (value.isEmpty()) return;
+		int letter = value.codePointAt(0);
+		int code = KeyEvent.getExtendedKeyCodeForChar(letter);
+		if (code == KeyEvent.VK_UNDEFINED) return;
+		button.setMnemonic(code);
+		// Swing looks for the key code as a character. Extended codes are not Unicode values.
+		String label = button.getText();
+		for (int i = 0; i < label.length(); i += Character.charCount(label.codePointAt(i))) {
+			if (Character.toUpperCase(label.codePointAt(i)) == Character.toUpperCase(letter)) {
+				button.setDisplayedMnemonicIndex(i);
+				return;
+			}
+		}
+		button.setDisplayedMnemonicIndex(-1);
+	}
+
 	/** A button with its accessible name and mnemonic taken from the bundle. */
 	static JButton button(String name, String textKey, String mnemonicKey, ActionListener action) {
 		JButton button = new JButton(UsabilityStrings.text(textKey));
 		button.setName(name);
 		button.getAccessibleContext().setAccessibleName(UsabilityStrings.text(textKey));
-		String mnemonic = UsabilityStrings.text(mnemonicKey, "");
-		if (!mnemonic.isEmpty()) button.setMnemonic(mnemonic.charAt(0));
+		installMnemonic(button, mnemonicKey);
 		button.setEnabled(false);
 		if (action != null) button.addActionListener(action);
 		return button;
