@@ -988,8 +988,6 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 			long end = getEffectiveWorkCalendar().adjustInsideCalendar(calculationContext().makeValidEnd(actualFinish, true), true);
 			startAt(getEffectiveWorkCalendar().add(end, -getDurationMillis(), false));
 			getCurrentSchedule().setFinish(end);
-			if (isManuallyScheduled())
-				manualStart = getStart();
 		} else
 			setEnd(actualFinish);
 		// A manually scheduled task keeps a finish of its own, which would otherwise replace the recorded one
@@ -1004,6 +1002,9 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	private void startAt(long start) {
 		if (getCurrentSchedule().getDependencyDate() > start)
 			getCurrentSchedule().setDependencyDate(start);
+		// A manual task is placed by its own start, which entering an actual start does not move.
+		if (isManuallyScheduled())
+			manualStart = start;
 		if (start == getStart())
 			return;
 		long duration = getDurationMillis();

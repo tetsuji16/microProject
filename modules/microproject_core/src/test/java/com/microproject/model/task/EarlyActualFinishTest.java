@@ -82,6 +82,34 @@ class EarlyActualFinishTest {
 		assertEquals(at("2026-04-07T17"), task.getActualFinish(), name);
 	}
 
+	/** The actual start entered before the finish also moves a manual task, whose own start does not follow it. */
+	@ParameterizedTest
+	@CsvSource({ "false", "true" })
+	void aRecordedStartBeforeAManualTaskHoldsAfterRecalculation(boolean recalculatedBetween) {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("early", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(at("2026-03-02T08"));
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(project.getStart());
+		task.setDuration(2 * DAY);
+		task.setScheduleConstraint(ConstraintType.Kind.SNET, at("2026-04-06T08"));
+		project.recalculate();
+		task.setManuallyScheduled(true);
+		project.recalculate();
+
+		task.setActualStart(at("2026-04-01T08"));
+		if (recalculatedBetween)
+			project.recalculate();
+		task.setActualFinish(at("2026-04-03T17"));
+		project.recalculate();
+
+		assertEquals(at("2026-04-01T08"), task.getActualStart());
+		assertEquals(at("2026-04-01T08"), task.getStart());
+		assertEquals(at("2026-04-03T17"), task.getActualFinish());
+		assertEquals(3 * DAY, task.getDurationMillis());
+	}
+
 	private static long at(String hour) {
 		return Instant.parse(hour + ":00:00Z").toEpochMilli();
 	}
