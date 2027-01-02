@@ -328,7 +328,8 @@ public final class TeamPlannerService {
 	private record WorkingEvent(long time, Assignment assignment, int change) { }
 
 	private static boolean isOverallocated(Resource resource, Assignment candidate) {
-		if (resource == null || !resource.isLabor() || candidate != null && candidate.getTask().isInactiveTask())
+		if (resource == null || !resource.isLabor() || isUnassignedPlaceholder(resource)
+				|| candidate != null && candidate.getTask().isInactiveTask())
 			return false;
 		long from = candidate == null ? Long.MIN_VALUE : candidate.getStart();
 		long to = candidate == null ? Long.MAX_VALUE : candidate.getEnd();

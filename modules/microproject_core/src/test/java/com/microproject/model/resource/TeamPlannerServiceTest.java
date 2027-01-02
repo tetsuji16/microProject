@@ -149,6 +149,69 @@ class TeamPlannerServiceTest {
 		assertFalse(service.unassignedTasks(owner.project).stream().anyMatch(task -> task == sharerTask));
 	}
 
+	@Test void unassignedTasksNeverBecomeOverallocatedInTheirOwnDocument() {
+		Fixture f = fixture();
+		NormalTask first = task(f.project, "First unassigned");
+		NormalTask second = task(f.project, "Second unassigned");
+		f.project.recalculate();
+		var planner = new TeamPlannerService();
+		assertFalse(planner.isOverallocated(first), "an unassigned task has no capacity to exceed");
+		assertFalse(planner.isOverallocated(second));
+		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance()));
+		assertTrue(planner.overallocatedTasks(f.project).isEmpty());
+		assertTrue(planner.slots(f.project).stream()
+			.filter(slot -> slot.task() == first || slot.task() == second)
+			.noneMatch(TeamPlannerService.Slot::overallocated));
+	}
+
+	@Test void unassignedWorkInAnotherDocumentDoesNotMakeThisTaskOverallocated() {
+		Fixture touched = fixture();
+		NormalTask assignedThenUnassigned = task(touched.project, "Assigned then unassigned");
+		AssignmentService.getInstance().newAssignment(assignedThenUnassigned, touched.first, 1D, 0L, this);
+		touched.project.recalculate();
+		Fixture untouched = fixture();
+		NormalTask unassigned = task(untouched.project, "Untouched unassigned");
+		untouched.project.recalculate();
+		Assignment received = (Assignment) assignedThenUnassigned.getAssignments().get(0);
+		AssignmentService.getInstance().remove(received, this, false);
+		touched.project.recalculate();
+		assertEquals(1, assignedThenUnassigned.getAssignments().size());
+		assertTrue(((Assignment) assignedThenUnassigned.getAssignments().get(0)).isDefault());
+		var planner = new TeamPlannerService();
+		assertFalse(planner.isOverallocated(unassigned),
+			"the shared unassigned placeholder has no capacity across documents");
+		assertFalse(planner.isOverallocated(assignedThenUnassigned));
+		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance()));
+		assertTrue(planner.overallocatedTasks(untouched.project).isEmpty());
+		assertTrue(planner.overallocatedTasks(touched.project).isEmpty());
+
+		NormalTask realFirst = task(touched.project, "Real first");
+		NormalTask realSecond = task(touched.project, "Real second");
+		AssignmentService.getInstance().newAssignment(realFirst, touched.second, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(realSecond, touched.second, 1D, 0L, this);
+		touched.project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(touched.second));
+		assertTrue(planner.isOverallocated(realFirst));
+		assertTrue(planner.isOverallocated(realSecond));
+		assertEquals(List.of(realFirst, realSecond), planner.overallocatedTasks(touched.project));
+	}
+
+	@Test void realResourceNamedUnassignedStillReportsOverload() {
+		Fixture f = fixture();
+		f.second.setName(Messages.getString("Text.Unassigned"));
+		NormalTask first = task(f.project, "First concurrent");
+		NormalTask second = task(f.project, "Second concurrent");
+		book(first, f.second, 1D, day());
+		book(second, f.second, 1D, day());
+		f.project.recalculate();
+		var planner = new TeamPlannerService();
+		assertFalse(TeamPlannerService.isUnassignedPlaceholder(f.second));
+		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance()));
+		assertTrue(TeamPlannerService.isOverallocated(f.second));
+		assertTrue(planner.isOverallocated(first));
+		assertTrue(planner.isOverallocated(second));
+	}
+
 	private static void assertUnassignedProjectionHasNoSideEffects(Project project, NormalTask task,
 			TeamPlannerService service, boolean expected) {
 		var original = List.copyOf(task.getAssignments());

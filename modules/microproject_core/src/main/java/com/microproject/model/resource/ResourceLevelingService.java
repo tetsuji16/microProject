@@ -1087,7 +1087,8 @@ public final class ResourceLevelingService {
 		Map<Task, String> limitingResource, Map<Task, Split> splits,
 		Map<Assignment, List<AssignmentSplit>> assignmentSplits, List<Conflict> unresolved,
 		LevelingScratch scratch) {
-		if (resource == null || !resource.isLabor() || (!options.includeProposedResources()
+		if (resource == null || !resource.isLabor() || TeamPlannerService.isUnassignedPlaceholder(resource)
+				|| (!options.includeProposedResources()
 				&& resource.getBookingTypeKind() == BookingType.Kind.PROPOSED)) {
 			return false;
 		}

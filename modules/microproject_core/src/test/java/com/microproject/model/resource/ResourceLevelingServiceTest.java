@@ -2014,6 +2014,35 @@ class ResourceLevelingServiceTest {
 		assertTrue(service.preview(project,List.of(f.resource()),firstHour).isComplete());
 	}
 
+	@Test
+	void unassignedPlaceholderHasNoCapacityAndIsNotLeveled() {
+		Fixture f = fixture();
+		NormalTask first = task(f.project, "First unassigned", 1L);
+		NormalTask second = task(f.project, "Second unassigned", 1L);
+		AssignmentService service = AssignmentService.getInstance();
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		for (NormalTask task : List.of(first, second)) {
+			Assignment real = service.newAssignment(task, f.resource, 1D, 0L, this);
+			service.remove(real, this, false);
+		}
+		f.project.recalculate();
+		long start = f.project.getStart();
+		assertEquals(1, first.getAssignments().size());
+		assertTrue(unassigned.getAssignments().size() >= 2);
+		Assignment firstAssignment = (Assignment) first.getAssignments().get(0);
+		Assignment secondAssignment = (Assignment) second.getAssignments().get(0);
+		assertTrue(firstAssignment.getEnd() > firstAssignment.getStart());
+		assertTrue(firstAssignment.getStart() < secondAssignment.getEnd()
+			&& secondAssignment.getStart() < firstAssignment.getEnd());
+		var plan = new ResourceLevelingService().preview(f.project,
+			List.of(unassigned), wholeTaskOptions());
+		assertTrue(plan.isComplete());
+		assertFalse(plan.hasChanges());
+		assertTrue(plan.unresolved().isEmpty());
+		assertEquals(start, first.getStart());
+		assertEquals(start, second.getStart());
+	}
+
 	private Fixture fixture() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("leveling-test", undo);
