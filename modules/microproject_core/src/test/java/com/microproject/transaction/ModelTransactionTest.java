@@ -120,12 +120,26 @@ class ModelTransactionTest {
 		assertEquals(1, fixture.restores);
 	}
 
+	/** #4272: a fatal restore error is not a checked transaction failure. Made in advance; no real VM damage. */
+	@ParameterizedTest
+	@ValueSource(classes = { OutOfMemoryError.class, InternalError.class, ThreadDeath.class })
+	void fatalRestoreErrorIsPrimaryAfterOrdinaryApplyFailure(Class<? extends Error> kind) throws Exception {
+		Fixture fixture = new Fixture(ModelTransaction.Stage.INVARIANT);
+		Error fatal = kind.getConstructor().newInstance();
+		fixture.restoreFatal = fatal;
+		Error thrown = assertThrows(Error.class, () -> ModelTransaction.execute(fixture));
+		assertSame(fatal, thrown);
+		assertEquals(java.util.List.of(fixture.failure), java.util.List.of(thrown.getSuppressed()));
+		assertEquals(0, fixture.commits);
+		assertEquals(1, fixture.restores);
+	}
+
 	private static final class Fixture implements ModelTransaction.Steps<Integer, Integer> {
 		private final ModelTransaction.Stage failingStage;
 		private int value = 4;
 		private int commits;
 		private boolean failRestore;
-		private AssertionError restoreFatal;
+		private Error restoreFatal;
 		private int restores;
 		private boolean failCommit;
 		private boolean failApply;
