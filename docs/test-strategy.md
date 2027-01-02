@@ -76,6 +76,28 @@ shortcut shares one canonical command object (gate rule "one command
 pipeline"). Its behavior is tested once at L2. Each input mechanism is tested
 once at L3. Do not multiply the two.
 
+## Language coverage
+
+Run the client dictionary check from the repository root with JDK 25. It needs
+no Gradle dependencies or desktop. The build runs it immediately after JDK setup.
+
+```sh
+java -cp modules/microproject_core/src/main/resources modules/microproject_core/src/test/java/com/microproject/i18n/ClientTranslationCheck.java
+```
+
+The client, menu, usability and load-warning tests read the same language list
+as the language selector from configuration.xml. English supplies the base
+messages. Taiwan has full dictionaries. Mainland Chinese client overrides may
+omit inherited keys but must preserve arguments on the keys they supply.
+
+Keep command logic independent of translated labels. Use stable command IDs
+and message keys, format text at the display boundary, and let Swing size
+controls from their preferred sizes. Exercise behavior once per command and
+check every configured dictionary without launching a desktop for each one.
+Keep the required release GUI matrix. Add focused visual checks for the risk
+that changed, such as long German labels, Arabic right-to-left layout or
+Tamil glyph shaping. Dictionary checks cannot establish readability or meaning.
+
 ## Input-mechanism journeys
 
 `-PguiTestSuite=journeys` runs exactly the tests annotated with
