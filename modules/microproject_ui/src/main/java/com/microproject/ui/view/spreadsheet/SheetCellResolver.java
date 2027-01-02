@@ -288,7 +288,9 @@ public final class SheetCellResolver implements SheetCellAccess {
 		}
 	}
 
-	Object preparePasteValue(Cell cell, String text) {
+	Object preparePasteValue(Cell cell, String text) throws com.microproject.field.FieldParseException {
+		// Unreadable Yes/No text is a syntax failure, not a model refusal.
+		if (cell.field().isBoolean()) return cell.field().parseYesNo(text);
 		return com.microproject.ui.util.DateFieldSupport.resolveYearless(cell.field(), text,
 			() -> com.microproject.ui.util.DateFieldSupport.referenceDateFromPreviousRows(table, cell.viewRow(), cell.viewColumn()));
 	}
