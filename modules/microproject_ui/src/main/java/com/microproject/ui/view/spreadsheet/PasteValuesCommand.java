@@ -104,7 +104,7 @@ public final class PasteValuesCommand {
 				return false;
 			}
 		}
-		if (!validate(access, targets))
+		if (!validate(access, host, targets))
 			return false;
 		writeActualStartsFirst(targets);
 		Exception[] refusal = { null };
@@ -186,8 +186,9 @@ public final class PasteValuesCommand {
 	}
 
 	/** Checks every resolved target without writing. */
-	private static boolean validate(SheetCellAccess access, List<Target> targets) {
+	private static boolean validate(SheetCellAccess access, Host host, List<Target> targets) {
 		boolean ok = true;
+		Exception refusal = null;
 		for (Target target : targets) {
 			try {
 				Target start = isActualFinish(target) ? actualStartOfSameRow(targets, target) : null;
@@ -197,9 +198,14 @@ public final class PasteValuesCommand {
 					access.validateWithActualStart(target.cell(), target.prepared(), start.prepared());
 			} catch (Exception e) {
 				logFailure(target, e);
+				// Model validation wraps FieldParseException for the table API. Keep
+				// its localized reason, not a Java exception class name or internal failure.
+				if (refusal == null && e.getCause() instanceof com.microproject.field.FieldParseException reason)
+					refusal = reason;
 				ok = false;
 			}
 		}
+		if (refusal != null) host.refused(refusal);
 		return ok;
 	}
 

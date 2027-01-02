@@ -63,7 +63,7 @@ final class TaskCommandRouter implements MenuActionConstants {
 		case DELETE -> frame.lastTaskCommandResult = executeTaskTableMutation(command, frame::doDelete, true);
 		case CUT -> frame.lastTaskCommandResult = executeSpreadsheetClipboardCommand(command, frame::doCut);
 		case COPY -> frame.lastTaskCommandResult = executeSpreadsheetClipboardCommand(command, frame::doCopy);
-		case PASTE -> frame.lastTaskCommandResult = executeTaskTableMutation(command, frame::doPaste, true);
+		case PASTE -> frame.lastTaskCommandResult = executeSpreadsheetClipboardCommand(command, frame::doPaste);
 		case PASTE_INSERT -> frame.lastTaskCommandResult = executeTaskTableMutation(command, frame::doPasteInsert, true);
 		case LINK -> frame.doLinkTasks();
 		case UNLINK -> frame.doUnlinkTasks();
@@ -595,21 +595,22 @@ final class TaskCommandRouter implements MenuActionConstants {
 	}
 
 	/**
-	 * Cut and Copy are spreadsheet commands, not task-only commands: the resource
+	 * Cut, Copy and normal Paste are spreadsheet commands, not task-only commands: the resource
 	 * sheet also exposes them and its transfer handler accepts resource rows.
 	 */
 	private RibbonCommandResult executeSpreadsheetClipboardCommand(CommandId command, Runnable operation) {
 		SpreadSheet sheet = frame.getActiveSpreadSheet();
 		if (sheet == null)
 			return executeLegacyWithoutTable(command, operation);
-		frame.finishAnyOperations();
+		// Paste's existing preparation owns editor completion and its selection snapshot.
+		if (command != CommandId.PASTE) frame.finishAnyOperations();
 		sheet = frame.getActiveSpreadSheet();
 		if (sheet == null)
 			return RibbonCommandResult.rejected(command.actionId(), "no-active-spreadsheet");
 		List<Node> selection = new ArrayList<>(sheet.getSelectedNodes());
 		if (selection.isEmpty())
 			return RibbonCommandResult.rejected(command.actionId(), "no-selection");
-		if (command == CommandId.CUT && (frame.project == null || frame.project.isReadOnly()))
+		if (command != CommandId.COPY && (frame.project == null || frame.project.isReadOnly()))
 			return RibbonCommandResult.rejected(command.actionId(), "document-read-only");
 		int beforeRows = sheet.getRowCount();
 		int beforeTasks = frame.project == null ? 0 : frame.project.getTaskList().size();

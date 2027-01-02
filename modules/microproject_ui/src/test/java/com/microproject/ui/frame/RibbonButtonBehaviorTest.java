@@ -1449,6 +1449,8 @@ class RibbonButtonBehaviorTest {
 				"Cut is exposed by the writable resource sheet for a selected resource row");
 			copyResult.set(harness.frame.routeTaskCommand(CommandId.COPY));
 			cutResult.set(harness.frame.routeTaskCommand(CommandId.CUT));
+			assertNotEquals(RibbonCommandResult.Status.REJECTED, harness.frame.routeTaskCommand(CommandId.PASTE).status(),
+				"Paste must accept the same actual resource row");
 		});
 		assertEquals(RibbonCommandResult.Status.DISPATCHED, copyResult.get().status(),
 			"Copy must accept the active sheet's non-task row selection");
@@ -1456,6 +1458,36 @@ class RibbonButtonBehaviorTest {
 			"Cut must accept the active sheet's writable non-task row selection");
 		assertEquals(1, harness.frame.copyCallCount());
 		assertEquals(1, harness.frame.cutCallCount());
+		assertEquals(1, harness.frame.structuralCallCount("RibbonPaste"));
+	}
+
+	@Test
+	void normalPasteUsesActualUsageAssignmentSelectionNotTheTaskOnlyResolver() throws Exception {
+		Harness harness = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(
+				(com.microproject.model.task.NormalTask) harness.task, harness.resource, 1D, 0L, harness.project);
+			harness.project.recalculate();
+			for (String view : List.of(MenuActionConstants.ACTION_TASK_USAGE_DETAIL, MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL)) {
+				harness.frame.activateView(view);
+				var sheet = harness.frame.getActiveSpreadSheet();
+				var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+				int row = java.util.stream.IntStream.range(0, model.getRowCount())
+					.filter(r -> model.getObjectInRow(r) instanceof com.microproject.model.assignment.Assignment).findFirst().orElseThrow();
+				sheet.setRowSelectionInterval(row, row);
+				harness.frame.setSelection(sheet.getSelectedNodes());
+				assertTrue(sheet.getSelectedNodes().getFirst().getImpl() instanceof com.microproject.model.assignment.Assignment);
+				int before = harness.frame.structuralCallCount("RibbonPaste");
+				assertNotEquals(RibbonCommandResult.Status.REJECTED, harness.frame.routeTaskCommand(CommandId.PASTE).status(), view);
+				assertEquals(before + 1, harness.frame.structuralCallCount("RibbonPaste"), view);
+				harness.project.setReadOnly(true);
+				assertEquals(RibbonCommandResult.Status.REJECTED, harness.frame.routeTaskCommand(CommandId.PASTE).status());
+				harness.project.setReadOnly(false);
+				sheet.clearSelection(); harness.frame.setSelection(null);
+				assertEquals(RibbonCommandResult.Status.REJECTED, harness.frame.routeTaskCommand(CommandId.PASTE).status());
+				assertEquals(before + 1, harness.frame.structuralCallCount("RibbonPaste"));
+			}
+		});
 	}
 
 	@Test
@@ -2511,7 +2543,15 @@ class RibbonButtonBehaviorTest {
 	@Test
 	void pasteRunsLocallyWhenTheActionRouteDoesNotInterceptIt() throws Exception {
 		Harness harness = newHarness();
-		harness.selectSingle(harness.taskNode);
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = harness.frame.getActiveSpreadSheet();
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			int row = java.util.stream.IntStream.range(0, model.getRowCount())
+				.filter(r -> model.getObjectInRow(r) == harness.task).findFirst().orElseThrow();
+			sheet.setRowSelectionInterval(row, row);
+			assertSame(harness.task, sheet.getSelectedNodes().getFirst().getImpl());
+			harness.selectSingle(harness.taskNode);
+		});
 		harness.manager.setInterceptPaste(false);
 		harness.frame.resetStructuralCalls();
 

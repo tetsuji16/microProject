@@ -257,6 +257,34 @@ class TaskSheetBulkEditRollbackTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
+	void aPreflightDateRefusalReportsTheModelReasonBeforeAnyWrite(boolean menuPaste) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createSimpleProject(undo);
+		SpreadSheet sheet = createSheet(project, "date-refusal", List.of("Field.id", "Field.name", "Field.actualFinish"));
+		NormalTask task = tasks(project).get(1);
+		long start = task.getStart();
+		task.setActualStart(start); project.recalculate();
+		assertTrue(task.getActualStart() > 0L);
+		undo.clear(); makeClean(project);
+		List<String> before = state(project);
+		String date = com.microproject.options.EditOption.getInstance().getShortDateFormat().format(new java.util.Date(start - 3L * 86_400_000L));
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				int row = rowOf(sheet, task), col = column(sheet, "Field.actualFinish");
+				select(sheet, new int[]{row}, col, col);
+				assertFalse(paste(sheet, date, menuPaste));
+				assertArrayEquals(new int[]{row}, sheet.getSelectedRows());
+				assertArrayEquals(new int[]{col}, sheet.getSelectedColumns());
+			});
+			assertEquals(List.of(Messages.getString("Message.invalidDate")), alerts.errors);
+		}
+		assertEquals(before, state(project));
+		assertClean(project);
+		assertFalse(undo.canUndo()); assertFalse(undo.canRedo());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
 	void aPasteThatIsAcceptedIsOneUndoStepAndOneRevision(boolean menuPaste) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = createChainedProject(undo, 0);
