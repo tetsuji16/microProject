@@ -41,6 +41,14 @@ class TaskInformationDialogLayoutTest {
 	}
 
 	@Test
+	void viewportIsAsWideAsAWideFormButNeverExceedsTheDesktop() {
+		assertEquals(700, TaskInformationDialog.preferredViewportWidth(612, 1920));
+		assertEquals(812, TaskInformationDialog.preferredViewportWidth(812, 1920));
+		assertEquals(964, TaskInformationDialog.preferredViewportWidth(1200, 1024));
+		assertEquals(700, TaskInformationDialog.preferredViewportWidth(1200, 640));
+	}
+
+	@Test
 	void dialogLocationIsConstrainedWithinSecondaryMonitorWithNegativeOrigin() {
 		Rectangle usable = new Rectangle(-1920, 40, 1920, 1040);
 		assertEquals(new Rectangle(-1920, 40, 700, 700),

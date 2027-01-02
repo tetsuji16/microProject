@@ -166,7 +166,7 @@ public class TaskInformationDialog extends InformationDialog {
 		// Keep the dialog within a normal desktop viewport.  Every tab receives a
 		// real scroll viewport, so locale/DPI-specific preferred heights do not
 		// overlap controls or push the dialog beyond the screen.
-		FormLayout layout = new FormLayout("430dlu:grow", "fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("max(430dlu;pref):grow", "fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
@@ -196,6 +196,7 @@ public class TaskInformationDialog extends InformationDialog {
 	private JComponent scrollableTab(JComponent contents) {
 		JScrollPane scrollPane;
 		JComponent viewportContent;
+		int viewportWidth = MINIMUM_VIEWPORT_WIDTH;
 		if (contents instanceof JScrollPane existingScrollPane) {
 			scrollPane = existingScrollPane;
 			viewportContent = existingScrollPane.getViewport().getView() instanceof JComponent view ? view : contents;
@@ -204,26 +205,43 @@ public class TaskInformationDialog extends InformationDialog {
 					JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 			scrollPane.setBorder(null);
 			viewportContent = contents;
+			// A form keeps its preferred width, so what does not fit beside it could not be reached (#4044).
+			int contentWidth = contents.getPreferredSize().width;
+			viewportWidth = preferredViewportWidth(contentWidth, usableScreenSize().width);
+			if (contentWidth > viewportWidth)
+				scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
 		}
 		// Use the available monitor height without letting this form make the
 		// dialog taller than the desktop. The complete form remains scrollable.
 		int viewportHeight = preferredViewportHeight(viewportContent);
-		scrollPane.setPreferredSize(new Dimension(700, viewportHeight));
+		scrollPane.setPreferredSize(new Dimension(viewportWidth, viewportHeight));
 		scrollPane.setMinimumSize(new Dimension(480, Math.min(300, viewportHeight)));
 		return scrollPane;
 	}
 
 	private int preferredViewportHeight(JComponent contents) {
-		if (GraphicsEnvironment.isHeadless())
-			return 460;
-		GraphicsConfiguration configuration = getGraphicsConfiguration();
-		if (configuration == null && owner != null)
+		Dimension usable = usableScreenSize();
+		return usable.height == Integer.MAX_VALUE ? 460
+				: preferredViewportHeight(contents.getPreferredSize().height, usable.height);
+	}
+
+	/** The desktop without the taskbar; both sides are {@link Integer#MAX_VALUE} when there is no screen to ask. */
+	private Dimension usableScreenSize() {
+		GraphicsConfiguration configuration = GraphicsEnvironment.isHeadless() ? null : getGraphicsConfiguration();
+		if (configuration == null && owner != null && !GraphicsEnvironment.isHeadless())
 			configuration = owner.getGraphicsConfiguration();
 		if (configuration == null)
-			return 460;
+			return new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE);
 		Insets screenInsets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
-		int usableHeight = configuration.getBounds().height - screenInsets.top - screenInsets.bottom;
-		return preferredViewportHeight(contents.getPreferredSize().height, usableHeight);
+		return new Dimension(configuration.getBounds().width - screenInsets.left - screenInsets.right,
+				configuration.getBounds().height - screenInsets.top - screenInsets.bottom);
+	}
+
+	private static final int MINIMUM_VIEWPORT_WIDTH = 700;
+
+	/** As wide as the form, but not wider than the desktop leaves beside the dialog's own borders. */
+	static int preferredViewportWidth(int contentWidth, int usableWidth) {
+		return Math.max(MINIMUM_VIEWPORT_WIDTH, Math.min(contentWidth, usableWidth - 60));
 	}
 
 	static int preferredViewportHeight(int contentHeight, int usableHeight) {

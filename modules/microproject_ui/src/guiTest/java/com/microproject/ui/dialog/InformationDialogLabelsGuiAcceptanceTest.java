@@ -51,10 +51,13 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -72,6 +75,7 @@ import com.microproject.ui.dialog.calendar.NewBaseCalendarDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.layout.DialogUnits;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.util.FlatUiSupport;
@@ -157,11 +161,45 @@ class InformationDialogLabelsGuiAcceptanceTest {
 			assertEquals(leftToRight, fields.getComponentOrientation().isLeftToRight(), language);
 			assertTrue(formLabels(fields).size() >= 11, "labels: " + labelPlaces(fields));
 			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), language + ": " + labelPlaces(fields));
-			assertEquals(List.of(), formLabels(fields).stream().filter(label -> label.getVisibleRect().width < label.getWidth())
-				.map(JLabel::getText).toList(), language + ": labels cut off by the edge of the dialog: " + labelPlaces(fields)
+			assertEquals(List.of(), cutAtTheSide(fields), language + ": cut off by the edge of the dialog: " + labelPlaces(fields)
 				+ " shown " + fields.getVisibleRect());
 		});
 		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-" + language);
+	}
+
+	/** Long labels make the form wider than the usual dialog; the values beside them must not be lost (#4044). */
+	@ParameterizedTest
+	@ValueSource(strings = { "en-US", "ar-SA" })
+	void aFormWiderThanTheUsualDialogIsShownInFull(String language) throws Exception {
+		try {
+			openGeneralTab(language, () -> {
+				var font = UIManager.getFont("Label.font");
+				UIManager.put("Label.font", new FontUIResource(font.deriveFont(font.getSize2D() * 3f)));
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				JTabbedPane tabs = showing(dialog, JTabbedPane.class).get(0);
+				int widest = 0;
+				for (String tab : List.of("TaskInformationDialog.Advanced", "TaskInformationDialog.General")) {
+					tabs.setSelectedIndex(tabs.indexOfTab(Messages.getString(tab)));
+					dialog.validate();
+					var form = (JPanel) ((JScrollPane) tabs.getSelectedComponent()).getViewport().getView();
+					widest = Math.max(widest, form.getPreferredSize().width);
+					assertEquals(List.of(), cutAtTheSide(form), tab + " shown " + form.getVisibleRect() + " of " + form.getBounds());
+				}
+				assertTrue(widest > DialogUnits.horizontalToPixels(430, dialog), "no form is wider than the usual dialog: " + widest);
+			});
+		} finally {
+			SwingUtilities.invokeAndWait(() -> UIManager.put("Label.font", null));
+		}
+	}
+
+	/** Parts of a form, labels and values alike, that lie beyond the left or right edge of what is shown. */
+	private static List<String> cutAtTheSide(JPanel form) {
+		Rectangle shown = form.getVisibleRect();
+		return Stream.of(form.getComponents())
+			.filter(part -> part.getX() < shown.x || part.getX() + part.getWidth() > shown.x + shown.width)
+			.map(part -> part.getClass().getSimpleName() + (part instanceof JLabel label ? " \"" + label.getText() + "\"" : "") + " " + part.getBounds())
+			.toList();
 	}
 
 	/** The check above looks at the screen: it finds a label at the wrong end, whichever constant put it there. */
@@ -191,10 +229,15 @@ class InformationDialogLabelsGuiAcceptanceTest {
 	}
 
 	private void openGeneralTab(String language) throws Exception {
+		openGeneralTab(language, () -> { });
+	}
+
+	private void openGeneralTab(String language, Runnable beforeTheDialog) throws Exception {
 		Locale.setDefault(Locale.forLanguageTag(language));
 		Messages.reset();
 		Project project = showProject("Task");
 		var task = (NormalTask) project.getTasks().iterator().next();
+		SwingUtilities.invokeAndWait(beforeTheDialog);
 		open(() -> TaskInformationDialog.getInstance(frame, task, false));
 		SwingUtilities.invokeAndWait(() -> {
 			showing(dialog, JTabbedPane.class).get(0).setSelectedIndex(0);
