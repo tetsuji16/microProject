@@ -42,7 +42,8 @@ class CriticalChainManagementSnapshotTest {
 		assertNotNull(Configuration.getFieldFromId(CriticalChainManagementFields.STATUS_FIELD_ID));
 		assertEquals(List.of("Field.id", "Field.name", "Field.duration", "Field.finish", "Field.actualFinish"),
 			CriticalChainManagementFields.DEFAULT_TASK_FIELD_IDS);
-		ResourceBundle english = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.US);
+		ResourceBundle english = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.US,
+			ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
 		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE);
 		assertEquals("CCPM Status", english.getString(CriticalChainManagementFields.STATUS_FIELD_ID));
 		assertEquals("CCPM \u72b6\u614b", japanese.getString(CriticalChainManagementFields.STATUS_FIELD_ID));
