@@ -37,6 +37,21 @@ public final class UsabilityText {
 		try { return ResourceBundle.getBundle(BUNDLE_NAME).getString(key); }
 		catch (MissingResourceException error) { return fallback; }
 	}
+	/**
+	 * Returns wording owned by the selected language, or null so a platform
+	 * component can preserve its own fallback for unsupported languages.
+	 * English explicitly owns the root dictionary. Other languages require a
+	 * corresponding non-root bundle; regions may inherit their language.
+	 */
+	public static String applicationWording(String key, Locale locale) {
+		try {
+			var bundle = ResourceBundle.getBundle(BUNDLE_NAME, locale,
+				ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+			if (!Locale.ENGLISH.getLanguage().equals(locale.getLanguage()) && bundle.getLocale().equals(Locale.ROOT))
+				return null;
+			return bundle.getString(key);
+		} catch (MissingResourceException error) { return null; }
+	}
 	/** As {@link #text(String, String)} for {@code locale}; a language without a dictionary gets English. */
 	public static String text(String key, String fallback, Locale locale) {
 		// No default-locale fallback: the host language must not leak into the requested one.
