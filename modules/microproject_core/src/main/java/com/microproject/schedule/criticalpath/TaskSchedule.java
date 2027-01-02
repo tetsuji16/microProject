@@ -757,9 +757,13 @@ public final class TaskSchedule implements Cloneable {
 		// A dependency with elapsed lag can yield a wall-clock date outside
 		// working hours. Normalize the scheduled task boundary after applying
 		// constraints and leveling, using the same calendar path as parent starts.
-		if (context.forward && begin != 0 && task.getActualStart() == 0 && !task.getPredecessorList().isEmpty()
-			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration()))
-			begin = task.getEffectiveWorkCalendar().add(begin, 0, useSooner);
+		if (context.forward && begin != 0 && task.getActualStart() == 0
+			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration())) {
+			if (!task.getPredecessorList().isEmpty())
+				begin = task.getEffectiveWorkCalendar().add(begin, 0, useSooner);
+			else
+				begin = normalizeIndependentProjectStart(context, begin);
+		}
 		
 		long remainingBegin = begin;
 		
@@ -787,6 +791,30 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	
+	/**
+	 * A project can be authored to start outside working time. That date is a
+	 * scheduling boundary, not a working start for an unstarted automatic leaf.
+	 * Do not reinterpret an explicitly fixed start, a historical date, a zero
+	 * point or another task's calendar. Preserve hard authored upper limits.
+	 */
+	private long normalizeIndependentProjectStart(CalculationContext context, long begin) {
+		if (begin != context.boundary || task == context.sentinel || !task.isNormal()
+				|| task.isWbsParent() || task.isManuallyScheduled() || task.isInactiveTask()
+				|| task.isExternal() || task.isInSubproject() || task.isSubproject()
+				|| task.isMilestone() || task.getPercentComplete() != 0D)
+			return begin;
+		ConstraintType.Kind kind = task.getConstraintTypeKind();
+		if (kind != ConstraintType.Kind.ASAP && kind != ConstraintType.Kind.SNLT && kind != ConstraintType.Kind.FNLT)
+			return begin;
+		long nextWorkingStart = task.getEffectiveWorkCalendar().adjustInsideCalendar(begin, false);
+		if (nextWorkingStart <= begin) return begin;
+		if (kind == ConstraintType.Kind.SNLT && nextWorkingStart > task.getWindowLateStart()) return begin;
+		if (kind == ConstraintType.Kind.FNLT
+				&& task.calcOffsetFrom(nextWorkingStart, nextWorkingStart, true, true, true) > task.getWindowLateFinish())
+			return begin;
+		return nextWorkingStart;
+	}
+
 	public void dump() {
 		logger.fine("Task " + task + " schedule " + type + " start " + new Date(start) + " finish " + new Date(finish));
 	}
