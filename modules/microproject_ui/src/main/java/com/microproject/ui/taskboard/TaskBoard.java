@@ -134,6 +134,12 @@ public final class TaskBoard extends JPanel {
 		this.host = host;
 		setName("TaskBoard");
 		setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+		if (project.isWorkBoardUnreadable()) {
+			JLabel reason = new JLabel(Messages.getString("TaskBoard.unreadable"), JLabel.CENTER);
+			reason.setName("taskBoardUnreadable");
+			add(reason, BorderLayout.CENTER);
+			return;
+		}
 		add(createToolbar(), BorderLayout.NORTH);
 		columnsPanel.setLayout(new BoxLayout(columnsPanel, BoxLayout.X_AXIS));
 		add(new JScrollPane(columnsPanel), BorderLayout.CENTER);

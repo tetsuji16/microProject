@@ -29,6 +29,27 @@ class TaskDiscussionGuiAcceptanceTest {
 	private static String expected(String key) {
 		return java.util.ResourceBundle.getBundle("com.microproject.ui.taskboard.TaskDiscussionLabels").getString(key);
 	}
+	@Test void unreadableBoardExplainsWhyEditingIsUnavailable() throws Exception {
+		try (var f = RibbonCommandGuiFixture.open(2)) {
+			f.activateWindow();
+			var project = f.onEdt(() -> f.manager.getCurrentFrame().getProject());
+			f.onEdt(() -> {
+				com.microproject.exchange.WorkBoardCodec.restore(project, new byte[] { 0 });
+				return null;
+			});
+			Set<Window> original = f.showingWindows();
+			f.click(f.showCommand("RibbonTaskBoard"));
+			Dialog board = dialog(f, original);
+			assertOnScreen(f, board);
+			var reason = named(f, board, "taskBoardUnreadable", javax.swing.JLabel.class);
+			assertTrue(f.onEdt(reason::isShowing));
+			assertEquals(com.microproject.i18n.Messages.getString("TaskBoard.unreadable"), f.onEdt(reason::getText));
+			assertNull(f.onEdt(project::findWorkBoardData));
+			f.click(named(f, board, "taskBoardClose", JButton.class));
+			assertFalse(f.isShowing(board));
+		}
+	}
+
 	@Test void commentOnSelectedCardThenReturnToBoardAndUndo() throws Exception {
 		try (var f = RibbonCommandGuiFixture.open(2)) {
 			f.activateWindow();

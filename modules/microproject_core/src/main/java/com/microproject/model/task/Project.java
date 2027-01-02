@@ -1604,8 +1604,26 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return findTransientDocumentState(GanttDrawings.class);
 	}
 
+	private transient boolean workBoardUnreadable;
+
+	public boolean isWorkBoardUnreadable() {
+		return workBoardUnreadable;
+	}
+
+	/** Restore the optional board without creating an edit. Only a missing entry permits a fresh board. */
+	public void restoreWorkBoardData(WorkBoardData data, boolean entryPresent) {
+		removeTransientDocumentState(WorkBoardData.class);
+		workBoardUnreadable = entryPresent && data == null;
+		if (data != null) getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);
+	}
+
+	private void requireReadableWorkBoard() {
+		if (workBoardUnreadable) throw new IllegalStateException("Cannot edit an unreadable work board");
+	}
+
 	/** The project's daily-management data, empty until first use. */
 	public WorkBoardData getWorkBoardData() {
+		requireReadableWorkBoard();
 		WorkBoardData current = findTransientDocumentState(WorkBoardData.class);
 		if (current != null) return current;
 		return getOrCreateTransientDocumentState(WorkBoardData.class,
@@ -1620,6 +1638,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	/** Replaces the project's daily-management data; null removes it. Only a real change needs saving.
 	 * The data of another project is refused: its task and person IDs mean something else here. */
 	public void setWorkBoardData(WorkBoardData data) {
+		requireReadableWorkBoard();
 		WorkBoardData empty = WorkBoardData.empty(getUniqueId());
 		WorkBoardData current = findWorkBoardData();
 		if (data != null && data.projectId() != 0L && !isKnownByUniqueId(data.projectId())
