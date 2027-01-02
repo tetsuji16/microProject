@@ -46,6 +46,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import com.microproject.schedule.ConstraintType;
 
+import com.microproject.i18n.Messages;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
@@ -76,6 +77,41 @@ class ResourceLevelingServiceTest {
 		assertEquals(second, plan.changes().getFirst().task());
 		assertTrue(plan.changes().getFirst().addedDelayMillis() > 0L);
 		assertEquals(0L, second.getLevelingDelay(), "preview must not mutate the task");
+		assertTrue(plan.isComplete());
+	}
+
+	/** Issue #4251: the shared unassigned placeholder has no capacity to level against. */
+	@Test
+	void unassignedPlaceholderHasNoLevelingCapacity() {
+		Fixture fixture = fixture();
+		NormalTask first = task(fixture.project, "First unassigned", 1L);
+		NormalTask second = task(fixture.project, "Second unassigned", 1L);
+		var assignments = AssignmentService.getInstance();
+		for (NormalTask task : List.of(first, second)) {
+			var real = assignments.newAssignment(task, fixture.resource, 1D, 0L, this);
+			assignments.remove(real, this, false);
+			assertTrue(task.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		}
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(
+			fixture.project, List.of(unassigned), wholeTaskOptions());
+		assertTrue(plan.changes().isEmpty(), "parallel unassigned work must not be delayed");
+		assertTrue(plan.isComplete(), "the unassigned row must not report an unresolved conflict");
+	}
+
+	/** Issue #4251 review: a real resource named like the unassigned row is still leveled. */
+	@Test
+	void realResourceWithUnassignedNameIsStillLeveled() {
+		Fixture fixture = fixture();
+		fixture.resource.setName(Messages.getString("Text.Unassigned"));
+		NormalTask first = task(fixture.project, "First", 1L);
+		NormalTask second = task(fixture.project, "Second", 1L);
+		AssignmentService.getInstance().newAssignment(first, fixture.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, fixture.resource, 1D, 0L, this);
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(
+			fixture.project, List.of(fixture.resource), wholeTaskOptions());
+		assertEquals(1, plan.changes().size());
+		assertEquals(second, plan.changes().getFirst().task());
 		assertTrue(plan.isComplete());
 	}
 
