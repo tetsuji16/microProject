@@ -1,0 +1,120 @@
+name: '4270 V3 focused recovery QA'
+on:
+  push:
+    branches: ['qa/4270-v3-red-green-8151731d']
+permissions:
+  contents: read
+jobs:
+  exact-red-green:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '8151731d34c9e06fe9bd30df29b331129dcc4767'
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Run exact V2 RED and V3 GREEN, preserving evidence
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          evidence="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$evidence"
+          v3='8151731d34c9e06fe9bd30df29b331129dcc4767'
+          v2='a2d1fec1b6572c62f03b535c6f8cf7d0d5b5a658'
+          testpath=modules/microproject_exchange/src/test/java/com/microproject/exchange/NonworkingProjectStartImportTest.java
+          test "$(git rev-parse HEAD)" = "$v3"
+          git diff --exit-code
+          cp "$testpath" "$evidence/new-test.java"
+          sha256sum "$evidence/new-test.java" | tee "$evidence/test.sha256"
+          java -version 2>&1 | tee "$evidence/jdk.txt"
+          cat > "$RUNNER_TEMP/qa4270.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language', System.getProperty('qa.language'))
+                t.systemProperty('user.country', System.getProperty('qa.country'))
+                t.systemProperty('qa.expectedLocale', System.getProperty('qa.language'))
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          common=(--no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4270.gradle" --console=plain)
+          git fetch --depth=1 origin "$v2"
+          git checkout --detach "$v2"
+          test "$(git rev-parse HEAD)" = "$v2"
+          cp "$evidence/new-test.java" "$testpath"
+          cmp "$testpath" "$evidence/new-test.java"
+          git diff --name-only | tee "$evidence/red-overlay.txt"
+          test "$(git diff --name-only)" = "$testpath"
+          echo "$v2" > "$evidence/red-source.txt"
+          set +e
+          bash gradlew "${common[@]}" -Dqa.language=en -Dqa.country=US -PtestTimeZone=UTC :microproject_exchange:test --tests '*NonworkingProjectStartImportTest.laterExactAssignmentEvidenceCannotContradictRecoveredMoment' > "$evidence/red.log" 2>&1
+          red=$?
+          set -e
+          echo "$red" > "$evidence/red.exit"
+          tail -30 "$evidence/red.log"
+          mkdir -p "$evidence/RED"
+          cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$evidence/RED/" || true
+          git restore -- "$testpath"
+          git checkout --detach "$v3"
+          test "$(git rev-parse HEAD)" = "$v3"
+          git diff --exit-code
+          cmp "$testpath" "$evidence/new-test.java"
+          echo "$v3" > "$evidence/green-source.txt"
+          for lang in en ja de; do
+            case "$lang" in en) country=US; zone=UTC;; ja) country=JP; zone=Asia/Tokyo;; de) country=DE; zone=Europe/Berlin;; esac
+            set +e
+            bash gradlew "${common[@]}" -Dqa.language="$lang" -Dqa.country="$country" -PtestTimeZone="$zone" :microproject_exchange:test --tests '*NonworkingProjectStartImportTest' --tests '*CcpmSampleImportTest' --tests '*MpoProjectDatesRoundTripTest' :microproject_core:test --tests '*TaskScheduleTest' --tests '*Contour*' > "$evidence/green-$lang.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$evidence/green-$lang.exit"
+            tail -25 "$evidence/green-$lang.log"
+            for module in core exchange; do
+              mkdir -p "$evidence/$lang/$module"
+              cp modules/microproject_$module/build/test-results/test/TEST-*.xml "$evidence/$lang/$module/" || true
+            done
+          done
+          git diff --exit-code
+          python - "$evidence" <<'PY'
+          import sys, pathlib, xml.etree.ElementTree as ET
+          d=pathlib.Path(sys.argv[1])
+          errors=[]
+          def suites(dir):
+              return [ET.parse(p).getroot() for p in dir.glob('TEST-*.xml')]
+          red=suites(d/'RED')
+          cases=[t for s in red for t in s.findall('testcase')]
+          failing=[t.find('failure') for t in cases]
+          print('RED', len(cases), [(f.attrib.get('type'), f.attrib.get('message')) if f is not None else None for f in failing])
+          if (d/'red.exit').read_text().strip()=='0' or len(cases)!=4 or any(f is None or 'nothing was thrown' not in f.attrib.get('message','').lower() for f in failing):
+              errors.append('RED expected four assertion failures because V2 accepts contradictory values')
+          for lang,zone in [('en','UTC'),('ja','Asia/Tokyo'),('de','Europe/Berlin')]:
+              if (d/f'green-{lang}.exit').read_text().strip()!='0': errors.append(lang+' gradle failed')
+              for module,count in [('core',46),('exchange',53)]:
+                  rows=suites(d/lang/module)
+                  counts={k:sum(int(r.attrib[k]) for r in rows) for k in ('tests','failures','errors','skipped')}
+                  print(lang,module,counts)
+                  if counts != dict(tests=count,failures=0,errors=0,skipped=0): errors.append(lang+' '+module+' counts')
+                  if module=='exchange':
+                      receipts=[r.findtext('system-out','') for r in rows if r.attrib['name'].endswith('.NonworkingProjectStartImportTest')]
+                      expected=f'QA4270 locale={lang} testTimeZone={zone}'
+                      if len(receipts)!=1 or expected not in receipts[0]: errors.append(lang+' exact locale/timezone receipt')
+          (d/'verification.txt').write_text('\n'.join(errors) if errors else 'RED exact cause and GREEN 3 locales passed; no skipped tests.')
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+      - name: Upload exact source and JUnit results even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa4270-v3-8151731d-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
