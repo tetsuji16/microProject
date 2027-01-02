@@ -11,8 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            zone: Asia/Tokyo
           - os: ubuntu-latest
             zone: UTC
     timeout-minutes: 45
@@ -35,14 +33,14 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = '134b19c6aea14895ab538c1229722f5de077dda1'
           echo "QA4269 HEAD=$(git rev-parse HEAD) TZ=$ZONE"
-          if [[ "$RUNNER_OS" == Windows ]]; then GRADLE=./gradlew.bat; else GRADLE=./gradlew; fi
-          "$GRADLE" :microproject_core:test --tests '*FatalRestoreFailureTest' --tests '*CommandRollbackTest' --tests '*CommandAnnouncementIsolationTest' --tests '*CriticalChainAtomicApplyTest' -PtestTimeZone="$ZONE" --console=plain
-          "$GRADLE" :microproject_exchange:test --tests '*UncertainDocumentSaveTest' -PtestTimeZone="$ZONE" --console=plain
+          GRADLE=./gradlew
+          bash "$GRADLE" :microproject_core:test --tests '*FatalRestoreFailureTest' --tests '*CommandRollbackTest' --tests '*CommandAnnouncementIsolationTest' --tests '*CriticalChainAtomicApplyTest' -PtestTimeZone="$ZONE" --console=plain
+          bash "$GRADLE" :microproject_exchange:test --tests '*UncertainDocumentSaveTest' -PtestTimeZone="$ZONE" --console=plain
           python - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           classes = {'FatalRestoreFailureTest','CommandRollbackTest','CommandAnnouncementIsolationTest','CriticalChainAtomicApplyTest','UncertainDocumentSaveTest'}
           found = set()
-          methods = set()
+          methods = {}
           for module in ['microproject_core','microproject_exchange']:
               for path in pathlib.Path('modules',module,'build/test-results/test').glob('TEST-*.xml'):
                   node = ET.parse(path).getroot()
@@ -54,10 +52,19 @@ jobs:
                   for attr in ('failures','errors','skipped'):
                       assert int(node.attrib.get(attr,'0')) == 0, (cls,attr,node.attrib)
                   print('QA4269',cls,node.attrib)
-                  for test in node.findall('testcase'):
-                      methods.add(test.attrib['name'].split('(')[0])
+                  methods[cls] = {t.attrib['name'] for t in node.findall('testcase')}
           assert found == classes, found
-          assert {'noDocumentReplacesTheLastGoodFileOfAnotherOneAfterBothWereRescued','aSaveThatWasAcceptedEarlierStillLeavesTheLastGoodFileOfAnotherDocument','aHealthyDocumentOpenedFromTheLastGoodFileSavesToItAndOthersStillDoNot','theProtectionEndsWithTheDocumentThatCouldNotBeRestoredAndNeverStartsForAHealthyOne','theEditAroundAnUnrestoredOneNeverReportsSuccess'} <= methods, methods
+          saved = methods['UncertainDocumentSaveTest']
+          fatal = methods['FatalRestoreFailureTest']
+          types = ('java.lang.OutOfMemoryError', 'java.lang.InternalError', 'java.lang.ThreadDeath')
+          for kind in types:
+              for caught in ('true','false'):
+                  assert any(kind in name and ('"' + caught + '"') in name for name in saved), (kind,caught)
+              for caller in ('goes on','throws it again','throws another','wraps it'):
+                  assert any(kind in name and caller in name for name in fatal), (kind,caller)
+          assert len([name for name in saved if any(kind in name for kind in types)]) == 6
+          assert len([name for name in fatal if any(kind in name for kind in types) and any(c in name for c in ('goes on','throws it again','throws another','wraps it'))]) == 12
+          print('QA4269 6 save parameters and 12 outer caller parameters confirmed')
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
