@@ -158,7 +158,8 @@ class InformationDialogLabelsGuiAcceptanceTest {
 			assertTrue(formLabels(fields).size() >= 11, "labels: " + labelPlaces(fields));
 			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), language + ": " + labelPlaces(fields));
 			assertEquals(List.of(), formLabels(fields).stream().filter(label -> label.getVisibleRect().width < label.getWidth())
-				.map(JLabel::getText).toList(), language + ": labels cut off by the edge of the dialog");
+				.map(JLabel::getText).toList(), language + ": labels cut off by the edge of the dialog: " + labelPlaces(fields)
+				+ " shown " + fields.getVisibleRect());
 		});
 		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-" + language);
 	}
