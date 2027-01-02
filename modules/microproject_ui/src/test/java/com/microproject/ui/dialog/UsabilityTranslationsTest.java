@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class UsabilityTranslationsTest {
 	private static final Pattern ARGUMENT = Pattern.compile("\\{[0-9]+");
 
-	private static PropertyResourceBundle read(String suffix) throws IOException {
+	static PropertyResourceBundle read(String suffix) throws IOException {
 		String name = "usability" + suffix + ".properties";
 		try (InputStream stream = UsabilityTranslationsTest.class.getResourceAsStream(name)) {
 			assertNotNull(stream, name);
@@ -58,13 +58,15 @@ class UsabilityTranslationsTest {
 		for (String key : base.keySet()) {
 			String value = bundle.getString(key);
 			assertFalse(value.isBlank(), key);
+			assertEquals(javax.swing.plaf.basic.BasicHTML.isHTMLString(base.getString(key)),
+				javax.swing.plaf.basic.BasicHTML.isHTMLString(value), key);
 			assertEquals(base.getString(key).lines().count(), value.lines().count(), key);
 			var expected = arguments(base.getString(key));
 			assertEquals(expected, arguments(value), key);
 			if (!expected.isEmpty()) {
 				var format = new MessageFormat(value, locale);
-				if (language.equals("de"))
-					assertGermanFormats(key, new MessageFormat(base.getString(key), Locale.US), format);
+				if (language.equals("de") || language.equals("fr"))
+					assertFormats(key, new MessageFormat(base.getString(key), locale), format);
 				assertEquals(expected.size(), format.getFormatsByArgumentIndex().length, key);
 				for (int count : new int[] { 0, 1, 2 })
 					assertEquals(List.of(), arguments(format.format(new Object[] { count, 10, 20, 30, 40, 50 })), key);
@@ -72,9 +74,9 @@ class UsabilityTranslationsTest {
 		}
 	}
 
-	private static void assertGermanFormats(String key, MessageFormat base, MessageFormat german) {
+	private static void assertFormats(String key, MessageFormat base, MessageFormat translation) {
 		var expected = base.getFormatsByArgumentIndex();
-		var actual = german.getFormatsByArgumentIndex();
+		var actual = translation.getFormatsByArgumentIndex();
 		assertEquals(expected.length, actual.length, key);
 		for (int i = 0; i < expected.length; i++) {
 			assertEquals(expected[i] == null ? null : expected[i].getClass(),
