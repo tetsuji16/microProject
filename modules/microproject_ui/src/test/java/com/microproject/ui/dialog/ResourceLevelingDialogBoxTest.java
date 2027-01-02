@@ -275,6 +275,49 @@ class ResourceLevelingDialogBoxTest {
 	}
 
 	@Test
+	void staleOrdinaryLevelingPreservesBaselineUntilFreshAcceptance() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var resource = (com.microproject.model.resource.ResourceImpl)project.getResourcePool().getResourceList().getFirst();
+		var service = new CriticalChainService();
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		resource.setMaximumUnits(2D);
+		assertTrue(session.apply(session.preview(null, settings(true)).levelingPlan(), true, () -> true));
+		var baseline = service.findBaseline(project);
+		assertTrue(baseline != null);
+		var saved = service.findSettings(project);
+		resource.setMaximumUnits(1D);
+		var shown = service.preview(project, null, settings(false)).levelingPlan();
+		assertTrue(shown.hasChanges());
+		resource.setMaximumUnits(0.25D);
+		var undo = project.getUndoController();
+		undo.discardAllEdits();
+		var starts = project.getTaskList().stream().map(task -> task.getStart()).toList();
+		long revision = project.getMutationState().revision();
+		org.junit.jupiter.api.Assertions.assertThrows(ResourceLevelingService.StalePreviewException.class,
+			() -> session.apply(shown, false, () -> true));
+		assertSame(baseline, service.findBaseline(project));
+		assertSame(saved, service.findSettings(project));
+		assertFalse(undo.canUndo());
+		assertFalse(session.result.isVisible());
+		assertEquals(revision, project.getMutationState().revision());
+		assertEquals(starts, project.getTaskList().stream().map(task -> task.getStart()).toList());
+
+		resource.setMaximumUnits(1D);
+		var fresh = service.preview(project, null, settings(false)).levelingPlan();
+		assertTrue(session.apply(fresh, false, () -> true));
+		assertNull(service.findBaseline(project));
+		assertTrue(undo.canUndo());
+		var change = fresh.changes().getFirst();
+		assertEquals(change.projectedStart(), change.task().getStart());
+		undo.undo();
+		assertTrue(service.findBaseline(project) != null);
+		assertEquals(starts, project.getTaskList().stream().map(task -> task.getStart()).toList());
+		undo.redo();
+		assertNull(service.findBaseline(project));
+		assertEquals(change.projectedStart(), change.task().getStart());
+	}
+
+	@Test
 	void ccpmApplyAfterADatedCapacityEditCannotSilentlyCalculateADifferentPlan() {
 		var project = sharedResourceProject(4L * 8L * 3_600_000L);
 		var service = new CriticalChainService();

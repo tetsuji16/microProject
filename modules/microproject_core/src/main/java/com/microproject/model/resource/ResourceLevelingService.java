@@ -68,6 +68,14 @@ import static com.microproject.util.IdentityCollections.addIdentity;
  * result is a previewable plan; no model state changes until {@link Plan#apply()}.
  */
 public final class ResourceLevelingService {
+	public static final class StalePreviewException extends IllegalStateException {
+		private static final long serialVersionUID = 1L;
+
+		private StalePreviewException(String message) {
+			super(message);
+		}
+	}
+
 	private static final int MAX_PREVIEW_PERIODS = 100_000;
 	private final boolean reuseRejectedPeriods;
 	private int examinedPeriods;
@@ -383,6 +391,7 @@ public final class ResourceLevelingService {
 					projects.get(index).publishEventBatch(pendingBatches.get(projects.size() - index - 1));
 			} catch (ModelTransaction.ModelTransactionException failure) {
 				rollbackBatches(openedScopes, openedBatches, scopes, failure);
+				if (failure.getCause() instanceof StalePreviewException stale) throw stale;
 				throw new IllegalStateException("Apply leveling failed during " + failure.failedStage(), failure);
 			} catch (RuntimeException | Error failure) {
 				rollbackBatches(openedScopes, openedBatches, scopes, failure);
@@ -626,25 +635,25 @@ public final class ResourceLevelingService {
 
 		private void assertUnchanged() {
 			if (weekStartsOn != firstWeekday())
-				throw new IllegalStateException("Leveling preview is stale because the first weekday changed");
+				throw new StalePreviewException("Leveling preview is stale because the first weekday changed");
 			for (var entry : calendars.entrySet()) {
 				String difference = entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey()));
 				if (difference != null)
-					throw new IllegalStateException("Leveling preview is stale because calendar rules changed: "
+					throw new StalePreviewException("Leveling preview is stale because calendar rules changed: "
 						+ entry.getKey().getName() + ", " + difference);
 			}
 			for (ProjectRevision revision : projectRevisions)
 				if (revision.project().getMutationState().revision() != revision.revision())
-					throw new IllegalStateException("Leveling preview is stale because the project changed");
+					throw new StalePreviewException("Leveling preview is stale because the project changed");
 			for (ResourcePoolRevision revision : resourcePoolRevisions)
 				if (revision.pool().getCoordinationRevision() != revision.revision())
-					throw new IllegalStateException("Leveling preview is stale because the shared resource pool changed");
+					throw new StalePreviewException("Leveling preview is stale because the shared resource pool changed");
 			for (ResourceInput input : resources)
-				if (!input.matches()) throw new IllegalStateException("Leveling preview is stale because resource capacity changed");
+				if (!input.matches()) throw new StalePreviewException("Leveling preview is stale because resource capacity changed");
 			for (AssignmentInput input : assignments)
-				if (!input.matches()) throw new IllegalStateException("Leveling preview is stale because an assignment changed");
+				if (!input.matches()) throw new StalePreviewException("Leveling preview is stale because an assignment changed");
 			for (TaskInput input : tasks)
-				if (!input.matches()) throw new IllegalStateException("Leveling preview is stale because a task schedule changed");
+				if (!input.matches()) throw new StalePreviewException("Leveling preview is stale because a task schedule changed");
 		}
 
 		private static List<ProjectRevision> projectRevisions(Map<Project, Long> revisions) {

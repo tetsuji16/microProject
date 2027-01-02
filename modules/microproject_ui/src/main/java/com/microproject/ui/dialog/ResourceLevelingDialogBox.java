@@ -564,7 +564,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
-		} catch (CriticalChainService.StaleProposalException stale) {
+		} catch (CriticalChainService.StaleProposalException | ResourceLevelingService.StalePreviewException stale) {
 			invalidatePreview();
 			status.setText(UsabilityStrings.text("ccpm.previewRequired"));
 			return;
@@ -717,8 +717,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
 				if (edits != null) edits.beginUpdate();
 				try {
-					service.forget(project, edits);
 					previewed.apply(edits);
+					service.forget(project, edits);
 				} finally {
 					if (edits != null) edits.endUpdate();
 				}
