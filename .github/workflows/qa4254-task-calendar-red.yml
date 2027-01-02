@@ -1,0 +1,87 @@
+name: '4254 exact task calendar RED and controls'
+on:
+  push:
+    branches: ['qa/4254-task-calendar-red-d1173fc3']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'd1173fc39e561dfbb020c4f36cb9b3e1bcdec8fb'
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Read actual MPP bytes and distinguish expected RED from control errors
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = 'd1173fc39e561dfbb020c4f36cb9b3e1bcdec8fb'
+          git rev-parse HEAD | tee "$out/source.txt"
+          git diff --exit-code
+          java -version 2>&1 | tee "$out/jdk.txt"
+          cat > "$RUNNER_TEMP/qa4254.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language','en')
+                t.systemProperty('user.country','US')
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          set +e
+          bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4254.gradle" -PtestTimeZone=UTC :microproject_exchange:test --tests '*Mpp14TaskCalendarTest' --console=plain > "$out/red.log" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$out/red.exit"
+          tail -50 "$out/red.log"
+          cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/" || true
+          python - "$out" <<'PY'
+          import sys,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1])
+          roots=[ET.parse(p).getroot() for p in out.glob('TEST-*.xml')]
+          if len(roots)!=1: raise SystemExit('Expected one actual XML class')
+          r=roots[0]
+          print({k:r.attrib[k] for k in ('tests','failures','errors','skipped')})
+          cases=r.findall('testcase')
+          for c in cases:
+              f=c.find('failure')
+              print(c.attrib['name'], f.attrib.get('type') if f is not None else 'PASS', f.attrib.get('message') if f is not None else '')
+          receipt=r.findtext('system-out','')
+          for line in receipt.splitlines():
+              if 'B4254 direct MPP read:' in line: print(line)
+          counts={k:int(r.attrib[k]) for k in ('tests','failures','errors','skipped')}
+          if (out/'red.exit').read_text().strip()=='0' or counts != dict(tests=5,failures=2,errors=0,skipped=0):
+              raise SystemExit('Unexpected baseline counts - no claimed RED/controls')
+          expected=[
+              ('aTaskOnlyDerivedCalendarMustNotDisappearSilently','writer silently emitted a task whose calendar cannot resolve'),
+              ('independentReadBackDetectsWrongTaskCalendarIdentity','nothing was thrown')
+          ]
+          for method,cause in expected:
+              match=[c.find('failure') for c in cases if c.attrib['name'].startswith(method)]
+              if len(match)!=1 or match[0] is None or cause not in match[0].attrib.get('message',''):
+                  raise SystemExit('Unexpected RED cause: '+method)
+          if 'B4254 direct MPP read:' not in receipt or 'resolved=null' not in receipt:
+              raise SystemExit('Missing direct MPXJ proof of calendar loss')
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4254-d1173fc3-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
