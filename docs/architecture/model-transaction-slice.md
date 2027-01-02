@@ -148,7 +148,9 @@ remains pending rather than inferred from these module tests.
   - **Content of the document outside the model.** State that is saved with the document but is not part of
     the model, such as Gantt drawings, implements `ModelMemento.DocumentContent` and is captured too (#3409).
   - **A failed restore.** The content is uncertain: the project becomes read-only, the user is told, and
-    Save asks for another file instead of replacing the last good one (#3409).
+    Save asks for another file instead of replacing the last good one (#3409). As long as that document is
+    open, no other document may replace the file either, also after the content was rescued into another
+    file. A healthy document that was opened from the last good file still saves to it (#4176).
   - A project that is not initialized is not captured: a failed import discards it.
 
   `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a

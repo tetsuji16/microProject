@@ -435,6 +435,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return contentUncertain;
 	}
 
+	/** The file that must keep the last good state of this document, or null while the document can be trusted. */
+	final String getLastGoodFile() {
+		return contentUncertain ? lastGoodFile : null;
+	}
+
 	/** Whether writing to the target would replace a file that must keep the state from before the failed command. */
 	public final boolean keepsLastGoodState(String target) {
 		return contentUncertain && (sameFile(target, getFileName()) || sameFile(target, lastGoodFile));
@@ -447,7 +452,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	/** Also follows links, which a comparison of the names cannot see. */
-	private static boolean sameFile(String target, String file) {
+	static boolean sameFile(String target, String file) {
 		if (com.microproject.util.FilePathUtils.sameFileIdentity(target, file)) return true;
 		if (target == null || file == null || target.isBlank() || file.isBlank()) return false;
 		try {
