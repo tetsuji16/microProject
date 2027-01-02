@@ -692,6 +692,111 @@ class SharedResourcePoolServiceTest {
 	}
 
 
+	/** Fault injection at the real shared-pool restore call, not a simulated VM failure. */
+	private static final class RestoreFaultPool extends ResourcePool {
+		private Error failRestore;
+		private int restoreCalls;
+		RestoreFaultPool(String name, DataFactoryUndoController undo) {
+			super(name, undo);
+			initializeOutlines();
+		}
+		@Override public void restoreSharedPoolState(PoolState state) {
+			restoreCalls++;
+			if (failRestore != null) throw failRestore;
+			super.restoreSharedPoolState(state);
+		}
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(classes = { OutOfMemoryError.class, InternalError.class, ThreadDeath.class })
+	void fatalSharedPoolRestoreDoesNotTurnIntoAnOrdinaryRelinkError(Class<? extends Error> kind) throws Exception {
+		Error fatal = kind.getConstructor().newInstance();
+		var refused = new IllegalStateException("ordinary relink refused");
+		var undo = new DataFactoryUndoController();
+		var source = new RestoreFaultPool("fatal source", undo);
+		Project sharer = Project.createProject(source, undo);
+		sharer.initialize(false, false);
+		sharer.setName("fatal sharer");
+		sharer.setFileName("C:/plans/fatal-sharer.mpo");
+		Project owner = newProject("fatal owner", "C:/plans/fatal-owner.mpo");
+		owner.initialize(false, false);
+		Resource first = addResource(sharer, "Shared");
+		Resource second = addResource(owner, "Shared");
+		first.setUniqueId(19331L);
+		second.setUniqueId(19331L);
+		NormalTask task = new NormalTask(sharer);
+		sharer.connectTask(task);
+		AssignmentService.getInstance().newAssignment(task, first, 1D, 0L, this, false);
+		sharer.markSaved();
+		owner.markSaved();
+		undo.clear();
+		owner.getUndoController().clear();
+		long sharerRevision = sharer.getMutationState().revision();
+		long ownerRevision = owner.getMutationState().revision();
+		var events = new AtomicInteger();
+		source.addObjectListener(event -> events.incrementAndGet());
+		owner.getResourcePool().addObjectListener(event -> events.incrementAndGet());
+		SharedResourcePoolService.failAfterFirstRewireForTest(() -> {
+			source.failRestore = fatal;
+			throw refused;
+		});
+		try {
+			Error received = assertThrows(Error.class, () -> SharedResourcePoolService.getInstance().share(
+				sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+			assertSame(fatal, received);
+			assertEquals(1, source.restoreCalls, "never restart after the first fatal restore error");
+			assertTrue(sharer.isContentUncertain());
+			assertTrue(owner.isContentUncertain());
+			assertTrue(sharer.keepsLastGoodState(sharer.getFileName()));
+			assertTrue(owner.keepsLastGoodState(owner.getFileName()));
+			assertEquals(sharerRevision, sharer.getMutationState().revision());
+			assertEquals(ownerRevision, owner.getMutationState().revision());
+			assertEquals(0, events.get());
+			assertFalse(undo.canUndo());
+			assertFalse(owner.getUndoController().canUndo());
+		} finally {
+			SharedResourcePoolService.failAfterFirstRewireForTest(null);
+			source.failRestore = null;
+			sharer.dispose();
+			owner.dispose();
+		}
+	}
+
+	/** A failed explicit resolution rollback must never be retried by close or commit. */
+	@Test
+	void resolutionScopeCannotRetryOrCommitAFailedFatalRestore() {
+		Error fatal = new InternalError("resolution restore failed");
+		var undo = new DataFactoryUndoController();
+		var source = new RestoreFaultPool("resolution source", undo);
+		Project sharer = Project.createProject(source, undo);
+		sharer.initialize(false, false);
+		sharer.setFileName("C:/plans/resolution-sharer.mpo");
+		Project owner = newProject("resolution owner", "C:/plans/resolution-owner.mpo");
+		owner.initialize(false, false);
+		Resource first = addResource(sharer, "Shared");
+		Resource second = addResource(owner, "Shared");
+		first.setUniqueId(19331L);
+		second.setUniqueId(19331L);
+		var service = SharedResourcePoolService.getInstance();
+		try {
+			try (var resolution = service.beginResolutionTransaction()) {
+				service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+				assertSame(owner.getResourcePool(), sharer.getResourcePool());
+				source.failRestore = fatal;
+				assertSame(fatal, assertThrows(Error.class, resolution::rollback));
+				assertSame(fatal, assertThrows(Error.class, resolution::commit));
+				assertTrue(sharer.isContentUncertain());
+				assertTrue(owner.isContentUncertain());
+			}
+			assertEquals(1, source.restoreCalls);
+			assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+		} finally {
+			source.failRestore = null;
+			sharer.dispose();
+			owner.dispose();
+		}
+	}
+
 	private static Project newProject(String name, String fileName) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
