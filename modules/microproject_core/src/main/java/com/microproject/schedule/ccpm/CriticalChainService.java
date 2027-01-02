@@ -293,22 +293,22 @@ public final class CriticalChainService {
 	 * Gets a current analysis for every read-only CCPM surface.  The user may
 	 * edit duration, remaining work, or progress between two openings of a
 	 * status dialog, so reusing an old snapshot would show a stale buffer value.
+	 * The chain, its resource constraints and the feeding buffers stay those of the applied plan.
 	 */
 	public Analysis analysis(Project project) {
 		Settings settings = findSettings(project);
 		if (settings == null || !settings.isEnabled() || !canMeasureProjectBuffer(project, findBaseline(project))) return null;
 		// Rebuild every read surface. Dependencies, assignments, calendars, and
 		// resource availability can change without changing a task's own dates.
-		Analysis analysis = preview(project, resourcesForBaseline(project), settings);
+		Analysis analysis = appliedView(project, preview(project, resourcesForBaseline(project), settings));
 		rememberAnalysis(project, analysis);
 		return analysis;
 	}
 
 	/**
 	 * The buffers of the applied plan with their consumption at the current dates, without leveling, so a chart can
-	 * ask for them on every paint. {@link #analysis(Project)} finds the chain again and so can list other feeding
-	 * buffers once the chain has changed; this method keeps to the applied plan. Resource buffers have no place on
-	 * a task. Nothing in the project changes. Empty while no plan is applied, or when two tasks share an ID.
+	 * ask for them on every paint. Resource buffers have no place on a task. Nothing in the project changes. Empty
+	 * while no plan is applied, or when two tasks share an ID.
 	 */
 	public List<AppliedBuffer> appliedBuffers(Project project) {
 		Settings settings = findSettings(project);
@@ -328,12 +328,10 @@ public final class CriticalChainService {
 			if (last == null || task.getEnd() > last.getEnd()
 				|| task.getEnd() == last.getEnd() && (chain.contains(task.getUniqueId()) || !chain.contains(last.getUniqueId())))
 				last = task;
-			Long planned = baseline.feedingBufferMillis().get(Long.valueOf(task.getUniqueId()));
-			if (planned == null || planned.longValue() <= 0L || task.getStart() <= 0L) continue;
-			Long referenceStart = baseline.feedingTaskStartMillis().get(Long.valueOf(task.getUniqueId()));
-			feeding.add(new AppliedBuffer(task, calendar.add(task.getStart(), -planned.longValue(), false), task.getStart(),
-				buffer(planned.longValue(), referenceStart == null ? 0L
-					: workingDelay(project, referenceStart.longValue(), task.getStart()), BufferKind.FEEDING)));
+			Buffer fixed = fixedFeedingBuffer(project, baseline, task);
+			if (fixed == null) continue;
+			feeding.add(new AppliedBuffer(task, calendar.add(task.getStart(), -fixed.plannedMillis(), false), task.getStart(),
+				fixed));
 		}
 		if (last == null || last.getEnd() <= 0L || baseline.projectBufferMillis() <= 0L) return List.copyOf(feeding);
 		feeding.add(new AppliedBuffer(last, baseline.projectFinishMillis(),
@@ -406,7 +404,8 @@ public final class CriticalChainService {
 			assertUnambiguousTaskIds(project, resources);
 			ResourceCapture current = captureResourceConstraints(project, resources);
 			if (!current.sameInputs(pending.capture)) return null;
-			Analysis analysis = analyze(project, pending.plan, pending.settings, current, result.graph, result.buffers);
+			Analysis analysis = appliedView(project,
+				analyze(project, pending.plan, pending.settings, current, result.graph, result.buffers));
 			rememberAnalysis(project, analysis);
 			return analysis;
 		});
@@ -1080,16 +1079,7 @@ public final class CriticalChainService {
 		}
 		for (Integer taskIndex : graph.taskIndices()) criticalSet.add(capture.tasks().get(taskIndex.intValue()));
 		Map<Long, List<Long>> resourcePredecessors = graph.predecessors();
-		List<ChainEdge> graphEdges = new ArrayList<>(Math.max(4, criticalSet.size() * 2));
-		for (Task successor : criticalSet) {
-			for (Object value : successor.getPredecessorList()) {
-				Dependency dependency = (Dependency) value;
-				Task predecessor = (Task) dependency.getPredecessor();
-				if (criticalSet.contains(predecessor)) graphEdges.add(new ChainEdge(predecessor.getUniqueId(), successor.getUniqueId(), ChainEdge.Kind.DEPENDENCY));
-			}
-			for (Long predecessorId : resourcePredecessors.getOrDefault(Long.valueOf(successor.getUniqueId()), List.of()))
-				graphEdges.add(new ChainEdge(predecessorId.longValue(), successor.getUniqueId(), ChainEdge.Kind.RESOURCE_CONSTRAINT));
-		}
+		List<ChainEdge> graphEdges = chainEdges(criticalSet, criticalSet, resourcePredecessors);
 		List<Task> criticalTasks = new ArrayList<>(criticalSet);
 		criticalTasks.sort(java.util.Comparator.comparingLong(Task::getStart).thenComparingLong(Task::getUniqueId));
 		List<Long> ids = new ArrayList<>(criticalTasks.size());
@@ -1100,24 +1090,18 @@ public final class CriticalChainService {
 		}
 		Map<Long, Long> feeding = LinkedHashMap.newLinkedHashMap(criticalTasks.size());
 		for (Task critical : criticalTasks) {
-			long feederDuration = 0L;
-			for (Object value : critical.getPredecessorList()) {
-				Dependency dependency = (Dependency) value;
-				Task predecessor = (Task) dependency.getPredecessor();
-				if (!criticalSet.contains(predecessor)) {
-					feederDuration += Math.max(0L, Duration.millis(predecessor.getDuration()));
-				}
-			}
+			long feederDuration = feederDuration(critical, criticalSet);
 			if (feederDuration > 0L) {
 				feeding.put(Long.valueOf(critical.getUniqueId()), scaled(feederDuration, settings.getBufferFraction()));
 			}
 		}
 		long recommendedProjectBuffer = scaled(chainDuration, settings.getBufferFraction());
 		Baseline baseline = findBaseline(project);
-		// A newly applied leveling plan is empty on the next preview, so its
-		// resource-constrained candidate set can legitimately differ from the
-		// captured chain. The schedule baseline remains valid as long as the
-		// buffer policy did not change.
+		// A newly applied leveling plan is empty on the next preview, so this search
+		// no longer finds the chain links that leveling resolved. Re-planning wants
+		// that; the read surfaces of an applied plan take the fixed chain instead
+		// (appliedView). The baseline buffers remain valid as long as the buffer
+		// policy did not change.
 		boolean baselineMatches = baseline != null && Double.compare(baseline.bufferFraction(), settings.getBufferFraction()) == 0;
 		boolean projectBaselineMatches = baselineMatches && canMeasureProjectBuffer(project, baseline);
 		Buffer projectBuffer = buffer(projectBaselineMatches ? baseline.projectBufferMillis() : recommendedProjectBuffer,
@@ -1127,11 +1111,93 @@ public final class CriticalChainService {
 			long planned = baselineMatches ? baseline.feedingBufferMillis().getOrDefault(entry.getKey(), entry.getValue()) : entry.getValue();
 			Task target = tasksById.get(entry.getKey());
 			Long referenceStart = baselineMatches ? baseline.feedingTaskStartMillis().get(entry.getKey()) : null;
-			long consumed = target == null || referenceStart == null ? 0L
-				: workingDelay(project, referenceStart, target.getStart());
-			feedingBuffers.put(entry.getKey(), buffer(planned, consumed, BufferKind.FEEDING));
+			feedingBuffers.put(entry.getKey(), feedingBuffer(project, planned, referenceStart, target));
 		}
 		return new Analysis(plan, ids, recommendedProjectBuffer, feeding, projectBuffer, feedingBuffers, resourcePredecessors, graphEdges, resourceBuffers);
+	}
+
+	/**
+	 * The current analysis as the read surfaces show it while a plan is applied (#4315). Applying levels the
+	 * conflicts away, so searching again would shorten the chain: take the fixed chain and feeding buffers from
+	 * the baseline, and the resource constraints from the active generation. A plan of an earlier version has no
+	 * generation and so no recorded constraints; it keeps the searched chain. Tasks deleted since are left out.
+	 * Project and resource buffers stay as measured now.
+	 */
+	private Analysis appliedView(Project project, Analysis current) {
+		Baseline baseline = findBaseline(project);
+		PlanGenerations.Plan generation = PlanGenerations.read(project).active();
+		if (baseline == null || generation == null) return current;
+		Map<Long, Task> tasksById = LinkedHashMap.newLinkedHashMap(project.getTaskList().size());
+		for (Task task : ProjectHierarchyQueries.outline(project)) tasksById.put(Long.valueOf(task.getUniqueId()), task);
+		Map<Long, Task> chain = LinkedHashMap.newLinkedHashMap(baseline.criticalTaskIds().size());
+		for (Long id : baseline.criticalTaskIds()) {
+			Task task = tasksById.get(id);
+			if (task != null) chain.put(id, task);
+		}
+		Map<Long, List<Long>> resourcePredecessors = new LinkedHashMap<>();
+		for (Long id : chain.keySet()) {
+			PlanGenerations.Activity activity = generation.activities().get(id);
+			List<Long> recorded = activity == null ? List.of() : activity.resourcePredecessors();
+			List<Long> existing = recorded.stream().filter(chain::containsKey).toList();
+			if (!existing.isEmpty()) resourcePredecessors.put(id, existing);
+		}
+		Set<Task> chainSet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+		chainSet.addAll(chain.values());
+		// The buffer fraction may have changed since applying; size these as the project buffer is then.
+		boolean baselineMatches = Double.compare(baseline.bufferFraction(), findSettings(project).getBufferFraction()) == 0;
+		Map<Long, Long> feeding = new LinkedHashMap<>();
+		Map<Long, Buffer> feedingBuffers = new LinkedHashMap<>();
+		for (Task task : tasksById.values()) {
+			Long id = Long.valueOf(task.getUniqueId());
+			if (task.isSummary() || !baseline.feedingBufferMillis().containsKey(id)) continue;
+			long recommended = scaled(feederDuration(task, chainSet), findSettings(project).getBufferFraction());
+			Buffer fixed = baselineMatches ? fixedFeedingBuffer(project, baseline, task)
+				: recommended > 0L ? buffer(recommended, 0L, BufferKind.FEEDING) : null;
+			if (fixed == null) continue;
+			feeding.put(id, recommended > 0L ? recommended : fixed.plannedMillis());
+			feedingBuffers.put(id, fixed);
+		}
+		return new Analysis(current.levelingPlan(), List.copyOf(chain.keySet()), current.projectBufferMillis(), feeding,
+			current.projectBuffer(), feedingBuffers, resourcePredecessors,
+			chainEdges(chain.values(), chainSet, resourcePredecessors), current.resourceBuffers());
+	}
+
+	/** Dependency links between chain tasks, and the resource constraints that lead to each of them. */
+	private static List<ChainEdge> chainEdges(Collection<Task> chain, Set<Task> chainSet,
+			Map<Long, List<Long>> resourcePredecessors) {
+		List<ChainEdge> edges = new ArrayList<>(Math.max(4, chain.size() * 2));
+		for (Task successor : chain) {
+			for (Object value : successor.getPredecessorList()) {
+				Task predecessor = (Task) ((Dependency) value).getPredecessor();
+				if (chainSet.contains(predecessor)) edges.add(new ChainEdge(predecessor.getUniqueId(), successor.getUniqueId(), ChainEdge.Kind.DEPENDENCY));
+			}
+			for (Long predecessorId : resourcePredecessors.getOrDefault(Long.valueOf(successor.getUniqueId()), List.of()))
+				edges.add(new ChainEdge(predecessorId.longValue(), successor.getUniqueId(), ChainEdge.Kind.RESOURCE_CONSTRAINT));
+		}
+		return edges;
+	}
+
+	/** Total duration of the direct predecessors that merge into the chain at this task. */
+	private static long feederDuration(Task task, Set<Task> chainSet) {
+		long duration = 0L;
+		for (Object value : task.getPredecessorList()) {
+			Task predecessor = (Task) ((Dependency) value).getPredecessor();
+			if (!chainSet.contains(predecessor)) duration += Math.max(0L, Duration.millis(predecessor.getDuration()));
+		}
+		return duration;
+	}
+
+	/** The fixed feeding buffer ahead of this task at its current start, or null when it shows none. */
+	private static Buffer fixedFeedingBuffer(Project project, Baseline baseline, Task task) {
+		Long planned = baseline.feedingBufferMillis().get(Long.valueOf(task.getUniqueId()));
+		if (planned == null || planned.longValue() <= 0L || task.getStart() <= 0L) return null;
+		return feedingBuffer(project, planned.longValue(),
+			baseline.feedingTaskStartMillis().get(Long.valueOf(task.getUniqueId())), task);
+	}
+
+	private static Buffer feedingBuffer(Project project, long planned, Long referenceStart, Task target) {
+		return buffer(planned, target == null || referenceStart == null ? 0L
+			: workingDelay(project, referenceStart.longValue(), target.getStart()), BufferKind.FEEDING);
 	}
 
 	private static boolean canMeasureProjectBuffer(Project project, Baseline baseline) {

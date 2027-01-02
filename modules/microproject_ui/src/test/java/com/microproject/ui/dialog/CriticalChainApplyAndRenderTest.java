@@ -62,6 +62,40 @@ class CriticalChainApplyAndRenderTest {
 		assertFalse(message.equals(UsabilityStrings.text("ccpm.analysisFailed")));
 	}
 
+	@Test
+	void theNetworkKeepsTheResourceEdgeAfterApply() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("ccpm-applied-network", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		Resource engineer = pool.newResourceInstance();
+		engineer.setName("Engineer");
+		var first = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+		var second = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+		var third = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+		first.setName("First");
+		second.setName("Second");
+		third.setName("Third");
+		first.setDuration(32L * 3_600_000L);
+		second.setDuration(8L * 3_600_000L);
+		third.setDuration(8L * 3_600_000L);
+		first.setPriority(900);
+		com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(first, engineer, 1D, 0L, this);
+		com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(second, engineer, 1D, 0L, this);
+		DependencyService.getInstance().newDependency(second, third, DependencyType.FS, 0L, project);
+		project.recalculate();
+		CriticalChainService service = new CriticalChainService();
+		service.settings(project).setEnabled(true);
+		service.apply(project, null);
+
+		CriticalChainGraphScene scene = CriticalChainGraphScene.from(project, service.analysis(project));
+
+		assertNotNull(scene.node("task:" + first.getUniqueId()));
+		assertTrue(scene.edges().contains(new CriticalChainGraphScene.Edge("task:" + first.getUniqueId(),
+			"task:" + second.getUniqueId(), CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT)));
+	}
+
 	private static Project buildProjectWithTasksAndResources() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ccpm-apply", undo);
