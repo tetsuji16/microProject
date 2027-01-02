@@ -1,0 +1,63 @@
+name: QA 4058 exact master CCPM journeys
+on:
+  push:
+    branches: ['qa/4058-ccpm-exact-3c57d4f']
+permissions:
+  contents: read
+jobs:
+  ccpm:
+    name: CCPM ${{ matrix.locale }} scale ${{ matrix.scale }}
+    runs-on: windows-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en, de]
+        scale: ['1.0', '1.25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3c57d4ff2b8159f81632f5342444cb20f1b5b2d0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Verify and run exact master CCPM GUI tests
+        shell: pwsh
+        env:
+          GUI_LOCALE: ${{ matrix.locale }}
+          GUI_SCALE: ${{ matrix.scale }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -cne '3c57d4ff2b8159f81632f5342444cb20f1b5b2d0') { throw 'Wrong production HEAD' }
+          Write-Host "QA4058 HEAD=$actual locale=$env:GUI_LOCALE scale=$env:GUI_SCALE"
+          .\gradlew.bat :microproject_ui:guiTest --tests '*CcpmFullFlowGuiAcceptanceTest' --tests '*CcpmLevelingComparisonGuiAcceptanceTest' --tests '*CcpmRelatedJourneyGuiAcceptanceTest' --tests '*CcpmTrendGuiAcceptanceTest' "-PguiTestLocale=$env:GUI_LOCALE" "-PguiTestUiScale=$env:GUI_SCALE" --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'GUI test failed' }
+          $rows = @(Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' | ForEach-Object {
+            [xml]$xml = Get-Content -LiteralPath $_.FullName -Raw
+            $xml.testsuite
+          })
+          $expected = @{'CcpmFullFlowGuiAcceptanceTest'=3; 'CcpmLevelingComparisonGuiAcceptanceTest'=2; 'CcpmRelatedJourneyGuiAcceptanceTest'=1; 'CcpmTrendGuiAcceptanceTest'=2}
+          if ($rows.Count -ne 4) { throw "Expected four classes, got $($rows.Count)" }
+          foreach ($row in $rows) {
+            $simple = ($row.name -split '\.')[-1]
+            if (!$expected.ContainsKey($simple) -or [int]$row.tests -ne $expected[$simple] -or [int]$row.skipped -ne 0 -or [int]$row.failures -ne 0 -or [int]$row.errors -ne 0) { throw "Invalid results for $simple" }
+            Write-Host "QA4058 $simple tests=$($row.tests) failures=$($row.failures) errors=$($row.errors) skips=$($row.skipped)"
+            if ($simple -eq 'CcpmFullFlowGuiAcceptanceTest') {
+              $receipt = "B4058 language=$env:GUI_LOCALE scale=$env:GUI_SCALE requested=$env:GUI_SCALE"
+              if (@([regex]::Matches([string]$row.'system-out',$receipt.Replace('.','\.'))).Count -lt 3) { throw "Missing requested locale/scale receipts" }
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-4058-${{ matrix.locale }}-${{ matrix.scale }}
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+            modules/microproject_ui/build/gui-screenshots
