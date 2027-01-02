@@ -453,4 +453,44 @@ class FatalRestoreFailureTest {
 		} finally { owner.dispose(); }
 	}
 
+	/** An enclosing staged transaction may not publish after its apply callback caught an unrepaired edit. */
+	@ParameterizedTest
+	@ValueSource(classes = { AssertionError.class, IllegalStateException.class })
+	void nestedStagedTransactionDoesNotCommitAfterOrdinaryRestoreFailure(Class<? extends Throwable> kind) throws Exception {
+		var broken = kind.getConstructor().newInstance();
+		var refused = new IllegalArgumentException("B edit failed");
+		var stages = new ArrayList<String>();
+		var observed = new Throwable[1];
+		assertThrows(Throwable.class, () -> a.edit(() -> {
+			a.rename("Half of A");
+			var steps = new com.microproject.transaction.ModelTransaction.Steps<String, Boolean>() {
+				@Override public void validate() { }
+				@Override public void authorize() { }
+				@Override public String capture() { return a.task.getName(); }
+				@Override public com.microproject.transaction.ModelTransaction.Mutation<Boolean> apply() {
+					a.rename("Staged A");
+					assertSame(refused, assertThrows(Throwable.class, () -> b.edit(() -> {
+						b.rename("Half of B");
+						b.project.beforeRestore(() -> sneak(broken));
+						throw refused;
+					})));
+					return com.microproject.transaction.ModelTransaction.Mutation.changed(Boolean.TRUE);
+				}
+				@Override public void schedule() { stages.add("schedule"); }
+				@Override public void checkInvariants() { stages.add("invariant"); }
+				@Override public void restore(String before) { stages.add("restore"); a.task.setName(before); }
+				@Override public void commit(Boolean value) { stages.add("commit"); }
+			};
+			observed[0] = assertThrows(com.microproject.transaction.ModelTransaction.ModelTransactionException.class,
+				() -> com.microproject.transaction.ModelTransaction.execute(steps, Project.modelRestoreBoundary(List.of(a.project))));
+		}));
+		assertEquals(List.of("restore"), stages);
+		assertTrue(diagnosis(observed[0]).contains(refused));
+		assertEquals(a.original, a.task.getName());
+		assertEquals(b.original, b.task.getName());
+		a.assertUncertain();
+		b.assertUncertain();
+		c.assertUntouched();
+	}
+
 }
