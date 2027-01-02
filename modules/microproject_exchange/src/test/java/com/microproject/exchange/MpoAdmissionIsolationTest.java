@@ -99,6 +99,53 @@ class MpoAdmissionIsolationTest {
 		}
 	}
 
+	@Test void rejectedPoolOwnerMpoLeavesOriginalFilesAndEarlierHistoryIntact() throws Exception {
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			var reader = new MpoFileImporter();
+			reader.setFileName(shared.toString());
+			reader.importFile();
+			Project candidate = reader.getProject();
+			candidate.setFileName(shared.toString());
+			var previousResource = a.project.getResourcePool().getResourceList().getFirst();
+			var resource = candidate.getResourcePool().getResourceList().getFirst();
+			assertEquals(previousResource.getUniqueId(), resource.getUniqueId());
+			a.project.setSharedResourcePoolFile(shared.toString());
+			a.project.setSharedResourcePoolProjectId(candidate.getUniqueId());
+			a.project.setResourcePoolTakesPrecedence(true);
+			a.project.markSaved();
+			var dirty = a.project.captureDirtyState();
+			long revision = a.project.getMutationState().revision();
+			var previousPool = a.project.getResourcePool();
+			var assignment = OpenDocumentProbe.task(a.project).findAssignment(previousResource);
+			assertNotNull(assignment);
+			long work = assignment.getWork(null);
+			var oldHistory = a.project.getUndoController().getUndoPresentationName();
+			byte[] originalOwner = Files.readAllBytes(owner);
+			byte[] originalCandidate = Files.readAllBytes(shared);
+			var hook = com.microproject.model.resource.SharedResourcePoolService.class
+				.getDeclaredMethod("failAfterFirstRewireForTest", Runnable.class);
+			hook.setAccessible(true);
+			var injected = new IllegalStateException("rewire");
+			hook.invoke(null, (Runnable) () -> { throw injected; });
+			try {
+				assertSame(injected, assertThrows(IllegalStateException.class,
+					() -> a.factory.addProject(candidate, false, false)));
+			} finally { hook.invoke(null, (Object) null); }
+			assertSame(previousPool, a.project.getResourcePool());
+			assertSame(previousResource, assignment.getResource());
+			assertEquals(work, assignment.getWork(null));
+			assertEquals(dirty, a.project.captureDirtyState());
+			assertEquals(revision, a.project.getMutationState().revision());
+			assertEquals(oldHistory, a.project.getUndoController().getUndoPresentationName());
+			assertArrayEquals(originalOwner, Files.readAllBytes(owner));
+			assertArrayEquals(originalCandidate, Files.readAllBytes(shared));
+			assertTrue(a.factory.addProject(candidate, false, false));
+			assertSame(candidate.getResourcePool(), a.project.getResourcePool());
+			assertArrayEquals(originalOwner, Files.readAllBytes(owner));
+			assertArrayEquals(originalCandidate, Files.readAllBytes(shared));
+		}
+	}
+
 	/** The child files of a refused master are already extracted when its schedules are read. */
 	@Test void refusedMasterReleasesItsExtractedChildren() throws Exception {
 		Project master = open(shared);
