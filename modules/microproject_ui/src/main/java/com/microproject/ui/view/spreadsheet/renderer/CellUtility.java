@@ -133,7 +133,8 @@ public class CellUtility {
 	public static void alignCompositeEditorText(JComponent editor, JTextField text, javax.swing.JLabel reference) {
 		if (editor.getWidth() <= 0 || editor.getHeight() <= 0 || text.getWidth() <= 0 || text.getHeight() <= 0) return;
 		reference.setFont(text.getFont());
-		reference.setText(text.getText());
+		// A nonempty plain label measures the font baseline without interpreting a typed draft as HTML.
+		reference.setText("0");
 		reference.setBorder(stableLayoutBorder(reference, FlatUiSupport.tableCellBorder()));
 		int desired = reference.getBaseline(editor.getWidth(), editor.getHeight());
 		int actual = text.getBaseline(text.getWidth(), text.getHeight());
