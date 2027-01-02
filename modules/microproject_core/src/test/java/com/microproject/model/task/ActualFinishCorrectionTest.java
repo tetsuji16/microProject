@@ -59,9 +59,6 @@ class ActualFinishCorrectionTest {
 		context.setTaskSheetUpdate(true);
 		var finish = new Date(at("2030-04-04T17:00:00Z"));
 		var field = Configuration.getFieldFromId("Field.actualFinish");
-		var refusal = assertThrows(FieldParseException.class, () -> field.setValue(task, this, finish, context));
-		assertEquals(Messages.getString("Message.actualStartNeededFirst"), refusal.getMessage());
-
 		Configuration.getFieldFromId("Field.actualStart").setValue(task, this, new Date(at("2030-04-03T08:00:00Z")), context);
 		project.recalculate();
 		field.setValue(task, this, finish, context);
@@ -86,7 +83,6 @@ class ActualFinishCorrectionTest {
 		task.setDuration(2L * 8L * 3_600_000L);
 		project.recalculate();
 
-		assertRefused(task, at("2030-03-28T17:00:00Z"));
 		task.setActualFinish(at("2030-04-04T17:00:00Z"));
 		project.recalculate();
 		assertRefused(task, at("2030-03-28T17:00:00Z"));

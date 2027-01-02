@@ -98,8 +98,6 @@ class CriticalChainManagementSnapshotTest {
 		service.settings(fixture.project()).setBufferFraction(0.5D);
 		service.apply(fixture.project(), List.of(resource));
 		first.setActualFinish(first.getEnd());
-		// Planned after First, so it was started early: that start is recorded before the shared finish.
-		second.setActualStart(first.getStart());
 		second.setActualFinish(first.getActualFinish());
 		CriticalChainManagementSnapshot snapshot = CriticalChainManagementSnapshot.capture(fixture.project(), service);
 

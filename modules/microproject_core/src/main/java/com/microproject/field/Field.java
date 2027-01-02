@@ -840,8 +840,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 				&& target instanceof com.microproject.model.task.Task task && value instanceof Long finish) {
 			long start = pairedActualStart(task, context);
 			if (task.refusesActualFinish(finish, start))
-				throw new FieldParseException(Messages.getString(start == 0L
-					? "Message.actualStartNeededFirst" : "Message.invalidDate"));
+				throw new FieldParseException(Messages.getString("Message.invalidDate"));
 		}
 	}
 
