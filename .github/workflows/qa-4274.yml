@@ -1,7 +1,7 @@
 name: Cache dispatch evidence for issue 4274
 on:
-  push:
-    branches: [qa/4274-cache-dispatch-evidence]
+  pull_request:
+    branches: [issue/4274-cache-dispatch]
 permissions:
   contents: read
 jobs:
