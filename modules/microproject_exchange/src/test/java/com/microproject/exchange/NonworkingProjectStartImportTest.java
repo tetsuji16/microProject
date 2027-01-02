@@ -81,6 +81,7 @@ class NonworkingProjectStartImportTest {
         assertEquals(0L, task.getDurationMillis());
         assertEquals(0L, task.getActualWork(null));
         assertEquals(0L, task.getWork(null));
+        assertRecoveredAssignmentPoint(task, fixture);
         Path repaired = folder.resolve("repaired-"+fixture+".mpo");
         save(task.getProject(), repaired);
         NormalTask reopened = (NormalTask) load(repaired).findByUniqueId(101L);
@@ -89,7 +90,24 @@ class NonworkingProjectStartImportTest {
         assertEquals(0L, reopened.getDurationMillis());
         assertEquals(0L, reopened.getActualWork(null));
         assertEquals(0L, reopened.getWork(null));
+        assertRecoveredAssignmentPoint(reopened, fixture);
         assertArrayEquals(before, Files.readAllBytes(old));
+    }
+
+    private static void assertRecoveredAssignmentPoint(NormalTask task, String fixture) {
+        long point = Instant.parse("2026-06-05T17:30:00Z").toEpochMilli();
+        assertEquals(1, task.getAssignments().size(), "one persisted assignment in each fixture");
+        var row = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+        assertEquals("unassigned".equals(fixture), row.isDefault());
+        assertEquals(point, row.getStart(), fixture + " assignment start");
+        assertEquals(point, row.getEnd(), fixture + " assignment end");
+        assertEquals(point, row.getFinish(), fixture + " assignment finish");
+        assertEquals(0L, row.getDurationMillis());
+        assertEquals(0L, row.getWork(null));
+        assertEquals(0L, row.getActualWork(null));
+        assertEquals(0L, row.getActualStart());
+        assertEquals(0L, row.getActualFinish());
+        System.out.println("QA4270 legacy " + fixture + " task=" + point + " assignment=" + row.getStart() + "/" + row.getEnd());
     }
 
     @ParameterizedTest

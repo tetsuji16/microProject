@@ -106,7 +106,6 @@ final class MpoAssignmentExactValues {
 		return null;
 	}
 
-	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */
 	/** Exact assignment data is independent evidence and must agree with a repaired legacy moment. */
 	static void validateLegacyMoments(java.util.Set<NormalTask> repaired, byte[] bytes) throws IOException {
 		if (repaired.isEmpty() || bytes == null) return;
@@ -123,6 +122,7 @@ final class MpoAssignmentExactValues {
 		}
 	}
 
+	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */
 	static void restore(Project project, byte[] bytes, byte[] projectXml) throws IOException {
 		if (bytes == null) return;
 		JsonNode root = MpoFileImporter.readTree(bytes);

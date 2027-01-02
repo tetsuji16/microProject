@@ -713,6 +713,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				var row = (com.microproject.model.assignment.Assignment) value;
 				if (row.getImportedAggregateWork() != null || row.hasHistoricalFlatWork()
 						|| row.hasImportedTimephasedWork() || row.getDurationMillis() != 0L
+						|| row.getStart() != point || row.getEnd() != point
 						|| row.getLevelingSplitState() != null
 						|| row.getWork(null) != 0L || row.getActualWork(null) != 0L
 						|| row.getActualStart() != 0L || row.getActualFinish() != 0L)
