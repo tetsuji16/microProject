@@ -796,7 +796,9 @@ public final class TaskSchedule implements Cloneable {
 		if (forward == context.forward)
 			setRemainingDependencyDate(remainingBegin);  // the date which predecessors push the task to start at.  Actuals can override this
 		
-		if (context.forward) {
+		// The actual start of a summary only reports that of its first started child. As the start of the summary it
+		// would hold its unstarted children to that date.
+		if (context.forward && !task.isWbsParent()) {
 			long actualStart = task.getActualStart();
 			if (actualStart != 0)
 				begin = actualStart;

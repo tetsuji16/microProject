@@ -790,7 +790,7 @@ public class PodRoundTripTest {
 			List<TaskState> states = snapshot(construction);
 			assertEquals(145, states.size(), sample + " task count");
 			assertEquals("Three-story Office Building (76,000 square feet)", states.getFirst().name, sample + " root task");
-			assertEquals("Prepare and submit project schedule[parent=General Conditions,947491200000,947610000000,57600000,0.0,500,[Submit bond and insurance documents:1:1441151880758558720],[G.C. Project Management:0.25:14400000:0:14400000, G.C. Scheduler:1.0:57600000:0:57600000]]",
+			assertEquals("Prepare and submit project schedule[parent=General Conditions,947059200000,947178000000,57600000,0.0,500,[Submit bond and insurance documents:1:1441151880758558720],[G.C. Project Management:0.25:14400000:0:14400000, G.C. Scheduler:1.0:57600000:0:57600000]]",
 				stateNamed(states, "Prepare and submit project schedule").toString());
 			assertTrue(construction.getResourcePool().getResourceList().stream()
 				.anyMatch(resource -> "G.C. Scheduler".equals(resource.getName())), sample);
@@ -804,7 +804,7 @@ public class PodRoundTripTest {
 		String constructionTask = "Prepare and submit project schedule";
 		// The fixed POD encodes this dependency's zero lag with the HOURS unit
 		// bit (10 << 57); MSPDI/MPO normalizes it to zero milliseconds.
-		String constructionManifest = "Prepare and submit project schedule[parent=General Conditions,947491200000,947610000000,57600000,0.0,500,[Submit bond and insurance documents:1:0],[G.C. Project Management:0.25:14400000:0:14400000, G.C. Scheduler:1.0:57600000:0:57600000]]";
+		String constructionManifest = "Prepare and submit project schedule[parent=General Conditions,947059200000,947178000000,57600000,0.0,500,[Submit bond and insurance documents:1:0],[G.C. Project Management:0.25:14400000:0:14400000, G.C. Scheduler:1.0:57600000:0:57600000]]";
 		assertMpoReloadManifest("Commercial construction project plan.pod", 145,
 			"Three-story Office Building (76,000 square feet)", constructionTask, constructionManifest);
 		assertMpoReloadManifest("Commercial construction project plan2.pod", 145,

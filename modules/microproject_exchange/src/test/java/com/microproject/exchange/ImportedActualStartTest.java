@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mpxj.mspdi.MSPDIReader;
 
 /**
@@ -130,6 +131,34 @@ class ImportedActualStartTest {
 		String fields = "<Manual>1</Manual><ManualStart>" + date(MON_8) + "</ManualStart><ManualFinish>" + date(TUE_9) + "</ManualFinish>";
 		roundTrip(xml(task(1, MON_8, TUE_9, MON_9, "-", 9, 22, 8, 2, fields), row(1, 1, 1, MON_9, TUE_9, MON_9, "-", 8, 2)),
 			new Expected(1, MON_8, TUE_9, MON_9, 22, List.of(new Row(MON_9, TUE_9, MON_9, 8, 2, 6))));
+	}
+
+	/** The actual start of a summary is that of its first started child. The other children stay where they are. */
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void aStartedTaskDoesNotMoveTheOtherTasksOfItsSummary(boolean assigned) throws Exception {
+		String rows = row(1, 2, 1, TUE_9, "14T09:00", TUE_9, "-", 8, 2) + row(2, 3, 2, MON_8, "12T17:00", "-", "-", 8, 0);
+		Project project = read(xml(task(1, MON_8, "14T09:00", TUE_9, "-", 17, 12, 16, 2, "<Summary>1</Summary>")
+			+ child(task(2, TUE_9, "14T09:00", TUE_9, "-", 8, 25, 8, 2, "")) + child(task(3, MON_8, "12T17:00", "-", "-", 8, 0, 8, 0, "")),
+			assigned ? rows : ""));
+		try {
+			for (int i = 0; i < 3; i++) {
+				assertEquals(List.of(MON_8, "14T09:00", TUE_9), dates(task(project, 1)), "summary " + i);
+				assertEquals(List.of(TUE_9, "14T09:00", TUE_9), dates(task(project, 2)), "started " + i);
+				assertEquals(List.of(MON_8, "12T17:00", "-"), dates(task(project, 3)), "not started " + i);
+				project.recalculate();
+			}
+		} finally {
+			project.dispose();
+		}
+	}
+
+	private static String child(String task) {
+		return task.replace("<OutlineLevel>1</OutlineLevel>", "<OutlineLevel>2</OutlineLevel>");
+	}
+
+	private static List<String> dates(NormalTask task) {
+		return List.of(text(task.getStart()), text(task.getEnd()), text(task.getActualStart()));
 	}
 
 	/** A task scheduled as late as possible is placed from its finish; its recorded start still is the one of the file. */

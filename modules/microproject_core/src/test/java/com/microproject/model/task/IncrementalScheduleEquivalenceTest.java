@@ -520,4 +520,37 @@ class IncrementalScheduleEquivalenceTest {
 		}
 		return dates;
 	}
+
+	/**
+	 * A summary shows the actual start of its first started child. That date must neither hold its unstarted children
+	 * nor release them from the predecessor of the summary.
+	 */
+	@Test
+	void aStartedChildDoesNotMoveItsUnstartedSiblings() throws Exception {
+		Fixture f = new Fixture(true);
+		NormalTask late = (NormalTask) f.project.createLocalTaskNode(f.phase1Node).getImpl();
+		NormalTask open = (NormalTask) f.project.createLocalTaskNode(f.phase1Node).getImpl();
+		NormalTask early = (NormalTask) f.project.createLocalTaskNode(f.phase2Node).getImpl();
+		NormalTask held = (NormalTask) f.project.createLocalTaskNode(f.phase2Node).getImpl();
+		for (NormalTask task : List.of(late, open, early, held)) task.setDuration(day());
+		DependencyService.getInstance().newDependency(f.a[2], f.phase2, DependencyType.FS, 0L, this);
+		late.setScheduleConstraint(ConstraintType.Kind.SNET, f.a[1].getStart());
+		f.project.recalculate();
+		long openStart = open.getStart(), heldStart = held.getStart(), phase1Start = f.phase1.getStart();
+		assertEquals(f.a[0].getStart(), openStart);
+		assertTrue(heldStart >= f.a[2].getEnd());
+
+		late.setPercentComplete(0.5D);
+		early.setPercentComplete(0.5D);
+		early.setActualStart(openStart);
+		for (int i = 0; i < 2; i++) {
+			f.project.recalculate();
+			assertEquals(late.getActualStart(), f.phase1.getActualStart());
+			assertTrue(late.getActualStart() > openStart);
+			assertEquals(openStart, early.getActualStart());
+			assertEquals(openStart, open.getStart());
+			assertEquals(phase1Start, f.phase1.getStart());
+			assertEquals(heldStart, held.getStart());
+		}
+	}
 }
