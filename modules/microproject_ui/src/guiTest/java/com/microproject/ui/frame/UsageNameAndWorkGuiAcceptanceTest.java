@@ -9,6 +9,7 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +75,186 @@ class UsageNameAndWorkGuiAcceptanceTest {
 	private static final String TASK_CATEGORY = "taskAssignmentSpreadsheet";
 	private static final String RESOURCE_CATEGORY = "resourceAssignmentSpreadsheet";
 	private static final int CONTEXT = SavableToWorkspace.PERSIST;
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"true,false","true,true","false,false","false,true"})
+	void pastingFinishBeforeActualStartShowsReasonAndLeavesPeerWorkAlone(boolean taskUsage, boolean viaRibbon) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "requires real Usage window");
+		var project = fixture();
+		var task = project.getTaskList().stream().filter(NormalTask.class::isInstance).map(NormalTask.class::cast).filter(t -> t.getWork(null) == 12 * HOUR).findFirst().orElseThrow();
+		task.setActualStart(project.getStart());
+		project.recalculate();
+		var workers = task.getAssignments().stream().map(com.microproject.model.assignment.Assignment.class::cast).toList();
+		assertEquals(2, workers.size());
+		var work = workers.stream().map(a -> a.getWork(null)).toList();
+		var undo = project.getUndoController();
+		var worker = workers.getFirst();
+		long intendedFinish = worker.getEnd();
+		long duration = task.getDurationMillis(), total = task.getWork(null);
+		boolean client = com.microproject.util.Environment.isClientSide(), batch = com.microproject.util.Environment.isBatchMode();
+		var activeCalendarOption = new java.util.concurrent.atomic.AtomicReference<com.microproject.options.CalendarOption>();
+		var oldShowTime = new java.util.concurrent.atomic.AtomicBoolean();
+		com.microproject.util.Environment.setClientSide(true);
+		com.microproject.util.Environment.setBatchMode(false);
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			com.microproject.util.Alert.setPresenter(new SwingAlertPresenter());
+			var sheet = openUsage(app, taskUsage).getSpreadSheet();
+			if (viaRibbon) {
+				var taskTab = GuiAcceptanceSupport.findShowingButtonByText(app.window(),
+					ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TaskRibbonTask.title"));
+				click(app.robot(), screenBounds(taskTab));
+				GuiAcceptanceSupport.await(() -> onEdt(taskTab::isSelected), "Task ribbon did not activate for Paste");
+			}
+			// The GUI creates/activates the document's calendar option on opening a view.
+			// The normal control specifies a time explicitly; day-only input is #4338.
+			onEdt(() -> {
+				var option = com.microproject.options.CalendarOption.getInstance();
+				activeCalendarOption.set(option);
+				oldShowTime.set(option.isShowTimeInDates());
+				option.setShowTimeInDates(true);
+				return null;
+			});
+			var cell = onEdt(() -> {
+				var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualFinish");
+				var fields = new ArrayList<>(List.of(
+					com.microproject.configuration.Configuration.getFieldFromId("Field.name"),
+					com.microproject.configuration.Configuration.getFieldFromId("Field.work"), field));
+				sheet.setFieldArray(fields);
+				project.markSaved(); undo.clear();
+				var model = (SpreadSheetModel) sheet.getModel();
+				int row = java.util.stream.IntStream.range(0, model.getRowCount()).filter(r -> model.getObjectInRow(r) == workers.getFirst()).findFirst().orElseThrow();
+				int col = java.util.stream.IntStream.range(0, sheet.getColumnCount()).filter(c -> field.equals(model.getFieldInViewColumn(c))).findFirst().orElseThrow();
+				var bounds = sheet.getCellRect(row, col, true);
+				sheet.scrollRectToVisible(bounds);
+				var origin = sheet.getLocationOnScreen();
+				bounds.translate(origin.x, origin.y);
+				return bounds;
+			});
+			click(app.robot(), cell);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isFocusOwner()
+				&& sheet.getCurrentRowImpl() == workers.getFirst()
+				&& sheet.getCurrentViewColumn() >= 0
+				&& "Field.actualFinish".equals(((SpreadSheetModel) sheet.getModel())
+					.getFieldInViewColumn(sheet.getCurrentViewColumn()).getId())),
+				"physical click must select the target assignment Actual Finish cell");
+			assertTrue(onEdt(() -> app.manager().getCurrentFrame().getActiveSpreadSheet() == sheet));
+			assertTrue(com.microproject.util.Alert.allowPopups());
+			int row = onEdt(sheet::getCurrentRow), col = onEdt(sheet::getCurrentViewColumn);
+			var before = onEdt(() -> assignmentFinishState(workers));
+			long revision = onEdt(() -> project.getMutationState().revision());
+			assertFalse(onEdt(project::needsSaving)); assertFalse(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
+			System.out.println("actual-finish target confirmed: taskUsage=" + taskUsage + ", viaRibbon=" + viaRibbon
+				+ ", row=" + row + ", field=Field.actualFinish, active usage sheet and keyboard focus confirmed");
+			pasteFinish(app, viaRibbon, project.getStart() - 3L * 24L * HOUR);
+			var reason = com.microproject.i18n.Messages.getString("Message.assignmentFinishNotAfterStart");
+			var dialog = new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
+			try {
+			GuiAcceptanceSupport.await(() -> onEdt(() -> {
+					for (var candidate : java.awt.Window.getWindows()) {
+						if (!(candidate instanceof javax.swing.JDialog d) || !d.isShowing() || !d.isModal()) continue;
+						var shown = new StringBuilder();
+						for (var c : com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(d)) {
+							if (c instanceof javax.swing.JLabel label) shown.append(label.getText()).append(' ');
+							else if (c instanceof javax.swing.text.JTextComponent area) shown.append(area.getText()).append(' ');
+						}
+						if (shown.toString().replaceAll("<[^>]*>", "").replaceAll("\\s+", "")
+							.contains(reason.replaceAll("\\s+", ""))) {
+							dialog.set(d); return true;
+						}
+					}
+					return false;
+				}), "visible paste refusal must explain the actual start / working time boundary");
+			} catch (AssertionError noReason) {
+				System.err.println(onEdt(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+					.filter(java.awt.Window::isShowing).map(w -> w.getClass().getSimpleName() + ": " + w.getBounds()).toList()));
+				var snapshot = app.robot().createScreenCapture(onEdt(() -> app.window().getBounds()));
+				var image = java.nio.file.Path.of("build", "test-results", "guiTest", "assignment-finish-refusal-failed-" + taskUsage + "-" + viaRibbon + ".png");
+				java.nio.file.Files.createDirectories(image.getParent());
+				javax.imageio.ImageIO.write(snapshot, "png", image.toFile());
+				throw noReason;
+			}
+			try {
+				assertEquals(before, onEdt(() -> assignmentFinishState(workers)));
+				assertEquals(total, onEdt(() -> task.getWork(null))); assertEquals(duration, onEdt(task::getDurationMillis));
+				assertEquals(revision, onEdt(() -> project.getMutationState().revision()));
+				assertFalse(onEdt(project::needsSaving)); assertFalse(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
+			} finally {
+				app.robot().keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+				app.robot().keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> !dialog.get().isShowing(), "physical Escape did not close the refusal");
+			}
+			assertEquals(row, onEdt(sheet::getCurrentRow)); assertEquals(col, onEdt(sheet::getCurrentViewColumn));
+			assertEquals(before, onEdt(() -> assignmentFinishState(workers)));
+			assertFalse(onEdt(project::needsSaving)); assertFalse(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
+			click(app.robot(), cell);
+			assertTrue(intendedFinish > worker.actualStartForFinishEntry());
+			System.out.println("valid finish start=" + java.time.Instant.ofEpochMilli(worker.actualStartForFinishEntry())
+				+ " intended=" + java.time.Instant.ofEpochMilli(intendedFinish));
+			pasteFinish(app, viaRibbon, intendedFinish);
+			try {
+				GuiAcceptanceSupport.await(() -> onEdt(() -> worker.getActualFinish() == intendedFinish),
+					"valid completion must preserve the explicitly entered finish through the same cell");
+			} catch (AssertionError failure) {
+				System.err.println("valid finish current state=" + onEdt(() -> assignmentFinishState(workers))
+					+ " showing windows=" + onEdt(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
+						.filter(java.awt.Window::isShowing).map(w -> w.getClass().getSimpleName() + ": " + w.getBounds()).toList()));
+				throw failure;
+			}
+			assertEquals(work, onEdt(() -> workers.stream().map(a -> a.getWork(null)).toList()));
+			assertEquals(total, onEdt(() -> task.getWork(null)));
+			assertTrue(onEdt(project::needsSaving));
+			assertTrue(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
+			var accepted = onEdt(() -> assignmentFinishState(workers));
+			click(app.robot(), cell);
+			pressUsageCtrl(app, java.awt.event.KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> before.equals(assignmentFinishState(workers))),
+				"one Undo must restore the accepted assignment finish");
+			assertFalse(onEdt(undo::canUndo)); assertTrue(onEdt(undo::canRedo));
+			pressUsageCtrl(app, java.awt.event.KeyEvent.VK_Y);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> accepted.equals(assignmentFinishState(workers))),
+				"one Redo must repeat the assignment finish");
+			assertTrue(onEdt(undo::canUndo)); assertFalse(onEdt(undo::canRedo));
+
+		} finally {
+			com.microproject.util.Alert.setPresenter(null);
+			if (activeCalendarOption.get() != null)
+				activeCalendarOption.get().setShowTimeInDates(oldShowTime.get());
+			com.microproject.util.Environment.setClientSide(client);
+			com.microproject.util.Environment.setBatchMode(batch);
+		}
+	}
+
+	private static List<List<Long>> assignmentFinishState(List<com.microproject.model.assignment.Assignment> workers) {
+		return workers.stream().map(a -> List.of(a.getStart(), a.getEnd(), a.getActualStart(), a.getActualFinish(),
+			a.getDurationMillis(), a.getWork(null), a.getActualWork(null), a.getRemainingWork(null), a.getStop())).toList();
+	}
+
+	private static void pasteFinish(GuiProjectWindow app, boolean viaRibbon, long instant) throws Exception {
+		String text = onEdt(() -> {
+			assertTrue(com.microproject.options.CalendarOption.getInstance().isShowTimeInDates(),
+				"the active Usage view must use the configured date-time display");
+			var format = com.microproject.options.EditOption.getInstance().getDateFormat();
+			String entered = format.format(new java.util.Date(instant));
+			var parsed = com.microproject.util.YearlessDateInputParser.parse(entered, format, null);
+			var converted = (java.util.Date) com.microproject.field.FieldConverter.convert(entered, java.util.Date.class, null);
+			System.out.println("actual-finish paste text=" + entered + " parsed=" + parsed.toInstant()
+				+ " actual field converter=" + converted.toInstant() + " format=" + format);
+			assertEquals(instant, parsed.getTime(), "test clipboard text must preserve the entered timestamp");
+			assertEquals(instant, converted.getTime(), "the real field converter must preserve the entered timestamp");
+			return entered;
+		});
+		var clipboard = new java.awt.datatransfer.StringSelection(text);
+		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(clipboard, null);
+		if (viaRibbon)
+			click(app.robot(), screenBounds(RibbonGuiSupport.findVisibleOrExpand(app.robot(), app.window(), "RibbonPaste")));
+		else
+			pressUsageCtrl(app, java.awt.event.KeyEvent.VK_V);
+	}
+
+	private static void pressUsageCtrl(GuiProjectWindow app, int key) {
+		app.robot().keyPress(java.awt.event.KeyEvent.VK_CONTROL); app.robot().keyPress(key);
+		app.robot().keyRelease(key); app.robot().keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+	}
 
 	@Test
 	void ribbonUsageShowsHierarchyTotalsAndRealWorkBucketsAfterReopen(@TempDir Path temp) throws Exception {

@@ -90,7 +90,10 @@ class UsageActualStartAdmissionTest {
 			sheet.setSpreadSheetCategory(category);
 			SpreadSheetUtils.setFieldsAndContext(sheet, cache, category, table, !byResource);
 			var field = Configuration.getFieldFromId("Field.actualStart");
-			var fields = new ArrayList<>(sheet.getFieldArray()); if (!fields.contains(field)) fields.add(field);
+			var fields = new ArrayList<>(sheet.getFieldArray());
+			var finish = Configuration.getFieldFromId("Field.actualFinish");
+			fields.remove(field); fields.remove(finish);
+			fields.addAll(byResource ? List.of(finish, field) : List.of(field, finish));
 			sheet.setFieldArray(fields);
 			var model = (SpreadSheetModel) sheet.getModel();
 			int row = java.util.stream.IntStream.range(0,model.getRowCount()).filter(r -> model.getObjectInRow(r) == a).findFirst().orElse(-1), column = model.getModelColumnForField(field);
@@ -120,6 +123,26 @@ class UsageActualStartAdmissionTest {
 					assertFalse(project.needsSaving()); assertFalse(undo.canUndo()); assertFalse(undo.canRedo());
 				}
 			}
+			if (units > 0 && !material) {
+				int finishColumn = model.getModelColumnForField(finish);
+				assertTrue(model.isCellEditable(row, finishColumn));
+				var date = new Date(MON - 3 * DAY + 17 * HOUR);
+				var failure = assertThrows(RuntimeException.class, () -> model.setValueAt(date, row, finishColumn));
+				assertInstanceOf(FieldParseException.class, failure.getCause());
+				assertEquals(Messages.getString("Message.assignmentFinishNotAfterStart"), failure.getCause().getMessage());
+				String pasted = com.microproject.options.EditOption.getInstance().getShortDateFormat().format(date);
+				assertFalse(com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable.pasteString(pasted, sheet, row, finishColumn));
+				var dateFormat = com.microproject.options.EditOption.getInstance().getShortDateFormat();
+				// Wednesday is a resource holiday. The following Thursday is an otherwise admissible finish.
+				String invalidStart = dateFormat.format(new Date(MON + 2 * DAY + 10 * HOUR));
+				String goodFinish = dateFormat.format(new Date(MON + 3 * DAY + 17 * HOUR));
+				String pair = byResource ? goodFinish + "\t" + invalidStart : invalidStart + "\t" + goodFinish;
+				assertFalse(com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferable.pasteString(
+					pair, sheet, row, Math.min(column, finishColumn)), "no partial write in either column order");
+				assertEquals(expected, state(a));
+				assertEquals(revision, project.getMutationState().revision());
+				assertFalse(undo.canUndo()); assertFalse(undo.canRedo()); assertFalse(project.needsSaving());
+			}
 			assertReopens(project, resource.getName(), material, expected);
 			// A normal, representable working instant still reaches the actual field writer.
 			model.validateValueAt(new Date(MON + 8 * HOUR), row, column); // zero delay at task origin
@@ -132,6 +155,15 @@ class UsageActualStartAdmissionTest {
 			var accepted = state(a);
 			assertReopens(project, resource.getName(), material, accepted);
 			if (units > 0) {
+				if (!material) {
+					// A rejected edit must not replace the preceding valid operation on the Undo stack.
+					var history = List.copyOf(undo.getEditNames());
+					var date = new Date(MON - 3 * DAY + 17 * HOUR);
+					int finishColumn = model.getModelColumnForField(finish);
+					assertThrows(RuntimeException.class, () -> model.setValueAt(date, row, finishColumn));
+					assertEquals(history, undo.getEditNames());
+					assertEquals(accepted, state(a));
+				}
 				// Recorded undo values are not new user input. Exact Undo restoration is #4118.
 				undo.undo(); assertTrue(undo.canRedo());
 				undo.redo(); assertEquals(accepted, state(a));

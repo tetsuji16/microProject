@@ -2357,7 +2357,35 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate == null ? detail.getActualFinish() : aggregate.actualFinish() == null ? 0L : aggregate.actualFinish();
 	}
+	/** A recorded task start also bounds an unstarted assignment on the usage sheet. */
+	public long actualStartForFinishEntry() {
+		long actual = getActualStart();
+		return actual != 0L || getTask() == null ? actual : getTask().getActualStart();
+	}
+
+	/** Finishing nonzero work needs a positive working span on this assignment's own calendar. */
+	public boolean refusesActualFinish(long finish, long start) {
+		long boundary = start != 0L ? start : getStart();
+		return finish > 0L && boundary != 0L && (getDurationMillis() > 0L || Duration.millis(getWork(null)) > 0L)
+			&& (finish <= boundary || getEffectiveWorkCalendar().compare(finish, boundary, false) <= 0L);
+	}
+
 	public void setActualFinish(long actualFinish) {
+		if (refusesActualFinish(actualFinish, actualStartForFinishEntry()))
+			throw new IllegalArgumentException(com.microproject.i18n.Messages.getString("Message.assignmentFinishNotAfterStart"));
+		writeActualFinish(actualFinish);
+	}
+
+	/** Restores a recorded actual from an external project file, not a newly authored sheet date.
+	 * The source work and contour can be applied *after* the finish. Do not judge that historical
+	 * value against the provisional working calendar or discard it at this point. */
+	public void restoreRecordedActualFinish(long sourceStart, long sourceFinish) {
+		if (sourceStart > 0 && sourceFinish > 0 && sourceFinish < sourceStart)
+			throw new IllegalArgumentException("Recorded assignment finish is before its recorded start");
+		writeActualFinish(sourceFinish);
+	}
+
+	private void writeActualFinish(long actualFinish) {
 		requireKnownWorkDistribution();
 		newDetail().setActualFinish(actualFinish);
 	}

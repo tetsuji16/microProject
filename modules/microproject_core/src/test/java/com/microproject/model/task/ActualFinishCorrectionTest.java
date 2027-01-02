@@ -6,6 +6,8 @@ package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.time.Instant;
 import java.util.Date;
@@ -86,6 +88,134 @@ class ActualFinishCorrectionTest {
 		task.setActualFinish(at("2030-04-04T17:00:00Z"));
 		project.recalculate();
 		assertRefused(task, at("2030-03-28T17:00:00Z"));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+	void rejectedAssignmentFinishLeavesTaskPeersAndHistoryIntact(int resources) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("assignment-finish", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(2L * 8L * 3_600_000L);
+		task.setEffortDriven(false);
+		project.recalculate();
+		for (int i = 0; i < resources; i++)
+			com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		task.setActualStart(start);
+		project.recalculate();
+		var assignments = new java.util.ArrayList<com.microproject.model.assignment.Assignment>();
+		for (Object row : task.getAssignments())
+			assignments.add((com.microproject.model.assignment.Assignment) row);
+		assertEquals(resources, assignments.size());
+		var first = assignments.getFirst();
+		var field = Configuration.getFieldFromId("Field.actualFinish");
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		var before = state(task);
+		var work = assignments.stream().map(a -> a.getWork(null)).toList();
+		var durations = assignments.stream().map(a -> a.getDurationMillis()).toList();
+		assertEquals(16L * 3_600_000L, first.getWork(null), "the original work must not already be zero");
+		assertEquals(resources * 16L * 3_600_000L, task.getWork(null));
+		var progress = assignments.stream().map(a -> java.util.List.of(a.getActualStart(), a.getActualFinish(),
+			a.getActualWork(null), a.getRemainingWork(null), a.getStop())).toList();
+		var history = java.util.List.copyOf(undo.getEditNames());
+		for (long finish : new long[] {start, start - 86_400_000L}) {
+			var entered = new Date(finish);
+			assertThrows(FieldParseException.class, () -> field.validateValue(first, entered, context));
+			assertThrows(FieldParseException.class, () -> field.setValue(first, this, entered, context));
+			var refusal = assertThrows(IllegalArgumentException.class, () -> first.setActualFinish(finish));
+			assertEquals(Messages.getString("Message.assignmentFinishNotAfterStart"), refusal.getMessage());
+			assertEquals(before, state(task));
+			assertEquals(work, assignments.stream().map(a -> a.getWork(null)).toList());
+			assertEquals(durations, assignments.stream().map(a -> a.getDurationMillis()).toList());
+			assertEquals(progress, assignments.stream().map(a -> java.util.List.of(a.getActualStart(), a.getActualFinish(),
+				a.getActualWork(null), a.getRemainingWork(null), a.getStop())).toList());
+			assertEquals(history, undo.getEditNames());
+		}
+	}
+
+	@Test
+	void finishWithoutActualStartCannotEraseUnstartedAssignmentWork() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("unstarted-finish", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(16L * 3_600_000L);
+		project.recalculate();
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		project.recalculate();
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getActualStart());
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+		var field = Configuration.getFieldFromId("Field.actualFinish");
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		var snapshot = state(task);
+		assertThrows(FieldParseException.class, () -> field.setValue(assignment, this, new Date(start), context));
+		assertEquals(snapshot, state(task));
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+		long finish = assignment.getEnd();
+		field.setValue(assignment, this, new Date(finish), context);
+		project.recalculate();
+		assertEquals(finish, assignment.getActualFinish());
+		assertEquals(16L * 3_600_000L, assignment.getWork(null));
+	}
+
+	@Test
+	void zeroDurationImportedAggregateWithPositiveWorkMustNotBeAuthored() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("zero-work-boundary", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setDuration(0L);
+		project.recalculate();
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getDurationMillis());
+		var recorded = new com.microproject.model.assignment.Assignment.ImportedAggregateWork(3_600_000L, 0L, 3_600_000L, 0);
+		assignment.restoreImportedAggregateWork(recorded);
+		assertEquals(3_600_000L, assignment.getWork(null));
+		assertTrue(assignment.refusesActualFinish(start, start));
+		assertThrows(RuntimeException.class, () -> assignment.setActualFinish(start));
+		assertEquals(recorded, assignment.getImportedAggregateWork());
+		assertEquals(3_600_000L, assignment.getWork(null));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.EnumSource(value = com.microproject.model.resource.ResourceType.Kind.class, names = {"MATERIAL", "COST"})
+	void zeroDurationAndZeroQuantityDoNotBecomePositiveWorkFromUnitEncoding(com.microproject.model.resource.ResourceType.Kind kind) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("zero-quantity", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setDuration(0L);
+		project.recalculate();
+		var resource = pool.newResourceInstance();
+		resource.setResourceTypeKind(kind);
+		com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(task, resource, 1D, 0L, this, true);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(0L, assignment.getDurationMillis());
+		assertEquals(0L, com.microproject.datatype.Duration.millis(assignment.getWork(null)));
+		assertFalse(assignment.refusesActualFinish(start, start));
 	}
 
 	private void assertRefused(NormalTask task, long finish) {
