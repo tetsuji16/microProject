@@ -1064,6 +1064,31 @@ class TeamPlannerServiceTest {
 		}
 	}
 
+	/** Issue #4251 review: an empty real resource named like the unassigned row still has a capacity to exceed. */
+	@Test void emptyRealResourceWithTheUnassignedNameStillChecksAProposedAssignment() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Proposed work");
+		Assignment candidate = AssignmentService.getInstance().newAssignment(task, fixture.first, 1D, 0L, this);
+		ResourceImpl sameName = fixture.second;
+		sameName.setName(Messages.getString("Text.Unassigned"));
+		sameName.setMaximumUnits(0.5D);
+		assertTrue(sameName.getAssignments().isEmpty(), "fixture: the proposed assignment is not registered on the real resource yet");
+		assertTrue(TeamPlannerService.isOverallocated(sameName, candidate),
+			"the real resource's own capacity still counts for an unregistered proposed assignment");
+		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance(), candidate),
+			"only the shared unassigned placeholder row has no capacity");
+	}
+
+	/** Issue #4251 review: a real resource named like the unassigned row still has its own capacity. */
+	@Test
+	void realResourceWithTheUnassignedNameIsStillCheckedForOverload(@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		move.fixture.second.setName(Messages.getString("Text.Unassigned"));
+		move.fixture.second.setMaximumUnits(0.5D);
+		assertEquals(1D, move.task.findAssignment(move.fixture.first).getUnits());
+		assertRejectedWithoutSideEffects(move, true, false, folder);
+	}
+
 	@Test
 	void impossibleUnitsAreRejectedBeforeTheMoveIsPublished(@TempDir Path folder) throws Exception {
 		MoveFixture move = moveFixture(false);

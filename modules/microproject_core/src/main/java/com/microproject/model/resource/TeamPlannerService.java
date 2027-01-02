@@ -327,9 +327,10 @@ public final class TeamPlannerService {
 
 	private record WorkingEvent(long time, Assignment assignment, int change) { }
 
-	private static boolean isOverallocated(Resource resource, Assignment candidate) {
-		// The unassigned placeholder row has no capacity: its work never overloads anything (#4251).
-		if (resource == null || isUnassignedPlaceholder(resource) || !resource.isLabor()
+	static boolean isOverallocated(Resource resource, Assignment candidate) {
+		// The shared unassigned placeholder row has no capacity: its work never overloads anything (#4251).
+		// A real resource with the same name is still checked against its own capacity.
+		if (resource == null || resource == ResourceImpl.getUnassignedInstance() || !resource.isLabor()
 				|| candidate != null && candidate.getTask().isInactiveTask())
 			return false;
 		long from = candidate == null ? Long.MIN_VALUE : candidate.getStart();
