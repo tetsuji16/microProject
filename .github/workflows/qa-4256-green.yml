@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e027eda61e5ddda11ff7ef6ffc4817cee588d58f
+          ref: 6c54feb9e3143d94f2093ee31cbd85d976ea3375
           fetch-depth: 8
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e027eda61e5ddda11ff7ef6ffc4817cee588d58f
+          test "$(git rev-parse HEAD)" = 6c54feb9e3143d94f2093ee31cbd85d976ea3375
           path=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
           git restore --source=ac3a211b -- "$path"
           for mode in RED GREEN; do
