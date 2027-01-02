@@ -342,6 +342,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonMoveTaskDown", after("ScheduleModeMenu", "move-in-outline commands of the Tasks group")),
 		Map.entry("RibbonDelegateTasks", after("ScheduleModeMenu", "task delegation, closest to the Tasks group")),
 		Map.entry("RibbonTaskBoard", after("CalendarViewGallery", "local task board window opened from the View tab")),
+		Map.entry("RibbonMyDay", after("CalendarViewGallery", "home, my tasks and today's schedule opened from the View tab")),
 		Map.entry("RibbonDelete", after("EditFillMenu", "row deletion next to Clear")),
 		Map.entry("RibbonSelectAll", after("EditFillMenu", "selection command of Editing")),
 		Map.entry("RibbonScrollToToday", after("EditFillMenu", "Go To companion of Editing")),
