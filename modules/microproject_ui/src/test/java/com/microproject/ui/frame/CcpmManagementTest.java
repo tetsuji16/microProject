@@ -81,6 +81,34 @@ class CcpmManagementTest {
 		}
 	}
 
+	/** The comparison polls the document while it is shown; a closed document must not be kept alive by it. */
+	@Test
+	void closingTheDocumentStopsAnOpenLevelingComparison() throws Exception {
+		var timer = new javax.swing.Timer[1];
+		try (var fx = new HeadlessDocumentFixture("One", "Two")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertTrue(fx.frame.activateView(MenuActionConstants.ACTION_CCPM_MANAGEMENT));
+				var view = fx.frame.getGanttView();
+				var panel = (com.microproject.ui.dialog.CcpmLevelingPanel) field(view, "ccpmComparison");
+				panel.preview();
+				timer[0] = (javax.swing.Timer) field(panel, "watch");
+				assertTrue(timer[0].isRunning());
+				view.cleanUp();
+				assertFalse(timer[0].isRunning());
+			});
+		}
+	}
+
+	private static Object field(Object owner, String name) {
+		try {
+			var field = owner.getClass().getDeclaredField(name);
+			field.setAccessible(true);
+			return field.get(owner);
+		} catch (ReflectiveOperationException failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
 	@Test
 	void readOnlyProjectAndAmbiguousSelectionCannotBeCompleted() throws Exception {
 		try (var fx = new HeadlessDocumentFixture("One", "Two")) {

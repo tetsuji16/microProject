@@ -227,6 +227,19 @@ public final class PopupDialogSupport {
 		dialog.dispose();
 	}
 
+	/** Escape for a panel embedded in a document: it acts only while the focus is inside that panel. */
+	public static void bindEscapeWithin(JComponent panel, Runnable action) {
+		panel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+			.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ESCAPE_ACTION_KEY);
+		panel.getActionMap().put(ESCAPE_ACTION_KEY, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			public void actionPerformed(ActionEvent e) {
+				action.run();
+			}
+		});
+	}
+
 	public static void bindRootPaneAction(JRootPane rootPane, KeyStroke keyStroke, String actionKey,
 			ActionListener listener) {
 		rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(keyStroke, actionKey);

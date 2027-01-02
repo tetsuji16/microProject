@@ -151,6 +151,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private SpreadSheetFieldArray standardTaskLayout;
 	private SpreadSheetFieldArray ccpmTaskLayout;
 	private CcpmManagementPanel ccpmManagementPanel;
+	private com.microproject.ui.dialog.CcpmLevelingPanel ccpmComparison;
 	private JPanel navigationBanner;
 	private Component navigationOriginal;
 
@@ -300,6 +301,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (project != null) {
 			project.removeScheduleListener(this);
 		}
+		// Stops its timer, which would otherwise keep the closed document alive.
+		if (ccpmComparison != null) ccpmComparison.cancel();
 		cleanupContentViews();
 		super.cleanUp();
 		spreadSheet=null;
@@ -313,6 +316,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext=null;
 		ccpmManagement = false;
 		ccpmManagementPanel = null;
+		ccpmComparison = null;
 		ccpmManagementSnapshot = null;
 		standardTaskLayout = null;
 		ccpmTaskLayout = null;
@@ -1276,13 +1280,23 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			// Keep management controls outside the scrolling table and its row header.
 			JPanel management = new JPanel(new BorderLayout());
 			management.setMinimumSize(new java.awt.Dimension(0, 0));
-			management.add(ccpmManagementPanel, BorderLayout.NORTH);
+			JPanel header = new JPanel(new BorderLayout());
+			header.add(ccpmManagementPanel, BorderLayout.NORTH);
+			// Created on first use: opening a document must not build the comparison or touch the look and feel.
+			if (ccpmComparison == null)
+				ccpmComparison = new com.microproject.ui.dialog.CcpmLevelingPanel(project, this::finishCcpmCellEdit, () -> {
+					refreshCcpmManagementSnapshot();
+					documentFrame.planChanged();
+				}, this::selectComparedTask);
+			header.add(ccpmComparison, BorderLayout.CENTER);
+			management.add(header, BorderLayout.NORTH);
 			management.add(leftScrollPane, BorderLayout.CENTER);
 			setLeftComponent(management);
 			ccpmManagementPanel.setVisible(true);
 			ccpmManagementPanel.setWritable(!project.isReadOnly());
 			refreshCcpmManagementSnapshot();
 		} else {
+			if (ccpmComparison != null) ccpmComparison.cancel();
 			ccpmTaskLayout = spreadSheet.getFieldArrayWithWidths(null);
 			ccpmManagement = false;
 			spreadSheet.setCcpmTaskFilterMode(CcpmTaskFilterMode.ALL, null);
@@ -1416,10 +1430,17 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (ccpmManagement && CcpmCompletion.today(spreadSheet)) refreshCcpmManagementSnapshot();
 	}
 
+	/** The management view's plan button compares above the sheet; the ribbon still opens the dialog. */
 	private void openCcpmPlanDialog() {
-		GraphicManager manager = documentFrame.getGraphicManager();
-		if (manager != null) manager.getAction(MenuActionConstants.ACTION_CCPM_SETTINGS).actionPerformed(
-			new ActionEvent(this, ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_CCPM_SETTINGS));
+		if (ccpmComparison != null && finishCcpmCellEdit()) ccpmComparison.preview();
+	}
+
+	private void selectComparedTask(com.microproject.model.task.Task task) {
+		if (spreadSheet == null || spreadSheet.isEditing()) return;
+		Node node = project.getTaskModel().search(task);
+		if (node == null || node.getImpl() != task || spreadSheet.taskNodeToViewRow(node) < 0) return;
+		spreadSheet.restoreTaskRowSelection(List.of(node));
+		spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(spreadSheet.taskNodeToViewRow(node), 0, true));
 	}
 
 	private void openCcpmHistory() {
@@ -1464,6 +1485,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		SwingUtilities.invokeLater(() -> {
 			ccpmRefreshPending = false;
 			refreshCcpmManagementSnapshot();
+			if (ccpmComparison != null) ccpmComparison.validateSource();
 		});
 	}
 	public void setTracking(boolean tracking) {
