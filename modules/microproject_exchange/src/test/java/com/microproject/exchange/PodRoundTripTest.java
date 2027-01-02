@@ -71,6 +71,8 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.view.network.PertManualPositions;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourceType;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.datatype.Rate;
@@ -1394,7 +1396,17 @@ public class PodRoundTripTest {
 			List<String> assignments = new ArrayList<String>();
 			for (Object value : ((NormalTask) task).getAssignments()) {
 				Assignment assignment = (Assignment) value;
-				assignments.add(assignment.getResource().getName() + ":" + assignment.getUnits() + ":"
+				Resource resource = assignment.getResource();
+				String resourceName = resource.getName();
+				// The frozen manifest describes resource identity, not the locale's built-in label.
+				// Real resource names stay literal; only the reserved sentinel is canonicalized.
+				if (resource == ResourceImpl.getUnassignedInstance() || resource.getUniqueId() == -65535L) {
+					org.junit.jupiter.api.Assertions.assertSame(ResourceImpl.getUnassignedInstance(), resource);
+					assertEquals(-65535L, resource.getUniqueId());
+					assertEquals(Messages.getString("Text.Unassigned"), resourceName);
+					resourceName = "Unassigned";
+				}
+				assignments.add(resourceName + ":" + assignment.getUnits() + ":"
 						+ assignment.getWork(null) + ":" + assignment.getActualWork(null) + ":"
 						+ assignment.getRemainingWork());
 			}
