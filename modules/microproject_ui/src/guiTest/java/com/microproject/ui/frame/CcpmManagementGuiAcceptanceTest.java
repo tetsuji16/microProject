@@ -113,6 +113,87 @@ class CcpmManagementGuiAcceptanceTest {
 		org.junit.jupiter.api.Assertions.assertSame(task, onEdt(() -> sheet.getNodeAtViewRow(sheet.getSelectedRow()).getImpl()));
 	}
 
+	@Test
+	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void dailyWorkUsesTheActiveDocumentAndClosesWithoutEditingIt() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		var project = project();
+		var task = project.getTaskList().getFirst();
+		long day = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(day);
+		project.setStartConstraint(day);
+		project.restoreStatusDate(day);
+		task.getCurrentSchedule().setStart(day);
+		task.setDuration(28_800_000L);
+		project.recalculate();
+		showProject(project);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		selectTab(robot, "ProjectRibbonTask.title");
+		clickCommand(robot, "RibbonCCPMManagement");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> findButton(window, "ccpm.daily.open") != null),
+			"daily work command was not visible in the CCPM task table");
+		boolean dirty = onEdt(project::needsSaving);
+		long revision = onEdt(() -> project.getMutationState().revision());
+		long finish = onEdt(task::getEnd);
+		boolean undo = onEdt(() -> project.getUndoController().canUndo());
+		click(robot, screenBounds(onEdt(() -> findButton(window, "ccpm.daily.open"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dailyComponent("ccpm.daily.today") != null),
+			"ranked work was not displayed");
+		var table = onEdt(() -> (javax.swing.JTable) dailyComponent("ccpm.daily.today"));
+		var bundle = ResourceBundle.getBundle("com.microproject.ui.view.views.CcpmManagement");
+		org.junit.jupiter.api.Assertions.assertEquals(1, onEdt(table::getRowCount).intValue());
+		org.junit.jupiter.api.Assertions.assertEquals("1", onEdt(() -> table.getValueAt(0, 0)));
+		org.junit.jupiter.api.Assertions.assertEquals(task.getName() + " [" + task.getUniqueId() + "]",
+			onEdt(() -> table.getValueAt(0, 1)));
+		org.junit.jupiter.api.Assertions.assertTrue(onEdt(() -> table.getValueAt(0, 4).toString())
+			.contains(bundle.getString("daily.reason.UNASSIGNED")));
+		var tabs = onEdt(() -> (javax.swing.JTabbedPane) dailyComponent("ccpm.daily.tabs"));
+		var second = onEdt(() -> {
+			var rect = tabs.getBoundsAt(1);
+			var origin = tabs.getLocationOnScreen();
+			rect.translate(origin.x, origin.y);
+			return rect;
+		});
+		click(robot, second);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dailyComponent("ccpm.daily.adjust") != null),
+			"needs coordination tab did not open");
+		org.junit.jupiter.api.Assertions.assertEquals(0, onEdt(() ->
+			((javax.swing.JTable) dailyComponent("ccpm.daily.adjust")).getRowCount()).intValue());
+		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dailyComponent("ccpm.daily.tabs") == null
+			&& findButton(window, "ccpm.daily.open") != null), "Escape did not return to the CCPM task table");
+		org.junit.jupiter.api.Assertions.assertEquals(revision, onEdt(() -> project.getMutationState().revision()).longValue());
+		org.junit.jupiter.api.Assertions.assertEquals(finish, onEdt(task::getEnd).longValue());
+		org.junit.jupiter.api.Assertions.assertEquals(dirty, onEdt(project::needsSaving).booleanValue());
+		org.junit.jupiter.api.Assertions.assertEquals(undo, onEdt(() -> project.getUndoController().canUndo()).booleanValue());
+	}
+
+	private static Component dailyComponent(String name) {
+		for (Window w : Window.getWindows()) if (w instanceof JDialog dialog && dialog.isShowing()) {
+			var component = named(dialog, name);
+			if (component != null) return component;
+		}
+		return null;
+	}
+
+	private static Component named(Container container, String name) {
+		for (Component child : container.getComponents()) {
+			if (!child.isShowing()) continue;
+			if (name.equals(child.getName())) return child;
+			if (child instanceof Container nested) {
+				var result = named(nested, name);
+				if (result != null) return result;
+			}
+		}
+		return null;
+	}
+
 	private void selectTab(Robot robot, String key) throws Exception {
 		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
 		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString(key));
@@ -167,6 +248,11 @@ class CcpmManagementGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ccpm-management", undo), undo);
 		project.initialize(false, false);
+		// A fresh project otherwise schedules weekend work on the next Monday, so today could not be completed.
+		var calendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		calendar.setWeekends(calendar.getDerivedWeekDay(java.util.Calendar.WEDNESDAY));
+		project.setWorkCalendar(calendar);
+		project.setStartDate(java.time.LocalDate.now().atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli());
 		for (int index = 0; index < 1; index++) {
 			NormalTask task = project.createScriptedTask();
 			task.setName("Prepare proposal " + index);

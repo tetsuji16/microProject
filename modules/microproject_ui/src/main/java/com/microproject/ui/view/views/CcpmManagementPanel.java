@@ -88,6 +88,15 @@ final class CcpmManagementPanel extends JPanel {
 		estimate.setName("ccpm.estimate");
 		estimate.addActionListener(event -> estimate(project));
 		actions.add(today);
+		JButton dailyWork = new JButton(label("daily.title"));
+		dailyWork.setName("ccpm.daily.open");
+		dailyWork.addActionListener(e -> {
+			var snapshot = com.microproject.schedule.ccpm.CriticalChainDailyWorkService.capture(project);
+			javax.swing.JOptionPane.showMessageDialog(this, CcpmDailyWorkPanel.forDocument(project, snapshot),
+				label("daily.title"), javax.swing.JOptionPane.PLAIN_MESSAGE);
+		});
+		dailyWork.setEnabled(project != null);
+		actions.add(dailyWork);
 		actions.add(estimate);
 		actions.add(plan);
 		actions.add(history);
