@@ -607,6 +607,8 @@ public class PodRoundTripTest {
 		assertEquals(externalSuccessor, resolvedOutgoing.getSuccessor());
 		assertTrue(!((Task) resolvedIncoming.getPredecessor()).isExternal());
 		assertTrue(!((Task) resolvedOutgoing.getSuccessor()).isExternal());
+		assertTrue(!resolvedIncoming.isDisabled(), "the ordinary imported external predecessor remains enabled");
+		assertTrue(!resolvedOutgoing.isDisabled(), "the ordinary imported external successor remains enabled");
 	}
 
 	@Test
