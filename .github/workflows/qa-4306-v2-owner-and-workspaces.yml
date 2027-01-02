@@ -1,0 +1,88 @@
+name: "QA #4306 real native-file deferred workspaces"
+on:
+  push:
+    branches: [qa/4306-v2-owner-and-workspaces]
+permissions:
+  contents: read
+jobs:
+  actual-file-green:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2ce884fc9204133016fa2eb70914fcf137ac7aef
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-disabled: true
+      - name: Build exact candidate
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '2ce884fc9204133016fa2eb70914fcf137ac7aef') { throw 'Unexpected checkout' }
+          .\gradlew.bat installDist --console=plain
+      - name: Verify real workspace in ja
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/ja"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.DeferredViewWorkspaceGuiAcceptanceTest' -Locale ja -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Verify real workspace in en
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/en"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.DeferredViewWorkspaceGuiAcceptanceTest.selectedReportRestoresImmediatelyAfterItsFirstSave' -Locale en -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Verify real workspace in de
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/de"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.DeferredViewWorkspaceGuiAcceptanceTest.selectedReportRestoresImmediatelyAfterItsFirstSave' -Locale de -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Require all real-file XML cases
+        if: always()
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, xml.etree.ElementTree as ET
+          for locale,n in [('ja',5),('en',1),('de',1)]:
+              file=pathlib.Path('evidence')/locale/'TEST-com.microproject.ui.frame.DeferredViewWorkspaceGuiAcceptanceTest.xml'
+              suite=ET.parse(file).getroot()
+              cases=suite.findall('testcase')
+              print(locale, len(cases), suite.attrib)
+              for c in cases:
+                  f=c.find('failure')
+                  print(c.attrib, f.attrib if f is not None else 'PASS')
+              assert len(cases)==n and all(c.find(k) is None for c in cases for k in ('failure','error','skipped')),locale
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Missing or failing real-file cases' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: real-deferred-workspaces-v2-4306
+          if-no-files-found: warn
+          path: |
+            evidence/
+            modules/microproject_ui/build/reports/guiTest-artifacts
