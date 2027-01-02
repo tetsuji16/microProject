@@ -151,6 +151,21 @@ public class MpxTaskConverter {
 
 	}
 
+	/**
+	 * The scheduler places a started task at its actual start, unless it works back from a finish. Where a file states
+	 * a different Start, the delays of the assignments must be measured from the actual start too, or the assignments
+	 * move away from their own actual starts.
+	 */
+	public static void startAtActualStart(org.mpxj.Task source, Task task, MpxImportState state) {
+		if (state.isNativeMpoSnapshot() || source.getActualStart() == null || source.getSummary()
+				|| source.getExternalTask() || !(task instanceof NormalTask target) || target.isSubproject()
+				|| target.isManuallyScheduled() || target.isInactiveTask()
+				|| target.getProject().isForward() == target.isReverseScheduled()
+				|| !target.getTaskSplitIntervals().isEmpty())
+			return;
+		target.getCurrentSchedule().setStart(MpxDates.toModelWallTime(source.getActualStart()));
+	}
+
 	private static void importConstraint(org.mpxj.Task source, Task task, MpxImportState state) {
 		var constraint = source.getConstraintType();
 		var date = source.getConstraintDate();

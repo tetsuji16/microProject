@@ -219,6 +219,10 @@ public class MpxAssignmentConverter {
 				if (mpxAssignment.getUnits() != null)
 					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
+		// Setting no actual work clears the progress, and with it the start of work that has begun without any.
+		if (!customWorkContour && sourceActualWork == 0L && mpxAssignment.getActualStart() != null
+				&& assignment.getActualStart() == 0L)
+			assignment.setActualStart(toLong(mpxAssignment.getActualStart()));
 		restoreScheduleDelays(mpxAssignment, assignment, state);
 		// A file with a table that does not exist still opens, with table A.
 		CostRateIndex.Kind costRateTable = CostRateIndex.Kind.fromCodeOrNull(mpxAssignment.getCostRateTableIndex());

@@ -121,7 +121,9 @@ class CostResourceAmountImportTest {
 	void theAmountsDoNotChangeTheProgressOfTheFile(@TempDir Path directory) throws Exception {
 		for (int taskPercent : new int[] { 0, 50, 100 })
 			for (double actual : new double[] { 0.0D, 40.0D, 100.0D, 200.0D }) {
-				Project without = openXml(write(mixedFile(taskPercent, 0.0D, 0.0D), directory.resolve("without.xml")));
+				// Both files state the same actual start: money spent on a task at 0% says that it has started.
+				Project without = openXml(write(mixedFile(taskPercent, 0.0D, 0.0D, taskPercent > 0 || actual > 0.0D),
+					directory.resolve("without.xml")));
 				Project with = openXml(write(mixedFile(taskPercent, 200.0D, actual), directory.resolve("with.xml")));
 
 				assertEquals(progress(without), progress(with), taskPercent + "% task, actual cost " + actual);
@@ -174,6 +176,10 @@ class CostResourceAmountImportTest {
 
 	/** A task with work, and an amount of the cost resource on it. */
 	private static ProjectFile mixedFile(int percent, double cost, double actual) {
+		return mixedFile(percent, cost, actual, percent > 0 || actual > 0.0D);
+	}
+
+	private static ProjectFile mixedFile(int percent, double cost, double actual, boolean started) {
 		ProjectFile file = microsoftFile();
 		org.mpxj.Resource travel = file.getResources().stream().filter(r -> "Travel".equals(r.getName()))
 			.findFirst().orElseThrow();
@@ -199,7 +205,7 @@ class CostResourceAmountImportTest {
 		amount.setCost(Double.valueOf(cost));
 		amount.setActualCost(Double.valueOf(actual));
 		amount.setRemainingCost(Double.valueOf(cost - actual));
-		if (percent > 0 || actual > 0.0D) {
+		if (started) {
 			task.setActualStart(MONDAY);
 			work.setActualStart(MONDAY);
 			amount.setActualStart(MONDAY);

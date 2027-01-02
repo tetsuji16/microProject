@@ -1643,8 +1643,12 @@ public class MspImporter {
 				imported.getCurrentSchedule().setFinish(finish);
 			});
 		}
+		MpxTaskConverter.startAtActualStart(mpxTask, task, state);
 		importAssignments(mpxTask, task);
 		matchDefaultAssignmentToImportedDuration(mpxTask, task);
+		// Importing the progress of an assignment that is not attached yet clears the actual start of its task.
+		if (task instanceof NormalTask started && mpxTask.getActualStart() != null)
+			started.setActualStartNoEvent(MpxDates.toModelWallTime(mpxTask.getActualStart()));
 		// MS Project stores task % complete separately from assignment % work
 		// complete. Restore it after assignments have been imported.
 		if (task instanceof NormalTask && mpxTask.getPercentageComplete() != null)
