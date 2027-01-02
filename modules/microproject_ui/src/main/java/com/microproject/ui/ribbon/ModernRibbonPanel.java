@@ -166,6 +166,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private final RibbonBandFactory bandFactory;
 	private final RibbonTheme theme;
 	private final Map<String, Integer> bandHeights;
+	private final Map<String, Integer> customBandHeights = new LinkedHashMap<>();
+	private final java.util.Set<String> customBandTabs;
+	private int customMeasuredWidth = -1;
 	private record HeightGeometry(java.awt.Font commandFont, java.awt.Font captionFont,
 		int surfaceHeight, int largeHeight, int inlineHeight, int titleHeight, int buttonInset,
 		int horizontalInset, javax.swing.LookAndFeel lookAndFeel,
@@ -227,6 +230,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		this.bandFactory = new RibbonBandFactory(theme, buttonStyler, commandSource, this::getStringOrNull,
 			() -> dropDownSource.get());
 		this.bandHeights = new LinkedHashMap<>();
+		this.customBandTabs = model.getTabs().stream().filter(tab -> tab.getBands().stream()
+			.anyMatch(SwingRibbonModel.RibbonBand::isCustomBand)).map(SwingRibbonModel.RibbonTab::getId)
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
 		setOpaque(true);
 		setBackground(theme.chromeBackground());
 		this.cards.setOpaque(true);
@@ -2397,17 +2403,26 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			// changes create a new panel. Include all contextual tabs intentionally so
 			// showing or hiding one does not shift the document area.
 			bandHeights.clear();
+			customBandHeights.clear();
 			measuredHeightGeometry = geometry;
 			standardBodyHeight = Math.max(theme.surfaceHeight(), bandFactory.reservedStandardBandHeight(model.getTabs()) + 6)
 				+ 3 + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET;
+		}
+		// A custom provider may measure an unconstrained component much taller
+		// than its collapsed real-width representation. Its natural height is
+		// valid only at the measured viewport, unlike standard command bands.
+		if (customMeasuredWidth != getWidth()) {
+			customBandHeights.clear();
+			customMeasuredWidth = getWidth();
 		}
 	}
 
 	private void recordBandHeight(String tabId, int height) {
 		ensureHeightGeometry();
-		// Natural measurements (including custom components) remain a lower bound
-		// for this font and scale, regardless of a later width or tab change.
-		bandHeights.merge(tabId, height, Math::max);
+		// Standard command geometry is width-invariant; arbitrary custom provider
+		// measurements are not. Both remain stable across same-width refresh.
+		var measurements = customBandTabs.contains(tabId) ? customBandHeights : bandHeights;
+		measurements.merge(tabId, height, Math::max);
 	}
 
 	private void updatePreferredHeight() {
@@ -2420,7 +2435,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			return;
 		}
 		ensureHeightGeometry();
-		int maxBodyHeight = Math.max(standardBodyHeight, bandHeights.values().stream()
+		int maxBodyHeight = Math.max(standardBodyHeight, java.util.stream.Stream.concat(
+			bandHeights.values().stream(), customBandHeights.values().stream())
 			.mapToInt(Integer::intValue).max().orElse(0));
 		setPreferredSize(new Dimension(0, theme.tabHeight() + maxBodyHeight + 1));
 	}
