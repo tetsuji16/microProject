@@ -106,6 +106,7 @@ class NonworkingProjectStartTest {
             day.setWorkingHours(hours);
             calendar.setWeekDay(0, day);
             task.setWorkCalendar(calendar);
+            task.setScheduleConstraint(ConstraintType.Kind.FNLT.code(), at("2026-06-09T17:00:00Z"));
             project.recalculate();
             assertEquals(SUNDAY, task.getStart());
             assertEquals(SUNDAY + HOUR, task.getEnd());
