@@ -71,6 +71,7 @@ import com.microproject.node.Node;
 import com.microproject.util.Alert;
 import com.microproject.node.NodeFactory;
 import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.Resource;
@@ -1471,6 +1472,7 @@ public class MspImporter {
 			converter.from(mpxBaseCalendar, calendar, state);
 			if (!legacyRows.isEmpty() && !mpxBaseCalendar.isDerived()) project.getOrCreateTransientDocumentState(
 				com.microproject.exchange.LegacyAggregateCalendars.class, com.microproject.exchange.LegacyAggregateCalendars::new).add(calendar);
+			DocumentCalendars.declare(project, calendar);
 			// register into the global calendar service via the import bridge
 			state.getImportedCalendarService().addImportedCalendar(calendar, mpxBaseCalendar);
 			state.mapBaseCalendar(calendar, mpxBaseCalendar);

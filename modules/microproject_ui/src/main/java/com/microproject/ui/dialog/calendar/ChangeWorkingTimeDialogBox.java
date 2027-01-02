@@ -82,6 +82,7 @@ import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Settings;
 import com.microproject.model.calendar.CalendarExceptionImporter;
 import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.DayDescriptor;
 import com.microproject.model.calendar.InvalidCalendarException;
 import com.microproject.model.calendar.WorkRangeException;
@@ -235,15 +236,14 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 			return c;
 		}
 	}
-	private void fillInCalendarNames() {
+	void fillInCalendarNames() {
 		if (taskCopy != null) {
 			// Edit only the selected private assignment. No global bases or resource
 			// calendars can be staged in this transaction.
 			calendarType.setModel(new DefaultComboBoxModel<>(new Object[] { taskCopy }));
 			return;
 		}
-		CalendarService service = CalendarService.getInstance();
-		List<WorkingCalendar> baseCalendars = service.getBaseCalendars();
+		List<WorkingCalendar> baseCalendars = DocumentCalendars.choices(project);
 		int capacity = baseCalendars.size() + projectCalendars.size()
 				+ (documentCalendars == null ? 0 : documentCalendars.size());
 		ArrayList<WorkingCalendar> all = new ArrayList<>(capacity);
@@ -858,7 +858,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		createOkCancelButtons();
 	    newCalendar.addActionListener(new ActionListener(){
 			    public void actionPerformed(ActionEvent e){
-			    	NewBaseCalendarDialog dialog = NewBaseCalendarDialog.getInstance(owner,null);
+			    	NewBaseCalendarDialog dialog = NewBaseCalendarDialog.getInstance(owner,project);
 			    	if (dialog.doModal()) {
 			    		fillInCalendarNames();
 			    		WorkingCalendar cal = dialog.getNewCalendar();

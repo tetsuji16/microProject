@@ -41,6 +41,7 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.document.Document;
 import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.FlatUiSupport;
@@ -91,7 +92,7 @@ public final class NewBaseCalendarDialog extends AbstractDialog {
 	protected boolean bind(boolean get) {
 		CalendarService service = CalendarService.getInstance();
 		if (get) {
-			ComboBoxModel<Object> calModel = new DefaultComboBoxModel<>(service.getBaseCalendars().toArray());
+			ComboBoxModel<Object> calModel = new DefaultComboBoxModel<>(DocumentCalendars.choices(document).toArray());
 			calendarToCopy.setModel(calModel);
 		} else {
 			WorkingCalendar toCopy;

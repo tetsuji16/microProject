@@ -136,6 +136,7 @@ import com.microproject.schedule.ccpm.CriticalChainManagementSnapshot;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.dialog.ColumnDialog;
+import com.microproject.ui.dialog.util.CalendarLabels;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;
@@ -1538,7 +1539,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		var field = model.getFieldInViewColumn(column);
 		var node = model.getNode(row);
 		if (field != null && node != null && node.getNode() != null && (field.isDynamicOptions() || field.hasFilter())) {
-			return new SimpleComboBoxEditor(new DefaultComboBoxModel<>(field.getOptions(node.getNode().getImpl())));
+			var editor = new SimpleComboBoxEditor(new DefaultComboBoxModel<>(field.getOptions(model.choiceTarget(node.getNode()))));
+			if (editor.getComponent() instanceof javax.swing.JComboBox<?> choices && field.hasDynamicSelect())
+				CalendarLabels.install(choices);
+			return editor;
 		} else {
 			return super.getCellEditor(row, column);
 		}

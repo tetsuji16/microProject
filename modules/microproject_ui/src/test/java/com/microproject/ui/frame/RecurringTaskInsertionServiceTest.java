@@ -237,7 +237,7 @@ class RecurringTaskInsertionServiceTest {
 			var projectCalendar = project.getWorkCalendar();
 			RecurringTaskSpec spec = new RecurringTaskSpec("Series 2687", june3, hours2,
 				RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 2,
-				Set.of(Integer.valueOf(Calendar.MONDAY)), explicit ? Long.valueOf(night.getUniqueId()) : null);
+				Set.of(Integer.valueOf(Calendar.MONDAY)), night);
 			int before = project.getTaskList().size();
 
 			Node summaryNode = new RecurringTaskInsertionService().insertRecurringTasks(project, nodeModel, null,
@@ -345,7 +345,7 @@ class RecurringTaskInsertionServiceTest {
 		night.setName("Night series 2687");
 		var calendars = com.microproject.model.calendar.CalendarService.getInstance();
 		calendars.add(night);
-		assertSame(night, calendars.findBaseCalendar(night.getUniqueId()));
+		assertSame(night, com.microproject.model.calendar.CalendarService.findBaseCalendar(night.getName()));
 		var evening = new com.microproject.model.calendar.WorkingHours();
 		evening.setInterval(0, 18L * 3_600_000L, 22L * 3_600_000L);
 		for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
@@ -362,7 +362,7 @@ class RecurringTaskInsertionServiceTest {
 		int before = project.getTaskList().size();
 		RecurringTaskSpec spec = new RecurringTaskSpec("Missing calendar", start(2030, Calendar.JUNE, 3), 0L,
 			RecurringTaskSpec.PatternType.DAILY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 2, null,
-			Long.valueOf(Long.MAX_VALUE - 7));
+			com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance());
 		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
 			() -> new RecurringTaskInsertionService().insertRecurringTasks(project, project.getTaskModel(), null,
 				project.getUndoController().getEditSupport(), spec));

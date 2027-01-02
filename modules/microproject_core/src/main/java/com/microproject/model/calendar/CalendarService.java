@@ -743,9 +743,6 @@ public class CalendarService {
 		});
 	}
 
-	public static final Object[] allBaseCalendars() {
-		return getInstance().getBaseCalendars().toArray();
-	}
 	public static final WorkCalendar findBaseCalendar(String name) {
 		return getInstance().findBaseCalendar(name,false);
 	}
@@ -760,13 +757,6 @@ public class CalendarService {
 			name = name + PLACE_HOLDER_NAME;
 		for (WorkingCalendar current : getInstance().getBaseCalendars()) {
 			if (current!=null&&current.getName()!=null&&current.getName().equals(name))
-				return current;
-		}
-		return null;
-	}
-	public WorkCalendar findBaseCalendar(long id) {
-		for (WorkingCalendar current : getInstance().getBaseCalendars()) {
-			if (current.getUniqueId() == id)
 				return current;
 		}
 		return null;

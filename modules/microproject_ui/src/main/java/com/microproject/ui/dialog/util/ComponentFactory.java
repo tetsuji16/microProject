@@ -217,16 +217,18 @@ public class ComponentFactory {
 	// not its display name, even when another definition has the same name.
 	private static final class TaskCalendarCombo extends JComboBox<Object> {
 		private final Field field;
+		private final java.util.function.Supplier<Object> target;
 		private WorkingCalendar local;
 
-		TaskCalendarCombo(Field field) {
+		TaskCalendarCombo(Field field, java.util.function.Supplier<Object> target) {
 			this.field = field;
+			this.target = target;
 			setRenderer(new javax.swing.DefaultListCellRenderer() {
 				@Override public Component getListCellRendererComponent(javax.swing.JList<?> list,
 						Object item, int index, boolean selected, boolean focus) {
 					super.getListCellRendererComponent(list, item, index, selected, focus);
-					if (item != null && item == local)
-						setText(item + " (" + field.getName() + " #" + local.getUniqueId() + ")");
+					if (item instanceof WorkingCalendar calendar)
+						setText(calendar == local ? CalendarLabels.withUid(calendar) : CalendarLabels.label(calendar, CalendarLabels.items(list)));
 					return this;
 				}
 			});
@@ -237,7 +239,7 @@ public class ComponentFactory {
 			boolean updating = verifier != null && verifier.isUpdating();
 			if (verifier != null) verifier.setUpdating(true);
 			try {
-				var model = new DefaultComboBoxModel<Object>(field.getOptions(null));
+				var model = new DefaultComboBoxModel<Object>(field.getOptions(target.get()));
 				local = current instanceof WorkingCalendar calendar && model.getIndexOf(calendar) < 0
 					? calendar : null;
 				if (local != null) model.addElement(local);
@@ -249,11 +251,14 @@ public class ComponentFactory {
 		}
 	}
 
-	private static JComponent componentFor(final Field field, Object value, boolean readOnly) {
-		return componentFor(field, value, readOnly, null);
+	/** The object whose document supplies the choices of a list. A control can be bound to another object later. */
+	private static Object choiceTarget(ObjectRef objectRef) {
+		if (objectRef.getObject() != null || objectRef.getCollection() == null || objectRef.getCollection().isEmpty())
+			return objectRef.getObject();
+		return objectRef.getCollection().iterator().next();
 	}
 
-	private static JComponent componentFor(final Field field, Object value, boolean readOnly, Object object) {
+	private static JComponent componentFor(final Field field, Object value, boolean readOnly, ObjectRef objectRef) {
 		JComponent component = null;
 		Range range = field.getRange();
 		JTextComponent text = null;
@@ -274,9 +279,10 @@ public class ComponentFactory {
 			component = new LookupField(null);
 		} else if (field.hasOptions()) {
 			final JComboBox<Object> combo = "Field.taskCalendar".equals(field.getId())
-				? new TaskCalendarCombo(field)
-				: new JComboBox<>(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
+				? new TaskCalendarCombo(field, () -> choiceTarget(objectRef))
+				: new JComboBox<>(java.util.Objects.requireNonNullElse(field.getOptions(choiceTarget(objectRef)), new Object[0]));
 			
+			if (field.hasDynamicSelect() && !(combo instanceof TaskCalendarCombo)) CalendarLabels.install(combo);
 			combo.addActionListener(new FieldVerifier.VerifierListener());
 			component = combo;
 			// if the combo can change dynamically, need to rebuild the combo dynamically
@@ -295,7 +301,7 @@ public class ComponentFactory {
 					public void mousePressed(MouseEvent arg0) {
 						if (combo instanceof TaskCalendarCombo calendars)
 							calendars.refresh(calendars.getSelectedItem());
-						else combo.setModel(new DefaultComboBoxModel<>(field.getOptions(null)));
+						else combo.setModel(new DefaultComboBoxModel<>(field.getOptions(choiceTarget(objectRef))));
 						combo.showPopup();
 					}
 
@@ -565,7 +571,7 @@ public class ComponentFactory {
 		readOnly |= fieldReadOnly;
 		if (sometimesReadOnly)
 			readOnly = false;
-		JComponent component = componentFor(field,value,readOnly, objectRef.getObject());
+		JComponent component = componentFor(field,value,readOnly, objectRef);
 		if (!readOnly) {
 			if (component instanceof JCheckBox) { //checkboxes update immediately on clicking
 				((JCheckBox)component).addActionListener(new FieldChangeListener(field,objectRef,editContext));

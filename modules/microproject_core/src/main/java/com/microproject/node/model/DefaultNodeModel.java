@@ -1074,7 +1074,7 @@ public class DefaultNodeModel implements NodeModel {
 				throw new FieldParseException(com.microproject.i18n.Messages.getString("ResourceType.rateRepairSingleEdit"));
 			final EditSupport rateUndoSupport = support;
 			ResourceFieldMutationService.getInstance().execute(resource, rateUndoSupport,
-				() -> field.getValue(node, this, context),
+				() -> field.getRestorableValue(node, this, context),
 				() -> setFieldValueDirect(field, node, eventSource, value, context, actionType, true, rateUndoSupport, topLevelEntry), eventSource);
 			return;
 		}
@@ -1217,7 +1217,7 @@ public class DefaultNodeModel implements NodeModel {
 			field.setValue(node, this, eventSource, value, context);
 			return;
 		}
-		Object oldValue=field.getValue(node,this,context);
+		Object oldValue=field.getRestorableValue(node,this,context);
 		// A rename fills blank initials without an edit of its own (#3368).
 		ResourceImpl renamed = isUndo(actionType) && "Field.name".equals(field.getId())
 			&& node.getImpl() instanceof ResourceImpl resource ? resource : null;
@@ -1241,9 +1241,10 @@ public class DefaultNodeModel implements NodeModel {
 
 		//Undo
 		if (isUndo(actionType)) {
-			if (!changedOnlyUndo || !java.util.Objects.deepEquals(oldValue, field.getValue(node, this, context))) {
+			if (!changedOnlyUndo || !java.util.Objects.deepEquals(oldValue, field.getRestorableValue(node, this, context))) {
 				var repair = legacyRateRepair == null ? null : legacyRateRepair.completed();
-				var edit = ModelFieldEdit.create(this,field,node,eventSource,value,oldValue,context,repair);
+				Object newValue = field.hasDynamicSelect() ? field.getRestorableValue(node, this, context) : value;
+				var edit = ModelFieldEdit.create(this,field,node,eventSource,newValue,oldValue,context,repair);
 				if (repair != null && undoSupport != null) {
 					markRateRepairOwnerDirty(node.getImpl(), context);
 					undoSupport.postEdit(edit);
