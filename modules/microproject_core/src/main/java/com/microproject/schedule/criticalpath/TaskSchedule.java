@@ -757,9 +757,13 @@ public final class TaskSchedule implements Cloneable {
 		// A dependency with elapsed lag can yield a wall-clock date outside
 		// working hours. Normalize the scheduled task boundary after applying
 		// constraints and leveling, using the same calendar path as parent starts.
-		if (context.forward && begin != 0 && task.getActualStart() == 0 && !task.getPredecessorList().isEmpty()
-			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration()))
-			begin = task.getEffectiveWorkCalendar().add(begin, 0, useSooner);
+		if (context.forward && begin != 0 && task.getActualStart() == 0
+			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration())) {
+			if (!task.getPredecessorList().isEmpty())
+				begin = task.getEffectiveWorkCalendar().add(begin, 0, useSooner);
+			else
+				begin = normalizeIndependentProjectStart(context, begin);
+		}
 		
 		long remainingBegin = begin;
 		
@@ -787,6 +791,40 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	
+	/**
+	 * An authored deadline can permit an independent, unstarted automatic
+	 * leaf to start at the first working instant after a nonworking boundary.
+	 * General ASAP boundary ownership and native stored schedule dates are
+	 * a separate responsibility (#4106).
+	 * Do not reinterpret an explicitly fixed start, a historical date, a zero
+	 * point or another task's calendar. Preserve hard authored upper limits.
+	 */
+	private long normalizeIndependentProjectStart(CalculationContext context, long begin) {
+		if (begin != context.boundary || task == context.sentinel || !(task instanceof NormalTask normal)
+				|| task.isWbsParent() || task.isSummary() || task.isManuallyScheduled() || task.isInactiveTask()
+				|| task.isExternal() || task.isInSubproject() || task.isSubproject()
+				|| task.getPercentComplete() != 0D)
+			return begin;
+		// The current task model can strip elapsed bits from its raw duration
+		// during editing, while retaining the authored duration unit. Until
+		// elapsed scheduling has its own complete contract (#4316), this
+		// working-time policy must not reinterpret that entered unit.
+		if (Duration.isElapsed(Duration.setAsTimeUnit(0L, normal.getDurationDisplayUnit()))) return begin;
+		ConstraintType.Kind kind = task.getConstraintTypeKind();
+		if (kind != ConstraintType.Kind.SNLT && kind != ConstraintType.Kind.FNLT)
+			return begin;
+		long nextWorkingStart = task.getEffectiveWorkCalendar().adjustInsideCalendar(begin, false);
+		if (nextWorkingStart <= begin) return begin;
+		// Legacy calendars can disagree with the duration projection. Do not
+		// replace a boundary by an interval whose finish is not after its
+		// start, nor move an authored upper limit to make it appear feasible.
+		long nextWorkingFinish = task.calcOffsetFrom(nextWorkingStart, nextWorkingStart, true, true, true);
+		if (nextWorkingFinish <= nextWorkingStart) return begin;
+		if (kind == ConstraintType.Kind.SNLT && nextWorkingStart > task.getWindowLateStart()) return begin;
+		if (kind == ConstraintType.Kind.FNLT && nextWorkingFinish > task.getWindowLateFinish()) return begin;
+		return nextWorkingStart;
+	}
+
 	public void dump() {
 		logger.fine("Task " + task + " schedule " + type + " start " + new Date(start) + " finish " + new Date(finish));
 	}

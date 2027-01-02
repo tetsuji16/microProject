@@ -92,11 +92,8 @@ class UsageNameAndWorkGuiAcceptanceTest {
 		long intendedFinish = worker.getEnd();
 		long duration = task.getDurationMillis(), total = task.getWork(null);
 		boolean client = com.microproject.util.Environment.isClientSide(), batch = com.microproject.util.Environment.isBatchMode();
-		var calendarOption = com.microproject.options.CalendarOption.getInstance();
-		boolean showTime = calendarOption.isShowTimeInDates();
-		// The normal control enters an exact timestamp rather than a day-only value.
-		// Day-only finish admission is tracked separately in #4338.
-		calendarOption.setShowTimeInDates(true);
+		var activeCalendarOption = new java.util.concurrent.atomic.AtomicReference<com.microproject.options.CalendarOption>();
+		var oldShowTime = new java.util.concurrent.atomic.AtomicBoolean();
 		com.microproject.util.Environment.setClientSide(true);
 		com.microproject.util.Environment.setBatchMode(false);
 		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
@@ -108,6 +105,15 @@ class UsageNameAndWorkGuiAcceptanceTest {
 				click(app.robot(), screenBounds(taskTab));
 				GuiAcceptanceSupport.await(() -> onEdt(taskTab::isSelected), "Task ribbon did not activate for Paste");
 			}
+			// The GUI creates/activates the document's calendar option on opening a view.
+			// The normal control specifies a time explicitly; day-only input is #4338.
+			onEdt(() -> {
+				var option = com.microproject.options.CalendarOption.getInstance();
+				activeCalendarOption.set(option);
+				oldShowTime.set(option.isShowTimeInDates());
+				option.setShowTimeInDates(true);
+				return null;
+			});
 			var cell = onEdt(() -> {
 				var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualFinish");
 				var fields = new ArrayList<>(List.of(
@@ -211,7 +217,8 @@ class UsageNameAndWorkGuiAcceptanceTest {
 
 		} finally {
 			com.microproject.util.Alert.setPresenter(null);
-			calendarOption.setShowTimeInDates(showTime);
+			if (activeCalendarOption.get() != null)
+				activeCalendarOption.get().setShowTimeInDates(oldShowTime.get());
 			com.microproject.util.Environment.setClientSide(client);
 			com.microproject.util.Environment.setBatchMode(batch);
 		}
@@ -223,11 +230,19 @@ class UsageNameAndWorkGuiAcceptanceTest {
 	}
 
 	private static void pasteFinish(GuiProjectWindow app, boolean viaRibbon, long instant) throws Exception {
-		var format = com.microproject.options.EditOption.getInstance().getDateFormat();
-		String text = format.format(new java.util.Date(instant));
-		var parsed = com.microproject.util.YearlessDateInputParser.parse(text, format, null);
-		assertEquals(instant, parsed.getTime(), "test clipboard text must preserve the entered timestamp");
-		System.out.println("actual-finish paste text=" + text + " parsed=" + parsed.toInstant());
+		String text = onEdt(() -> {
+			assertTrue(com.microproject.options.CalendarOption.getInstance().isShowTimeInDates(),
+				"the active Usage view must use the configured date-time display");
+			var format = com.microproject.options.EditOption.getInstance().getDateFormat();
+			String entered = format.format(new java.util.Date(instant));
+			var parsed = com.microproject.util.YearlessDateInputParser.parse(entered, format, null);
+			var converted = (java.util.Date) com.microproject.field.FieldConverter.convert(entered, java.util.Date.class, null);
+			System.out.println("actual-finish paste text=" + entered + " parsed=" + parsed.toInstant()
+				+ " actual field converter=" + converted.toInstant() + " format=" + format);
+			assertEquals(instant, parsed.getTime(), "test clipboard text must preserve the entered timestamp");
+			assertEquals(instant, converted.getTime(), "the real field converter must preserve the entered timestamp");
+			return entered;
+		});
 		var clipboard = new java.awt.datatransfer.StringSelection(text);
 		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(clipboard, null);
 		if (viaRibbon)

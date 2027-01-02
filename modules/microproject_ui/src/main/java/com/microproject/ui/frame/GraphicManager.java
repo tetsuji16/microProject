@@ -1453,9 +1453,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	GanttView getActiveGanttView() {
-		if (!isActiveGanttView() || getCurrentFrame() == null)
-			return null;
-		return getCurrentFrame().getGanttView();
+		DocumentFrame frame = getCurrentFrame();
+		// Command/read paths must observe the displayed, initialized view, not create a new one.
+		if (!isGanttView(frame)) return null;
+		BaseView activeView = frame.activeCommandTopView();
+		return activeView instanceof GanttView view && frame.getGanttViewIfInitialized() == view ? view : null;
 	}
 
 	/** The chart popup and the ribbon dialog share the edit in {@link ProgressLineCommands}. */
@@ -1603,7 +1605,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	boolean isActiveGanttView() {
-		return isGanttView(getCurrentFrame());
+		return getActiveGanttView() != null;
 	}
 
 	static boolean isGanttView(DocumentFrame frame) {
