@@ -1,0 +1,67 @@
+name: QA only historical resource assignment identity
+on:
+  push:
+    branches: ['qa/4299-fixture-identity-f4de45d3']
+    paths: ['.github/workflows/qa-4299-fixture-identity.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f4de45d3b0284623ad0911b93effc28d75f90980'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact historical fixture identity, references and bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f4de45d3b0284623ad0911b93effc28d75f90980'
+          git rev-parse HEAD^{tree}
+          cat >/tmp/locale.init.gradle <<'GRADLE'
+          def lang = System.getProperty("qa.language")
+          def country = System.getProperty("qa.country")
+          gradle.projectsEvaluated {
+            gradle.rootProject.allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                inputs.property("qaLanguage", lang)
+                inputs.property("qaCountry", country)
+                doFirst {
+                  systemProperty "user.language", lang
+                  systemProperty "user.country", country
+                }
+              }
+            }
+          }
+          GRADLE
+          for pair in en:US ja:JP de:DE; do
+            lang=${pair%:*}; country=${pair#*:}
+            status=0
+            bash gradlew --init-script /tmp/locale.init.gradle -Dqa.language=$lang -Dqa.country=$country :microproject_exchange:test --rerun --tests '*MpoHistoricalFixtureTest.savedPlaceholderIdentityDoesNotEraseAmbiguousHistoricalRows' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa-$lang.log 2>&1 || status=$?
+            grep -A 5 'error:' /tmp/qa-$lang.log || true
+            tail -n 40 /tmp/qa-$lang.log
+            export QA_EXIT=$status QA_LANG=$lang QA_COUNTRY=$country
+            python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          lang=os.environ['QA_LANG']; country=os.environ['QA_COUNTRY']
+          lines=pathlib.Path('/tmp/qa-'+lang+'.log').read_text().splitlines()
+          workers=[l for l in lines if l.startswith("Starting process 'Gradle Test Executor") and 'Command:' in l]
+          assert workers and all('-Duser.language='+lang in l and '-Duser.country='+country in l for l in workers),workers
+          paths=list(pathlib.Path('modules/microproject_exchange/build/test-results/test').glob('TEST-*.xml'))
+          assert len(paths)==1,paths
+          root=ET.parse(paths[0]).getroot()
+          assert root.attrib['name'].endswith('MpoHistoricalFixtureTest'),root.attrib
+          print(lang,country,root.attrib)
+          for testcase in root.findall('testcase'):
+              for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                  print('FAIL',testcase.attrib['name'],fail.attrib.get('message'),(fail.text or '')[:1300])
+          assert int(root.attrib['tests'])==3 and all(int(root.attrib.get(k,0))==0 for k in ('failures','errors','skipped'))
+          assert int(os.environ['QA_EXIT'])==0
+          PY
+          done
