@@ -153,17 +153,20 @@ class TeamPlannerCanvasTest {
 	}
 
 
-	/** Earlier versions saved the unassigned placeholder as a resource; it must not become a second row (#3113). */
+	/** Issue #4251: a real resource with the unassigned row's name keeps its own row; saved old-file copies are tracked separately. */
 	@Test
-	void unassignedWorkHasOneRowAndTheTooltipIsTranslated() throws Exception {
+	void sameNameRealResourceIsKeptAsItsOwnRowAndTheTooltipIsTranslated() throws Exception {
 		Fixture fixture = fixture();
 		String unassigned = Messages.getString("Text.Unassigned");
 		int before = canvas(fixture).rows().size();
-		fixture.project.getResourcePool().newResourceInstance().setName(unassigned);
+		ResourceImpl sameName = fixture.project.getResourcePool().newResourceInstance();
+		sameName.setName(unassigned);
 		fixture.project.getResourcePool().newResourceInstance().setName("Tester");
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
-		assertEquals(before + 1, canvas.rows().size());
-		assertEquals(1, canvas.rows().stream().map(TeamPlannerService::displayName).filter(unassigned::equals).count());
+		assertEquals(before + 2, canvas.rows().size());
+		assertTrue(canvas.rows().contains(sameName), "the real resource named like the unassigned row must keep its row");
+		assertTrue(canvas.rows().contains(ResourceImpl.getUnassignedInstance()));
+		assertEquals(2, canvas.rows().stream().map(TeamPlannerService::displayName).filter(unassigned::equals).count());
 
 		String tooltip = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, findBar(canvas, "Planned work")));
 		assertTrue(tooltip.contains(UsabilityStrings.text("team.tip.project") + " team-planner-canvas"), tooltip);
