@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 114d2f6a37252356d114aa8eeaf90fa4254d58f6
+          ref: c62f48cebe556e5fed04e07ae42a6c44121a40c5
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -36,25 +36,9 @@ jobs:
           test "$(git hash-object --no-filters "$d/CJK.otf")" = f56224957fb13a81b4c14bac34f2f058a017f9fb
           if [ "$RUNNER_OS" = Windows ]; then d=$(cygpath -m "$d"); fi
           printf 'JAVA_TOOL_OPTIONS=-Dmicroproject.date.testFontFile="%s/JP.otf" -Dmicroproject.date.testFontFile2="%s/CJK.otf"\n' "$d" "$d" >> "$GITHUB_ENV"
-      - name: Baseline with new test only
-        run: |
-          test "$(git rev-parse HEAD)" = 114d2f6a37252356d114aa8eeaf90fa4254d58f6
-          python scripts/resolve_dependencies.py
-          set +e
-          bash gradlew :microproject_ui:test --tests '*CellTextPositionTest.editingNameCellsKeepsTextAndOutlineStableAcrossFontsAndRowHeights' --max-workers=1 --console=plain -PtestTimeZone=UTC > "$RUNNER_TEMP/date-evidence/RED.log" 2>&1
-          rc=$?
-          set -e
-          cat "$RUNNER_TEMP/date-evidence/RED.log"
-          cp modules/microproject_ui/build/test-results/test/*CellTextPositionTest.xml "$RUNNER_TEMP/date-evidence/RED.xml"
-          echo "$rc" > "$RUNNER_TEMP/date-evidence/RED.status"
-          python -c 'import os,xml.etree.ElementTree as E; r=E.parse(os.path.join(os.environ["RUNNER_TEMP"],"date-evidence","RED.xml")).getroot(); print(r.attrib); print(r.findtext("system-out")); print([x.attrib for x in r.iter("failure")]); assert r.get("tests")=="1" and r.get("skipped")=="0"'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 45f2bab729ce2eddbbe1197141074c807d4cff18
-          persist-credentials: false
       - name: Candidate all text geometry tests
         run: |
-          test "$(git rev-parse HEAD)" = 45f2bab729ce2eddbbe1197141074c807d4cff18
+          test "$(git rev-parse HEAD)" = c62f48cebe556e5fed04e07ae42a6c44121a40c5
           python scripts/resolve_dependencies.py
           set +e
           bash gradlew :microproject_ui:test --tests '*CellTextPositionTest' --max-workers=1 --console=plain -PtestTimeZone=UTC > "$RUNNER_TEMP/date-evidence/GREEN.log" 2>&1
@@ -64,8 +48,37 @@ jobs:
           cp modules/microproject_ui/build/test-results/test/*CellTextPositionTest.xml "$RUNNER_TEMP/date-evidence/GREEN.xml"
           python -c 'import os,xml.etree.ElementTree as E; r=E.parse(os.path.join(os.environ["RUNNER_TEMP"],"date-evidence","GREEN.xml")).getroot(); print(r.attrib); print(r.findtext("system-out")); print([x.attrib for x in r.iter("failure")]); assert (r.findtext("system-out") or "").count("date-baseline ")==32; assert (r.findtext("system-out") or "").count("name-baseline ")==16; assert r.get("tests")=="4" and r.get("skipped")=="0" and r.get("failures")=="0" and r.get("errors")=="0"'
           test "$rc" = 0
+      - name: Actual wrapped name edit and selection journeys (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'installDist failed' }
+          $evidence=Join-Path $env:RUNNER_TEMP 'date-evidence'
+          $tests=@(
+            @{Name='wrapped-edit'; Filter='com.microproject.ui.frame.WrapTextFocusGuiAcceptanceTest.nameTailAndGanttHitStayVisibleAcrossMouseAndKeyboardSelection'},
+            @{Name='wrapped-layout'; Filter='com.microproject.ui.frame.CellWrapGuiAcceptanceTest.taskSheetWrapTextAndGanttGeometryRoundTrip'}
+          )
+          foreach ($entry in $tests) {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $entry.Filter -Locale ja -Scale '1.0'
+            $rc=$LASTEXITCODE
+            $dest=Join-Path $evidence $entry.Name
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Copy-Item modules/microproject_ui/build/test-results/guiTest/*.xml $dest
+            $count=0
+            foreach ($f in Get-ChildItem $dest -Filter '*.xml') {
+              [xml]$xml=Get-Content -LiteralPath $f.FullName -Raw
+              $suite=$xml.testsuite
+              Write-Host "$($entry.Name): $($suite.name) tests=$($suite.tests) failures=$($suite.failures) errors=$($suite.errors) skips=$($suite.skipped)"
+              if ([int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0 -or [int]$suite.skipped -ne 0) { throw 'non-pass' }
+              $count += [int]$suite.tests
+            }
+            if ($count -ne 1 -or $rc -ne 0) { throw "unexpected result: $count, exit $rc" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: name-editor-evidence-${{ runner.os }}
-          path: ${{ runner.temp }}/date-evidence
+          path: |
+            ${{ runner.temp }}/date-evidence
+            modules/microproject_ui/build/reports/guiTest-artifacts
