@@ -154,6 +154,11 @@ class InformationDialogLabelsGuiAcceptanceTest {
 		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-diagnostic-" + language);
 		SwingUtilities.invokeAndWait(() -> {
 			JPanel fields = generalFields();
+			var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, fields);
+			System.out.println("RTL-DIAG " + language + " dialog=" + dialog.getBounds() + " form=" + fields.getBounds()
+				+ " preferred=" + fields.getPreferredSize() + " visible=" + fields.getVisibleRect()
+				+ " extent=" + viewport.getExtentSize() + " labels=" + formLabels(fields).size()
+				+ " fields=" + fieldControls(fields).size());
 			boolean leftToRight = ComponentOrientation.getOrientation(Locale.forLanguageTag(language)).isLeftToRight();
 			assertEquals(leftToRight, fields.getComponentOrientation().isLeftToRight(), language);
 			assertTrue(formLabels(fields).size() >= 11, "labels: " + labelPlaces(fields));
@@ -164,9 +169,8 @@ class InformationDialogLabelsGuiAcceptanceTest {
 				.map(field -> describeField(fields, field)).toList(), language + ": input/value controls cut off by the edge of the dialog");
 			assertTrue(com.microproject.ui.shell.WindowBoundsSupport.usableWorkArea(dialog).contains(dialog.getBounds()),
 				"packed dialog must fit within the monitor work area: " + dialog.getBounds());
-			System.out.println("RTL-DIAG " + language + " dialog=" + dialog.getBounds() + " form=" + fields.getBounds()
-				+ " visible=" + fields.getVisibleRect() + " labels=" + formLabels(fields).size()
-				+ " fields=" + fieldControls(fields).size());
+			assertTrue(viewport.getExtentSize().width >= fields.getPreferredSize().width,
+				"normal dialog should fit this form on the test monitor, not rely on scrolling: " + fields.getPreferredSize());
 		});
 		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-" + language);
 	}

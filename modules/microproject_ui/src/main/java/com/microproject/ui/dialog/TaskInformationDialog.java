@@ -166,7 +166,7 @@ public class TaskInformationDialog extends InformationDialog {
 		// Keep the dialog within a normal desktop viewport.  Every tab receives a
 		// real scroll viewport, so locale/DPI-specific preferred heights do not
 		// overlap controls or push the dialog beyond the screen.
-		FormLayout layout = new FormLayout("430dlu:grow", "fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("max(430dlu;pref):grow", "fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
@@ -196,32 +196,35 @@ public class TaskInformationDialog extends InformationDialog {
 	private JComponent scrollableTab(JComponent contents) {
 		JScrollPane scrollPane;
 		JComponent viewportContent;
-		boolean wrapsForm = !(contents instanceof JScrollPane);
 		if (contents instanceof JScrollPane existingScrollPane) {
 			scrollPane = existingScrollPane;
 			viewportContent = existingScrollPane.getViewport().getView() instanceof JComponent view ? view : contents;
 		} else {
 			scrollPane = new JScrollPane(contents,
-					JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+					JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
+				@Override public Dimension getPreferredSize() {
+					Dimension preferred = super.getPreferredSize();
+					if (getViewport() == null || getVerticalScrollBar() == null) return preferred;
+					// The view's actual styled/font metrics are known when its parent
+					// lays out, not when the tab is first constructed.
+					Component view = getViewport().getView();
+					if (view == null) return preferred;
+					Insets border = getInsets();
+					int contentWidth = view.getPreferredSize().width + border.left + border.right
+						+ getVerticalScrollBar().getPreferredSize().width;
+					return new Dimension(preferredFormViewportWidth(contentWidth, preferred.height,
+						GraphicsEnvironment.isHeadless() ? null : DialogSizing.usableBounds(owner, TaskInformationDialog.this)),
+						preferred.height);
+				}
+			};
 			scrollPane.setBorder(null);
 			viewportContent = contents;
 		}
 		// Use the available monitor height without letting this form make the
 		// dialog taller than the desktop. The complete form remains scrollable.
 		int viewportHeight = preferredViewportHeight(viewportContent);
-		int viewportWidth = 700;
-		if (wrapsForm) {
-			// A locale's preferred form may be wider than 700 logical pixels.
-			// Include the vertical scrollbar even when it is initially hidden:
-			// switching tabs or resizing must not take away the end of a field.
-			Insets border = scrollPane.getInsets();
-			int contentWidth = viewportContent.getPreferredSize().width + border.left + border.right
-				+ scrollPane.getVerticalScrollBar().getPreferredSize().width;
-			viewportWidth = preferredFormViewportWidth(contentWidth, viewportHeight,
-				GraphicsEnvironment.isHeadless() ? null : DialogSizing.usableBounds(owner, this));
-		}
-		scrollPane.setPreferredSize(new Dimension(viewportWidth, viewportHeight));
-		scrollPane.setMinimumSize(new Dimension(Math.min(480, viewportWidth), Math.min(300, viewportHeight)));
+		scrollPane.setPreferredSize(new Dimension(700, viewportHeight));
+		scrollPane.setMinimumSize(new Dimension(480, Math.min(300, viewportHeight)));
 		return scrollPane;
 	}
 

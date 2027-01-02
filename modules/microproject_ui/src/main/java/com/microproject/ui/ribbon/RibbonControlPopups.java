@@ -671,7 +671,9 @@ final class RibbonControlPopups {
 				popup.remove(component);
 			}
 		}
-		List<String> choices = source == null ? List.of() : new ArrayList<>(source.choices(commandId));
+		if (source == null) return;
+		var snapshot = source.choiceSnapshot(commandId);
+		List<String> choices = snapshot.labels();
 		if (choices.isEmpty()) {
 			return;
 		}
@@ -684,7 +686,7 @@ final class RibbonControlPopups {
 			item.putClientProperty(CHOICE_PROPERTY, Boolean.TRUE);
 			item.setName(popup.getName() + ".choice." + index);
 			item.addActionListener(event -> {
-				source.select(commandId, choice);
+				snapshot.choose().accept(choice);
 				refresh.run();
 			});
 			DocumentFocusReturn.watchChoice(item);

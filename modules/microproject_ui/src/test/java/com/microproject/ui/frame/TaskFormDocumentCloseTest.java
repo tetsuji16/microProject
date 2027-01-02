@@ -626,6 +626,12 @@ class TaskFormDocumentCloseTest {
 				manager.closeProject(fx.project);
 			});
 			awaitClosed(fx);
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertNull(manager.getCurrentFrame());
+				GanttCommandLifetimeTest.assertZoomUnavailable(manager);
+				assertNull(manager.getActiveGanttView());
+				assertNull(new RibbonDropDownLists(manager).currentValue(GraphicManager.RIBBON_TIMESCALE_ID));
+			});
 			assertEquals(1, manager.asked.size());
 			assertEquals("Before", fx.task(0).getName(), "a discarded draft must not reach the task");
 			assertEquals(List.of(), alerts.questions, "a draft is not a change of the project");
