@@ -64,7 +64,26 @@ class Mpp14TaskCalendarTest {
         // silently returns OLE bytes even though MPXJ prunes this calendar.
         var stream = new ByteArrayOutputStream();
         stream.write(original);
-        var failure = assertThrows(IOException.class, () -> writer.write(project, stream));
+        IOException failure = null;
+        try {
+            writer.write(project, stream);
+        } catch (IOException ex) {
+            failure = ex;
+        }
+        if (failure == null) {
+            // Read the actual bytes accepted by the old writer, excluding the
+            // pre-existing stream prefix, to distinguish silent loss from another error.
+            byte[] appended = java.util.Arrays.copyOfRange(stream.toByteArray(), original.length, stream.size());
+            var reopened = new MPPReader().read(new ByteArrayInputStream(appended));
+            assertEquals(List.of(), reopened.getIgnoredErrors());
+            var lost = reopened.getTaskByUniqueID(task.getUniqueID());
+            assertNotNull(lost, "the task itself remains");
+            System.out.println("B4254 direct MPP read: source calendar=" + calendar.getUniqueID()
+                + " destination stored UID=" + lost.getCalendarUniqueID() + " resolved=" + lost.getCalendar());
+            assertNull(lost.getCalendar(), "this fixture witnesses MPXJ pruning a non-resource derived calendar");
+            fail("writer silently emitted a task whose calendar cannot resolve");
+        }
+        assertNotNull(failure);
         assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar"), failure.getMessage());
         var fileFailure = assertThrows(IOException.class, () -> writer.write(project, absent.toFile()));
         assertTrue(fileFailure.getMessage().contains("task " + task.getUniqueID() + " calendar"), fileFailure.getMessage());
