@@ -151,6 +151,7 @@ public final class SharedResourcePoolService {
 			.captured(Project.class);
 		var snapshot = SharedPoolSnapshot.capture(sharer, poolProject, sharerPool, pool, affectedProjects);
 		ResolutionTransaction transaction = RESOLUTION_TRANSACTION.get();
+		if (transaction != null) transaction.requireRestorable();
 		var persistence = transaction == null ? new ProjectMutationState.PersistenceReservation() : transaction.persistence;
 		try {
 			persistence.reserve(affectedProjects.stream().map(Project::getMutationState).toList());
@@ -166,7 +167,9 @@ public final class SharedResourcePoolService {
 							snapshot.restore();
 							ProjectMutationState.rollback(coordinatorCheckpoint);
 						} catch (RuntimeException | Error rollbackFailure) {
-							failure.addSuppressed(rollbackFailure);
+							Throwable primary = Project.reportFailedModelRestore(affectedProjects, failure, rollbackFailure);
+							if (transaction != null && transaction.failedRestore == null) transaction.failedRestore = primary;
+							if (com.microproject.transaction.RestorationFailure.isFatal(primary)) throw (Error) primary;
 						}
 						throw failure;
 					}
@@ -248,12 +251,18 @@ public final class SharedResourcePoolService {
 		private final List<SharedPoolSnapshot> snapshots = new ArrayList<>();
 		private final ProjectMutationState.PersistenceReservation persistence = new ProjectMutationState.PersistenceReservation();
 		private final Map<Project, DirtyRollback> rollback = new IdentityHashMap<>();
+		private Throwable failedRestore;
 
 		// Keep the first dirty state, but never undo an edit between two resolutions.
 		private record DirtyRollback(Project.DirtyState initial, long expectedRevision, boolean edited) {
 			DirtyRollback afterResolution(ProjectCheckpoint before, long revision) {
 				return new DirtyRollback(initial, revision, edited || expectedRevision != before.revision());
 			}
+		}
+
+		void requireRestorable() {
+			if (failedRestore instanceof Error error) throw error;
+			if (failedRestore instanceof RuntimeException failure) throw failure;
 		}
 
 		void record(SharedPoolSnapshot snapshot) {
@@ -284,11 +293,29 @@ public final class SharedResourcePoolService {
 		private boolean committed;
 		private boolean closed;
 		private ResolutionScope(ResolutionTransaction transaction) { this.transaction = transaction; }
-		public void commit() { complete = true; committed = true; }
-		public void rollback() {
-			committed = false;
-			transaction.persistence.apply(transaction::restore);
+		public void commit() {
+			transaction.requireRestorable();
 			complete = true;
+			committed = true;
+		}
+		public void rollback() {
+			if (complete && !committed) return;
+			committed = false;
+			// Even a failed restoration is final: close must never retry it.
+			complete = true;
+			if (com.microproject.transaction.RestorationFailure.isFatal(transaction.failedRestore)) {
+				// The failing share already threw this fatal object. Protect owners of earlier
+				// resolutions without attempting any more model restoration.
+				Project.reportFailedModelRestore(transaction.rollback.keySet(), transaction.failedRestore, transaction.failedRestore);
+				return;
+			}
+			try { transaction.persistence.apply(transaction::restore); }
+			catch (RuntimeException | Error failure) {
+				Throwable primary = Project.reportFailedModelRestore(transaction.rollback.keySet(), failure, failure);
+				transaction.failedRestore = primary;
+				if (primary instanceof Error error) throw error;
+				throw (RuntimeException) primary;
+			}
 		}
 		@Override public void close() {
 			if (closed) return;
