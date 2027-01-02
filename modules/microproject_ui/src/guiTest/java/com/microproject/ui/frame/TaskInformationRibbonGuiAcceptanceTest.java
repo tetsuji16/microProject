@@ -3882,10 +3882,49 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		showGantt(robot);
 		assertUpperRowsVisible("second document, Gantt", otherChosen);
 
+		// The platform cascades new windows, so the second one can lie over the first title bar. Put it there every
+		// time: a click at the first window's corner alone would then reach the second window (#4258).
+		MainRibbonFrame second = window;
+		DocumentFrame secondFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> second.setLocation(first.getLocation()));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> second.getLocationOnScreen().equals(first.getLocationOnScreen())
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == second
+				&& manager.getCurrentFrame() == secondFrame),
+			"the second window did not cover the first title bar and remain active");
+		Rectangle firstBounds = boundsOnScreen(first);
+		Rectangle secondBounds = boundsOnScreen(second);
+		Point oldClick = new Point(firstBounds.x + Math.min(40, firstBounds.width / 2), firstBounds.y + 12);
+		assertTrue(secondBounds.contains(oldClick), "the old activation click must be covered by the second window");
+		// Positive control: reproduce the old, blind Robot activation under the actual overlap.
+		// Clicking the occluding window should leave its document active, not activate the hidden one.
+		activateWindow(robot, first);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> manager.getCurrentFrame() == secondFrame
+				&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == second),
+			"the covered click did not leave the second document active");
+		Point actualOldClick = java.awt.MouseInfo.getPointerInfo().getLocation();
+		assertTrue(Math.abs(actualOldClick.x - oldClick.x) <= 1 && Math.abs(actualOldClick.y - oldClick.y) <= 1,
+			"the old Robot activation click must reach the expected screen position");
+		System.out.println("#4258 old covered click " + oldClick + ", pointer=" + actualOldClick
+			+ ", first=" + firstBounds + ", second=" + secondBounds + ", active=second");
+		GuiAcceptanceSupport.awaitMultiClickIntervalSince(robot, System.nanoTime());
 		window = first;
-		activateWindow(robot, window);
-		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getProject() == project,
-			"the first document did not become active again");
+		try {
+			GuiAcceptanceSupport.activateAndAwaitRenderedWindow(first, first.getContentPane(), robot, false,
+				"first document after using the second");
+			GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> manager.getCurrentFrame() == frame
+					&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == first),
+				"the first document did not become active again");
+		} catch (AssertionError failure) {
+			DocumentFrame current = manager.getCurrentFrame();
+			java.awt.PointerInfo pointer = java.awt.MouseInfo.getPointerInfo();
+			throw new AssertionError(failure.getMessage() + "; first bounds=" + first.getBounds()
+				+ ", second bounds=" + second.getBounds() + ", active window="
+				+ KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()
+				+ ", current document window=" + (current == null ? null : SwingUtilities.getWindowAncestor(current))
+				+ ", pointer=" + (pointer == null ? null : pointer.getLocation()), failure);
+		}
+		System.out.println("#4258 semantic caption click pointer=" + java.awt.MouseInfo.getPointerInfo().getLocation()
+			+ ", active=first, expected document confirmed");
 		assertUpperRowsVisible("first document after using the second", chosen);
 		showResourceSheet(robot);
 		assertUpperRowsVisible("first document, Resource Sheet", chosen);

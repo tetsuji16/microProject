@@ -34,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import com.microproject.datatype.Duration;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
@@ -119,6 +120,45 @@ class MpoPlanGenerationsRoundTripTest {
 		assertEquals(archivedOnly.archived().size(), PlanGenerations.read(cleared).archived().size());
 		assertEquals(archivedOnly.archived().stream().map(value -> value.plan().id()).toList(),
 			PlanGenerations.read(cleared).archived().stream().map(value -> value.plan().id()).toList());
+	}
+
+	@Test
+	void theAppliedChainAndItsResourceEdgeAreTheSameAfterSaveAndReload() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("applied-chain-round-trip", undo);
+		Project source = Project.createProject(pool, undo);
+		source.initialize(false, false);
+		source.setLocal(true);
+		source.setStart(MONDAY);
+		source.setStartConstraint(MONDAY);
+		var engineer = pool.newResourceInstance();
+		engineer.setName("Engineer");
+		NormalTask[] tasks = new NormalTask[3];
+		for (int i = 0; i < tasks.length; i++) {
+			tasks[i] = (NormalTask) source.createLocalTaskNode(null).getImpl();
+			tasks[i].setName(List.of("First", "Second", "Third").get(i));
+			tasks[i].setDuration(Duration.millis((i == 0 ? 32L : 8L) * HOUR));
+		}
+		tasks[0].setPriority(900);
+		AssignmentService.getInstance().newAssignment(tasks[0], engineer, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(tasks[1], engineer, 1D, 0L, this);
+		DependencyService.getInstance().newDependency(tasks[1], tasks[2], DependencyType.FS, 0L, this);
+		source.recalculate();
+		source = opened.open(source);
+		var ccpm = new CriticalChainService();
+		ccpm.settings(source).setEnabled(true);
+		ccpm.apply(source, null);
+
+		Path file = directory.resolve("applied-chain.mpo");
+		save(source, file);
+		Project loaded = open(file);
+		var analysis = new CriticalChainService().analysis(loaded);
+		long first = named(loaded, "First").getUniqueId();
+		long second = named(loaded, "Second").getUniqueId();
+		assertEquals(List.of(first, second, named(loaded, "Third").getUniqueId()), analysis.criticalTaskIds());
+		assertEquals(Map.of(second, List.of(first)), analysis.resourcePredecessors());
+		assertEquals(24L * HOUR, analysis.projectBuffer().plannedMillis());
+		assertEquals(0L, analysis.projectBuffer().consumedMillis());
 	}
 
 	@ParameterizedTest(name = "legacy CCPM fixture opens without invented plan history: {0}")

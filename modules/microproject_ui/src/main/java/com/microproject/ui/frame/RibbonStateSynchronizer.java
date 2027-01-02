@@ -253,7 +253,7 @@ final class RibbonStateSynchronizer {
 		DocumentFrame frame = manager.getCurrentFrame();
 		menu().setActionEnabled(ACTION_ZOOM_IN,frame != null && frame.canZoomIn());
 		menu().setActionEnabled(ACTION_ZOOM_OUT,frame != null && frame.canZoomOut());
-		BaseView activeView = frame == null ? null : frame.getActiveTopView();
+		BaseView activeView = frame == null ? null : frame.activeCommandTopView();
 		boolean canZoomSelection = activeView instanceof UsageDetailView usageView
 				? usageView.canZoomToSelectedTasks()
 				: activeView instanceof GanttView ganttView && ganttView.canZoomToSelectedTasks();
