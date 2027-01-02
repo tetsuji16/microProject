@@ -283,9 +283,9 @@ public final class CriticalChainService {
 
 	/** Reconstructs active-generation buffer history using actual date fields only. */
 	public CriticalChainReplay.Replay reconstructHistory(Project project) {
-		if (project == null) return new CriticalChainReplay.Replay(List.of(), "Project is missing");
+		if (project == null) return new CriticalChainReplay.Replay(List.of(), "Project is missing", null);
 		PlanGenerations.Plan active = PlanGenerations.read(project).active();
-		if (active == null) return new CriticalChainReplay.Replay(List.of(), "No active CCPM plan generation");
+		if (active == null) return new CriticalChainReplay.Replay(List.of(), "No active CCPM plan generation", null);
 		return CriticalChainReplay.replay(active, PlanGenerations.captureActuals(project, active));
 	}
 

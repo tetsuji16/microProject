@@ -11,7 +11,9 @@ final class CcpmTrendStrings {
 	private CcpmTrendStrings() { }
 
 	static String text(String key) {
-		return ResourceBundle.getBundle("com.microproject.ui.view.views.CcpmTrend").getString(key);
+		ResourceBundle bundle = ResourceBundle.getBundle("com.microproject.ui.view.views.CcpmTrend");
+		// A cause added in the core before its text still reads as a sentence.
+		return bundle.getString(key.startsWith("missing.") && !bundle.containsKey(key) ? "missing.OTHER" : key);
 	}
 
 	static char mnemonic(String key) {

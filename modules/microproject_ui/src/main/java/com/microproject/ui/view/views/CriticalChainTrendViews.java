@@ -38,6 +38,7 @@ import javax.swing.table.DefaultTableModel;
 
 import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
+import com.microproject.schedule.ccpm.CriticalChainReplay;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainTrend;
 import com.microproject.schedule.ccpm.CriticalChainTrend.Sample;
@@ -55,6 +56,8 @@ public final class CriticalChainTrendViews extends JPanel {
 	private final JComboBox<CriticalChainTrend.Generation> generations = new JComboBox<>();
 	private final JComboBox<String> period = new JComboBox<>();
 	private final JComboBox<String> unit = new JComboBox<>();
+	/** Why the whole reconstruction of the chosen generation is incomplete, if it is. */
+	private final JLabel incomplete = new JLabel();
 	private final List<View> views = new ArrayList<>();
 	private Consumer<List<Long>> taskSelectionListener = ignored -> { };
 	private Runnable tabListener = () -> { };
@@ -178,10 +181,17 @@ public final class CriticalChainTrendViews extends JPanel {
 		JPanel choice = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
 		choice.add(labelled("generation", generations));
 		choice.add(generations);
-		add(choice, BorderLayout.NORTH);
+		incomplete.setName("ccpm.trend.incomplete");
+		incomplete.setMinimumSize(new java.awt.Dimension(0, 0));
+		incomplete.setVisible(false);
+		JPanel top = new JPanel(new BorderLayout());
+		top.add(choice, BorderLayout.NORTH);
+		top.add(incomplete, BorderLayout.SOUTH);
+		add(top, BorderLayout.NORTH);
 		add(tabs, BorderLayout.CENTER);
 		tabs.addChangeListener(event -> {
 			generations.setEnabled(!showingRecorded());
+			showIncomplete();
 			tabListener.run();
 		});
 		generations.setEnabled(false);
@@ -256,6 +266,21 @@ public final class CriticalChainTrendViews extends JPanel {
 			view.selectRow(selected);
 			view.chart.select(selected != null && rows.contains(selected) ? selected : null);
 		}
+		showIncomplete();
+	}
+
+	private void showIncomplete() {
+		boolean show = !showingRecorded() && trend != null && trend.missing() != null;
+		String text = show ? missingText(trend.missing()) : "";
+		incomplete.setText(text);
+		incomplete.setToolTipText(show ? text : null);
+		incomplete.setVisible(show);
+	}
+
+	private static String missingText(CriticalChainReplay.Missing missing) {
+		String text = CcpmTrendStrings.text("missing." + missing.reason().name());
+		if (missing.taskId() != null) text += " (#" + missing.taskId() + ")";
+		return MessageFormat.format(CcpmTrendStrings.text("note.missing"), text);
 	}
 
 	private void notifyTasks(Sample sample) {
@@ -325,9 +350,8 @@ public final class CriticalChainTrendViews extends JPanel {
 			notes.add(MessageFormat.format(CcpmTrendStrings.text("note.overrun"), amount(sample.overrunMillis())));
 		if (sample.otherBaseline()) notes.add(CcpmTrendStrings.text("note.otherBaseline"));
 		if (sample.basis() == CriticalChainTrend.Basis.RETRACTED)
-			notes.add(MessageFormat.format(CcpmTrendStrings.text("note.retracted"), sample.reason()));
-		else if (sample.reason() != null)
-			notes.add(MessageFormat.format(CcpmTrendStrings.text("note.missing"), sample.reason()));
+			notes.add(MessageFormat.format(CcpmTrendStrings.text("note.retracted"), sample.retractionReason()));
+		else if (sample.missing() != null) notes.add(missingText(sample.missing()));
 		return String.join("; ", notes);
 	}
 }

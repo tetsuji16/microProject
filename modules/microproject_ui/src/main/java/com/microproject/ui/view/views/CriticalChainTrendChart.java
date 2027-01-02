@@ -201,7 +201,7 @@ final class CriticalChainTrendChart extends JPanel {
 	}
 
 	/** The plotted value: remaining working days (negative on overrun) or the consumption rate. */
-	private Double value(Sample sample) {
+	Double value(Sample sample) {
 		if (!remainingDays || mode != Mode.DATE) return sample.ratePercent();
 		if (sample.remainingMillis() == null) return null;
 		long overrun = sample.overrunMillis() == null ? 0L : sample.overrunMillis();
@@ -323,7 +323,10 @@ final class CriticalChainTrendChart extends JPanel {
 			// The zone is named, so its colour is not the only signal.
 			String name = com.microproject.ui.dialog.UsabilityStrings.text(names[i]);
 			int labelY = (y(lines[i][0] + lines[i][1] * 100D, height) + y(lines[i + 1][0] + lines[i + 1][1] * 100D, height)) / 2;
-			g.drawString(name, x(100D, width) - g.getFontMetrics().stringWidth(name) - 6, labelY + 4);
+			// The top zone is only a sliver at the right, so its name sits where it is tall.
+			boolean topZone = i == zones.length - 1;
+			g.drawString(name, topZone ? LEFT + 8 : x(100D, width) - g.getFontMetrics().stringWidth(name) - 6,
+				topZone ? y(top(), height) + g.getFontMetrics().getAscent() + 3 : labelY + 4);
 		}
 		paintRateAxis(g);
 		for (int value = 0; value <= 100; value += 20) {

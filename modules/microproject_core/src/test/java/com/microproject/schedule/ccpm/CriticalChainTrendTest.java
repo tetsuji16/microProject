@@ -92,7 +92,21 @@ class CriticalChainTrendTest {
 		assertNull(observed.get(1).consumedMillis(), "days of another baseline are unknown");
 		assertEquals(CriticalChainTrend.Basis.RETRACTED, observed.get(2).basis());
 		assertNull(observed.get(2).ratePercent());
-		assertEquals("wrong day", observed.get(2).reason());
+		assertEquals("wrong day", observed.get(2).retractionReason());
+	}
+
+	@Test
+	void aMissingMeasurementCarriesItsCauseAsACode() {
+		var broken = actuals();
+		broken.put(3L, actual(START + 9 * DAY, START + 5 * DAY));
+
+		var trend = CriticalChainTrend.build(new PlanGenerations.Archive(plan, broken, List.of(), List.of()),
+			false, null, Instant.ofEpochMilli(START), DAY, ZoneOffset.UTC);
+
+		var missing = trend.reconstructed().get(2);
+		assertNull(missing.ratePercent());
+		assertEquals(new CriticalChainReplay.Missing(CriticalChainReplay.Reason.INVALID_ACTUAL_DATES, 3L),
+			missing.missing());
 	}
 
 	@Test

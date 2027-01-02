@@ -45,9 +45,14 @@ import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainTrendViewsTest {
-	/** One working day of the application's duration unit; the fixture calendar never stops. */
+	/** One working day of the application's duration unit; the fixture calendar works that long every day. */
 	private static final long UNIT = CalendarOption.getInstance().getMillisPerDay();
 	private static final long START = Instant.parse("2030-06-03T00:00:00Z").toEpochMilli();
+
+	/** The end of the n-th working day, so each completion falls on its own date. */
+	private static long at(int day) {
+		return day == 0 ? START : START + (day - 1) * 86_400_000L + UNIT;
+	}
 
 	@Test
 	void allThreeViewsShowTheSameConsumptionAndRecovery() throws Exception {
@@ -67,6 +72,72 @@ class CriticalChainTrendViewsTest {
 			assertEquals(7, dates.getRowCount(), "an observation and a retraction follow the reconstruction");
 			assertTrue(dates.getValueAt(6, 7).toString().contains("wrong day"));
 		});
+	}
+
+	@Test
+	void byDateInDaysPlotsTheRemainingBuffer() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
+			((JComboBox<?>) find(views, "ccpm.trend.unit")).setSelectedIndex(1);
+			chart.setSize(600, 300);
+			var trend = com.microproject.schedule.ccpm.CriticalChainTrend.of(project,
+				com.microproject.schedule.ccpm.CriticalChainTrend.generations(project).getFirst().id(), null,
+				Instant.now(), UNIT, java.time.ZoneId.systemDefault());
+
+			assertEquals(List.of(5D, 4D, 3D, 2D, 4D), trend.reconstructed().stream().map(chart::value).toList());
+			for (var sample : trend.reconstructed())
+				assertTrue(chart.pointFor(sample) != null, "every day value is drawn");
+			assertTrue(chart.pointFor(trend.reconstructed().get(3)).y > chart.pointFor(trend.reconstructed().get(4)).y,
+				"recovered days raise the line");
+		});
+	}
+
+	@Test
+	void aMissingMeasurementLeavesAGapAndShowsItsReason() throws Exception {
+		Project project = project();
+		var archive = PlanGenerations.read(project).archived().getFirst();
+		var actuals = new LinkedHashMap<>(archive.actuals());
+		actuals.put(3L, new PlanGenerations.Actual(at(9), at(5)));
+		new PlanGenerations(null, List.of(new PlanGenerations.Archive(archive.plan(), actuals, List.of(), List.of())))
+			.restore(project);
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
+			chart.setSize(600, 300);
+			var trend = com.microproject.schedule.ccpm.CriticalChainTrend.of(project, archive.plan().id(), null,
+				Instant.now(), UNIT, java.time.ZoneId.systemDefault());
+			var measured = trend.reconstructed().get(1);
+			var missing = trend.reconstructed().get(2);
+
+			assertTrue(chart.pointFor(measured) != null);
+			assertTrue(chart.pointFor(missing) == null, "a missing value has no mark");
+			assertTrue(trend.buckets(com.microproject.schedule.ccpm.CriticalChainTrend.Period.DAY,
+				java.time.DayOfWeek.MONDAY).getLast().value().ratePercent() == null, "the step series stops");
+			JTable table = (JTable) find(views, "ccpm.trend.date.table");
+			assertEquals("—", table.getValueAt(2, 6));
+			String expected = java.text.MessageFormat.format(CcpmTrendStrings.text("note.missing"),
+				CcpmTrendStrings.text("missing.INVALID_ACTUAL_DATES") + " (#3)");
+			assertEquals(expected, table.getValueAt(2, 7));
+		});
+	}
+
+	@Test
+	void everyMissingCauseHasTextInEveryLanguage() {
+		for (String suffix : List.of("", "_ja", "_de")) {
+			var stream = getClass().getResourceAsStream("CcpmTrend" + suffix + ".properties");
+			var properties = new java.util.Properties();
+			try (var reader = new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)) {
+				properties.load(reader);
+			} catch (java.io.IOException failure) {
+				throw new java.io.UncheckedIOException(failure);
+			}
+			for (var reason : com.microproject.schedule.ccpm.CriticalChainReplay.Reason.values())
+				assertTrue(properties.containsKey("missing." + reason.name()), suffix + " " + reason);
+		}
 	}
 
 	@Test
@@ -141,7 +212,7 @@ class CriticalChainTrendViewsTest {
 
 		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
 		WorkingHours hours = new WorkingHours();
-		hours.setInterval(0, WorkingHours.hourTime(0), WorkingHours.hourTime(0));
+		hours.setInterval(0, WorkingHours.hourTime(0), WorkingHours.hourTime(8));
 		WorkDay day = new WorkDay();
 		day.setWorkingHours(hours);
 		calendar.setWeekDays(day);
@@ -150,23 +221,22 @@ class CriticalChainTrendViewsTest {
 
 		Map<Long, PlanGenerations.Activity> activities = new LinkedHashMap<>();
 		Map<Long, PlanGenerations.Actual> actuals = new LinkedHashMap<>();
-		long[] finishes = {1, 3, 5, 7, 10};
-		long start = START;
+		int[] finishes = {1, 3, 5, 7, 10};
 		for (long id = 1; id <= 5; id++) {
 			long duration = id == 5 ? 5 * UNIT : UNIT;
-			activities.put(id, new PlanGenerations.Activity(id, "Secret " + id, start, start + duration, duration,
+			long start = START + (id - 1) * 86_400_000L;
+			activities.put(id, new PlanGenerations.Activity(id, "Secret " + id, start, at(id == 5 ? 9 : (int) id), duration,
 				0, 0, 0, frozen, id == 1 ? List.of()
 					: List.of(new PlanGenerations.Link(id - 1, DependencyType.Kind.FS.code(), 0)), List.of()));
-			actuals.put(id, new PlanGenerations.Actual(START + (id - 1) * UNIT, START + finishes[(int) id - 1] * UNIT));
-			start += duration;
+			actuals.put(id, new PlanGenerations.Actual(at((int) id - 1), at(finishes[(int) id - 1])));
 		}
-		var baseline = new CriticalChainService.Baseline(start, 5 * UNIT, 0.5D, List.of(1L, 2L, 3L, 4L),
+		var baseline = new CriticalChainService.Baseline(at(9), 5 * UNIT, 0.5D, List.of(1L, 2L, 3L, 4L),
 			Map.of(), Map.of());
 		var plan = new PlanGenerations.Plan(UUID.randomUUID(), baseline, frozen, activities, Set.of());
-		var observation = new CriticalChainBufferHistory.Point(Instant.ofEpochMilli(START + 12 * UNIT), "a", "a",
+		var observation = new CriticalChainBufferHistory.Point(Instant.ofEpochMilli(at(12)), "a", "a",
 			40D, 40D, "GREEN", baseline.id());
 		var retraction = new CriticalChainBufferHistory.Retraction(UUID.randomUUID(),
-			Instant.ofEpochMilli(START + 13 * UNIT), "a", "a", "wrong day");
+			Instant.ofEpochMilli(at(13)), "a", "a", "wrong day");
 		new PlanGenerations(null, List.of(new PlanGenerations.Archive(plan, actuals, List.of(observation),
 			List.of(retraction)))).restore(project);
 		return project;

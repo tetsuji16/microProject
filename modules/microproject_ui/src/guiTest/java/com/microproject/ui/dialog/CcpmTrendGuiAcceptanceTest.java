@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import javax.imageio.ImageIO;
+import javax.swing.AbstractButton;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
@@ -39,7 +40,6 @@ import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.GuiRobot;
-import com.microproject.ui.view.views.CriticalChainTrendViews;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CcpmTrendGuiAcceptanceTest {
@@ -60,14 +60,12 @@ class CcpmTrendGuiAcceptanceTest {
 		boolean dirty = project.needsSaving();
 		boolean undo = project.getUndoController().canUndo();
 
+		List<List<Long>> selections = new CopyOnWriteArrayList<>();
 		SwingUtilities.invokeLater(() -> CriticalChainStatusDialogBox.show(null, project,
-			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS));
+			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, selections::add));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> find("ccpm.trend.tabs") != null), "plan views did not appear");
 		var dialog = onEdt(CcpmTrendGuiAcceptanceTest::dialog);
 		SwingUtilities.invokeAndWait(() -> { dialog.setAlwaysOnTop(true); dialog.toFront(); });
-		var views = (CriticalChainTrendViews) onEdt(() -> find("ccpm.trend"));
-		List<List<Long>> selections = new CopyOnWriteArrayList<>();
-		SwingUtilities.invokeAndWait(() -> views.setTaskSelectionListener(selections::add));
 		var tabs = (JTabbedPane) onEdt(() -> find("ccpm.trend.tabs"));
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
@@ -99,12 +97,51 @@ class CcpmTrendGuiAcceptanceTest {
 		assertEquals(undo, project.getUndoController().canUndo());
 	}
 
+	@Test
+	void readOnlyDocumentsShowThePlanViewsWithoutRecordOrRetract() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> project.setReadOnly(true));
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		boolean undo = project.getUndoController().canUndo();
+
+		SwingUtilities.invokeLater(() -> CriticalChainStatusDialogBox.show(null, project,
+			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> find("ccpm.trend.tabs") != null), "plan views did not appear");
+		var tabs = (JTabbedPane) onEdt(() -> find("ccpm.trend.tabs"));
+		assertEquals(null, onEdt(() -> button(dialog(), UsabilityStrings.text("ccpm.recordObservation"))));
+		assertEquals(null, onEdt(() -> button(dialog(), UsabilityStrings.text("ccpm.retractObservation"))));
+		for (int tab = 1; tab < 4; tab++) {
+			int index = tab;
+			SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(index));
+			String name = List.of("fever", "date", "task").get(tab - 1);
+			var table = (JTable) onEdt(() -> find("ccpm.trend." + name + ".table"));
+			assertTrue(onEdt(() -> table.getRowCount() > 0), name + " must show the reconstruction");
+		}
+		assertEquals(revision, project.getMutationState().revision());
+		assertEquals(dirty, project.needsSaving());
+		assertEquals(undo, project.getUndoController().canUndo());
+	}
+
+	private static AbstractButton button(Container parent, String text) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof AbstractButton button && text.equals(button.getText())) return button;
+			if (child instanceof Container nested) {
+				AbstractButton found = button(nested, text);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
 	/** Window-only evidence for review; written only when a directory is given. */
 	private static void capture(Robot robot, Window window, String name) throws Exception {
 		String directory = System.getenv("CCPM_SHOT_DIR");
 		if (directory == null) return;
 		robot.delay(300);
-		ImageIO.write(robot.createScreenCapture(onEdt(window::getBounds)), "png", new File(directory, name + ".png"));
+		ImageIO.write(robot.createScreenCapture(onEdt(window::getBounds)), "png", new File(directory, name + "-"
+			+ System.getProperty("user.language") + "-" + System.getProperty("sun.java2d.uiScale", "default") + ".png"));
 	}
 
 	private static CriticalChainStatusDialogBox dialog() {

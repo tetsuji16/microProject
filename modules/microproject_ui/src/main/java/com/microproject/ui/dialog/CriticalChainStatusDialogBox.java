@@ -54,6 +54,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private final Surface surface;
 	private CriticalChainBufferChartPanel bufferChart;
 	private CriticalChainTrendViews trendViews;
+	private java.util.function.Consumer<java.util.List<Long>> taskSelectionListener = ignored -> { };
 	private JButton recordObservation;
 	private CriticalChainBufferHistory.Point pendingObservation;
 	private java.util.function.BooleanSupplier measurementCurrent = () -> false;
@@ -133,8 +134,21 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	public enum Surface { BUFFER_STATUS, NETWORK }
 
 	public static void show(Frame owner, Project project, Surface surface) {
+		show(owner, project, surface, null);
+	}
+
+	/** Also reports the unique ids of the tasks behind a point, bar or row of the plan views. */
+	public static void show(Frame owner, Project project, Surface surface,
+			java.util.function.Consumer<java.util.List<Long>> taskSelectionListener) {
 		if (java.awt.GraphicsEnvironment.isHeadless()) return;
-		new CriticalChainStatusDialogBox(owner, project, surface, false).setVisible(true);
+		var dialog = new CriticalChainStatusDialogBox(owner, project, surface, false);
+		dialog.setTaskSelectionListener(taskSelectionListener);
+		dialog.setVisible(true);
+	}
+
+	public void setTaskSelectionListener(java.util.function.Consumer<java.util.List<Long>> listener) {
+		taskSelectionListener = listener == null ? ignored -> { } : listener;
+		if (trendViews != null) trendViews.setTaskSelectionListener(taskSelectionListener);
 	}
 
 	private CriticalChainStatusDialogBox(Frame owner, Project project, Surface surface, boolean embeddedNetwork) {
@@ -514,6 +528,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 				updateObservationNavigation();
 			});
 			trendViews = new CriticalChainTrendViews(project, bufferChart);
+			trendViews.setTaskSelectionListener(taskSelectionListener);
 			// The impact list belongs to the recorded chart; the plan views need its height.
 			trendViews.setTabListener(() -> {
 				if (impact != null) impact.setVisible(showingRecordedChart());

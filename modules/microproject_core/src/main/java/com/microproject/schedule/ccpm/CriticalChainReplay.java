@@ -25,11 +25,21 @@ import com.microproject.schedule.ConstraintType;
 public final class CriticalChainReplay {
 	private CriticalChainReplay() { }
 
+	/** Stable cause of a missing measurement, for callers that show it in their own words. */
+	public enum Reason {
+		ACTUALS_MISSING, INVALID_ACTUAL_DATES, TASK_NOT_IN_PLAN, NO_BUFFER, NO_CHAIN_DURATION,
+		MISSING_PLAN_TASK, DEPENDENCY_CYCLE, INVALID_PLAN_DATA, MISSING_ACTUAL_START,
+		UNSUPPORTED_CONSTRAINT, CONSTRAINT_CONFLICT, OTHER
+	}
+
+	/** The cause and, when one task is to blame, its unique id. */
+	public record Missing(Reason reason, Long taskId) { }
+
 	/** One completion-time forecast. Nullable measurements mean the evidence was insufficient. */
 	public record Point(Instant observedAt, Double progressPercent, Long forecastFinishMillis,
 		Long rawDelayMillis, Long consumedMillis, Long remainingMillis, Long overrunMillis,
 		Long deltaConsumedMillis, Double consumptionPercent, Set<Long> completedTaskIds,
-		String missingReason) {
+		String missingReason, Missing missing) {
 		public Point {
 			Objects.requireNonNull(observedAt, "observedAt");
 			completedTaskIds = Set.copyOf(completedTaskIds);
@@ -38,7 +48,7 @@ public final class CriticalChainReplay {
 	}
 
 	/** Generation-level replay result when no individual completion point can report failure. */
-	public record Replay(List<Point> points, String missingReason) {
+	public record Replay(List<Point> points, String missingReason, Missing missing) {
 		public Replay { points = List.copyOf(points); }
 		public boolean available() { return missingReason == null; }
 	}
@@ -50,22 +60,26 @@ public final class CriticalChainReplay {
 	public static Replay replay(PlanGenerations.Plan plan, Map<Long, PlanGenerations.Actual> actuals) {
 		Objects.requireNonNull(plan, "plan");
 		Objects.requireNonNull(actuals, "actuals");
-		if (plan.activities().isEmpty()) return new Replay(List.of(), "Plan has no activities");
+		if (plan.activities().isEmpty()) return new Replay(List.of(), "Plan has no activities", new Missing(Reason.INVALID_PLAN_DATA, null));
 		for (Long id : plan.activities().keySet()) {
 			if (!actuals.containsKey(id) || actuals.get(id) == null)
-				return new Replay(List.of(), "Actual state is missing for task " + id);
+				return new Replay(List.of(), "Actual state is missing for task " + id,
+					new Missing(Reason.ACTUALS_MISSING, id));
 		}
 		List<Event> events = new ArrayList<>();
 		String invalidWithoutDate = null;
+		Missing invalidWithoutDateCode = null;
 		for (var entry : actuals.entrySet()) {
 			var actual = entry.getValue();
 			if (actual == null) continue;
 			if (actual.finish() > 0L) events.add(new Event(actual.finish(), entry.getKey(), actual));
-			else if (actual.finish() < 0L || actual.start() < 0L)
+			else if (actual.finish() < 0L || actual.start() < 0L) {
 				invalidWithoutDate = "Invalid actual dates without a replay date for task " + entry.getKey();
+				invalidWithoutDateCode = new Missing(Reason.INVALID_ACTUAL_DATES, entry.getKey());
+			}
 		}
 		events.sort(Comparator.comparingLong(Event::finish).thenComparingLong(Event::id));
-		if (events.isEmpty()) return new Replay(List.of(), invalidWithoutDate);
+		if (events.isEmpty()) return new Replay(List.of(), invalidWithoutDate, invalidWithoutDateCode);
 
 		TreeMap<Long, List<Event>> groups = new TreeMap<>();
 		for (Event event : events) groups.computeIfAbsent(event.finish(), ignored -> new ArrayList<>()).add(event);
@@ -73,6 +87,7 @@ public final class CriticalChainReplay {
 		Long previousConsumed = null;
 		Map<Long, PlanGenerations.Actual> throughDate = new HashMap<>();
 		String invalidThroughDate = null;
+		Missing invalidThroughDateCode = null;
 		for (var group : groups.entrySet()) {
 			Set<Long> thisGroup = new LinkedHashSet<>();
 			for (Event event : group.getValue()) {
@@ -84,17 +99,20 @@ public final class CriticalChainReplay {
 					PlanGenerations.Actual actual = throughDate.get(id);
 					if (!plan.activities().containsKey(id)) {
 						invalidThroughDate = "Actual task is not part of this plan generation: " + id;
+						invalidThroughDateCode = new Missing(Reason.TASK_NOT_IN_PLAN, id);
 						break;
 					}
 					if (actual.start() < 0L || (actual.start() != 0L && actual.start() > actual.finish())) {
 						invalidThroughDate = "Invalid actual dates for task " + id;
+						invalidThroughDateCode = new Missing(Reason.INVALID_ACTUAL_DATES, id);
 						break;
 					}
 				}
 			}
 			Set<Long> completed = new LinkedHashSet<>(throughDate.keySet());
 			if (invalidThroughDate != null) {
-				points.add(missing(Instant.ofEpochMilli(group.getKey()), thisGroup, invalidThroughDate));
+				points.add(missing(Instant.ofEpochMilli(group.getKey()), thisGroup, invalidThroughDate,
+					invalidThroughDateCode));
 				previousConsumed = null;
 				continue;
 			}
@@ -104,7 +122,8 @@ public final class CriticalChainReplay {
 				long rawDelay = plan.calendar().workingMillis(plan.baseline().projectFinishMillis(), forecastFinish);
 				if (plan.baseline().projectBufferMillis() <= 0L) {
 					points.add(new Point(Instant.ofEpochMilli(group.getKey()), progress, forecastFinish, rawDelay,
-						null, null, null, null, null, thisGroup, "Project buffer is zero or missing"));
+						null, null, null, null, null, thisGroup, "Project buffer is zero or missing",
+						new Missing(Reason.NO_BUFFER, null)));
 					previousConsumed = null;
 					continue;
 				}
@@ -116,22 +135,24 @@ public final class CriticalChainReplay {
 				String missingReason = progress == null ? "Critical-chain duration is zero or missing" : null;
 				points.add(new Point(Instant.ofEpochMilli(group.getKey()), progress, forecastFinish, rawDelay,
 					consumed, remaining, overrun, delta,
-					100D * consumed / plan.baseline().projectBufferMillis(), thisGroup, missingReason));
+					100D * consumed / plan.baseline().projectBufferMillis(), thisGroup, missingReason,
+					progress == null ? new Missing(Reason.NO_CHAIN_DURATION, null) : null));
 				previousConsumed = Long.valueOf(consumed);
 			} catch (ReplayFailure failure) {
-				points.add(missing(Instant.ofEpochMilli(group.getKey()), completed, failure.getMessage()));
+				points.add(missing(Instant.ofEpochMilli(group.getKey()), completed, failure.getMessage(), failure.missing()));
 				previousConsumed = null;
 			} catch (RuntimeException failure) {
 				String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-				points.add(missing(Instant.ofEpochMilli(group.getKey()), completed, "Could not replay dates: " + reason));
+				points.add(missing(Instant.ofEpochMilli(group.getKey()), completed, "Could not replay dates: " + reason,
+					new Missing(Reason.OTHER, null)));
 				previousConsumed = null;
 			}
 		}
-		return new Replay(points, invalidWithoutDate);
+		return new Replay(points, invalidWithoutDate, invalidWithoutDateCode);
 	}
 
-	private static Point missing(Instant at, Set<Long> completed, String reason) {
-		return new Point(at, null, null, null, null, null, null, null, null, completed, reason);
+	private static Point missing(Instant at, Set<Long> completed, String reason, Missing code) {
+		return new Point(at, null, null, null, null, null, null, null, null, completed, reason, code);
 	}
 
 	static Double progress(PlanGenerations.Plan plan, Set<Long> completed) {
@@ -171,7 +192,7 @@ public final class CriticalChainReplay {
 			before.addAll(activity.resourcePredecessors());
 			for (Long predecessor : before) {
 				if (!plan.activities().containsKey(predecessor))
-					throw new ReplayFailure("Plan link references missing task " + predecessor);
+					throw new ReplayFailure(Reason.MISSING_PLAN_TASK, predecessor, "Plan link references missing task " + predecessor);
 				successors.computeIfAbsent(predecessor, ignored -> new ArrayList<>()).add(id);
 			}
 			indegrees.put(id, Integer.valueOf(before.size()));
@@ -188,18 +209,18 @@ public final class CriticalChainReplay {
 				if (remaining == 0) ready.add(successor);
 			}
 		}
-		if (order.size() != ids.size()) throw new ReplayFailure("Plan contains a dependency cycle");
+		if (order.size() != ids.size()) throw new ReplayFailure(Reason.DEPENDENCY_CYCLE, null, "Plan contains a dependency cycle");
 		return order;
 	}
 
 	private static Dates scheduleActivity(PlanGenerations.Plan plan, long id,
 		Map<Long, PlanGenerations.Actual> completed, long asOf, Map<Long, Dates> scheduled) throws ReplayFailure {
 		PlanGenerations.Activity activity = plan.activities().get(id);
-		if (activity == null) throw new ReplayFailure("Plan references missing task " + id);
+		if (activity == null) throw new ReplayFailure(Reason.MISSING_PLAN_TASK, id, "Plan references missing task " + id);
 		if (activity.durationMillis() < 0L)
-			throw new ReplayFailure("Negative fixed duration for task " + id);
+			throw new ReplayFailure(Reason.INVALID_PLAN_DATA, id, "Negative fixed duration for task " + id);
 		if (activity.start() <= 0L || activity.finish() <= 0L)
-			throw new ReplayFailure("Fixed plan dates are missing for task " + id);
+			throw new ReplayFailure(Reason.INVALID_PLAN_DATA, id, "Fixed plan dates are missing for task " + id);
 		PlanGenerations.Actual actual = completed.get(id);
 		if (actual != null) {
 			long start = actual.start() == 0L ? activity.start() : actual.start();
@@ -211,16 +232,17 @@ public final class CriticalChainReplay {
 		List<Long> finishAnchors = new ArrayList<>();
 		for (PlanGenerations.Link link : activity.dependencies()) {
 			Dates predecessor = scheduled.get(link.predecessor());
-			if (predecessor == null) throw new ReplayFailure("Plan predecessor was not scheduled for task " + id);
+			if (predecessor == null) throw new ReplayFailure(Reason.MISSING_PLAN_TASK, id, "Plan predecessor was not scheduled for task " + id);
 			DependencyType.Kind kind;
 			try { kind = DependencyType.Kind.fromCode(link.type()); }
-			catch (IllegalArgumentException invalid) { throw new ReplayFailure("Unknown dependency type for task " + id); }
+			catch (IllegalArgumentException invalid) { throw new ReplayFailure(Reason.INVALID_PLAN_DATA, id, "Unknown dependency type for task " + id); }
 			long anchor;
 			if (kind.predecessorUsesFinish()) anchor = predecessor.finish();
 			else {
 				if (completed.containsKey(link.predecessor())
 					&& completed.get(link.predecessor()).start() == 0L)
-					throw new ReplayFailure("Actual start is missing for start-based link to task " + id);
+					throw new ReplayFailure(Reason.MISSING_ACTUAL_START, id,
+						"Actual start is missing for start-based link to task " + id);
 				anchor = predecessor.start();
 			}
 			long lag = lagMillis(link.lag(), plan.activities().get(link.predecessor()).durationMillis());
@@ -231,7 +253,7 @@ public final class CriticalChainReplay {
 		}
 		for (Long predecessorId : activity.resourcePredecessors()) {
 			Dates predecessor = scheduled.get(predecessorId);
-			if (predecessor == null) throw new ReplayFailure("Resource predecessor was not scheduled for task " + id);
+			if (predecessor == null) throw new ReplayFailure(Reason.MISSING_PLAN_TASK, id, "Resource predecessor was not scheduled for task " + id);
 			startAnchors.add(predecessor.finish());
 		}
 		for (Long bound : startAnchors) start = Math.max(start, bound.longValue());
@@ -247,29 +269,39 @@ public final class CriticalChainReplay {
 		long start) throws ReplayFailure {
 		ConstraintType.Kind type = ConstraintType.Kind.fromCodeOrNull(activity.constraintType());
 		long date = activity.constraintDate();
-		if (type == null) throw new ReplayFailure("Unsupported constraint type " + activity.constraintType() + " for task " + activity.id());
+		if (type == null) throw new ReplayFailure(Reason.UNSUPPORTED_CONSTRAINT, activity.id(),
+			"Unsupported constraint type " + activity.constraintType() + " for task " + activity.id());
 		return switch (type) {
 			case ASAP -> start;
-			case ALAP -> throw new ReplayFailure("ALAP needs a project deadline for task " + activity.id());
+			case ALAP -> throw new ReplayFailure(Reason.UNSUPPORTED_CONSTRAINT, activity.id(),
+				"ALAP needs a project deadline for task " + activity.id());
 			case MSO, SNET -> Math.max(start, date);
 			case MFO -> calendar.add(date, -activity.durationMillis(), true);
 			case FNET -> Math.max(start, calendar.add(date, -activity.durationMillis(), true));
 			case SNLT, FNLT -> start;
-			case HAMM -> throw new ReplayFailure("HAMM constraint cannot be replayed for task " + activity.id());
+			case HAMM -> throw new ReplayFailure(Reason.UNSUPPORTED_CONSTRAINT, activity.id(),
+				"HAMM constraint cannot be replayed for task " + activity.id());
 		};
 	}
 
 	private static void validateConstraints(PlanGenerations.Activity activity, long start, long finish) throws ReplayFailure {
 		ConstraintType.Kind type = ConstraintType.Kind.fromCodeOrNull(activity.constraintType());
-		if (type == null) throw new ReplayFailure("Unsupported constraint type " + activity.constraintType() + " for task " + activity.id());
+		if (type == null) throw new ReplayFailure(Reason.UNSUPPORTED_CONSTRAINT, activity.id(),
+			"Unsupported constraint type " + activity.constraintType() + " for task " + activity.id());
 		long date = activity.constraintDate();
 		switch (type) {
-			case SNET -> { if (start < date) throw new ReplayFailure("Start constraint cannot be met for task " + activity.id()); }
-			case FNET -> { if (finish < date) throw new ReplayFailure("Finish constraint cannot be met for task " + activity.id()); }
-			case SNLT -> { if (start > date) throw new ReplayFailure("Start constraint cannot be met for task " + activity.id()); }
-			case FNLT -> { if (finish > date) throw new ReplayFailure("Finish constraint cannot be met for task " + activity.id()); }
-			case MSO -> { if (start != date) throw new ReplayFailure("Must-start constraint conflicts for task " + activity.id()); }
-			case MFO -> { if (finish != date) throw new ReplayFailure("Must-finish constraint conflicts for task " + activity.id()); }
+			case SNET -> { if (start < date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Start constraint cannot be met for task " + activity.id()); }
+			case FNET -> { if (finish < date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Finish constraint cannot be met for task " + activity.id()); }
+			case SNLT -> { if (start > date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Start constraint cannot be met for task " + activity.id()); }
+			case FNLT -> { if (finish > date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Finish constraint cannot be met for task " + activity.id()); }
+			case MSO -> { if (start != date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Must-start constraint conflicts for task " + activity.id()); }
+			case MFO -> { if (finish != date) throw new ReplayFailure(Reason.CONSTRAINT_CONFLICT, activity.id(),
+				"Must-finish constraint conflicts for task " + activity.id()); }
 			default -> { }
 		}
 	}
@@ -284,6 +316,15 @@ public final class CriticalChainReplay {
 
 	private static final class ReplayFailure extends Exception {
 		private static final long serialVersionUID = 1L;
-		ReplayFailure(String message) { super(message); }
+		private final Reason reason;
+		private final Long taskId;
+
+		ReplayFailure(Reason reason, Long taskId, String message) {
+			super(message);
+			this.reason = reason;
+			this.taskId = taskId;
+		}
+
+		Missing missing() { return new Missing(reason, taskId); }
 	}
 }

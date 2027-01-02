@@ -30,7 +30,7 @@ import com.microproject.model.task.Project;
  */
 public record CriticalChainTrend(Generation generation, String baselineId, long bufferMillis,
 		long workingDayMillis, List<Sample> reconstructed, Sample forecast, List<Sample> observations,
-		Map<Long, String> taskNames, String missingReason) {
+		Map<Long, String> taskNames, CriticalChainReplay.Missing missing) {
 
 	public enum Basis { RECONSTRUCTED, FORECAST, OBSERVED, RETRACTED }
 
@@ -45,7 +45,7 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 	 */
 	public record Sample(Instant time, List<Long> taskIds, Basis basis, Double progressPercent,
 			Long consumedMillis, Long remainingMillis, Long overrunMillis, Long changeMillis,
-			Double ratePercent, boolean otherBaseline, String reason) {
+			Double ratePercent, boolean otherBaseline, String retractionReason, CriticalChainReplay.Missing missing) {
 		public Sample {
 			Objects.requireNonNull(time, "time");
 			Objects.requireNonNull(basis, "basis");
@@ -111,7 +111,7 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 				: 100D * (point.consumedMillis() + point.overrunMillis()) / buffer;
 			previous = new Sample(point.observedAt(), ids, Basis.RECONSTRUCTED, point.progressPercent(),
 				point.consumedMillis(), point.remainingMillis(), point.overrunMillis(), change, rate,
-				false, point.missingReason());
+				false, null, point.missing());
 			reconstructed.add(previous);
 		}
 
@@ -128,7 +128,7 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 			forecast = new Sample(wallClock(now, zone), List.of(), Basis.FORECAST,
 				CriticalChainReplay.progress(plan, completed), consumed, planned - consumed,
 				Math.max(0L, current.consumedMillis() - planned), change,
-				100D * current.consumedMillis() / planned, false, null);
+				100D * current.consumedMillis() / planned, false, null, null);
 		}
 
 		List<Sample> observations = new ArrayList<>();
@@ -138,18 +138,18 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 			Long consumed = other || buffer <= 0L ? null : Math.round(buffer * point.consumptionPercent() / 100D);
 			observations.add(new Sample(wallClock(point.observedAt(), zone), List.of(), Basis.OBSERVED,
 				point.progressPercent(), consumed, consumed == null ? null : buffer - consumed, null, null,
-				point.consumptionPercent(), other, null));
+				point.consumptionPercent(), other, null, null));
 		}
 		// The history keeps no values for a retracted observation, only who, when and why.
 		for (CriticalChainBufferHistory.Retraction retraction : archive.retractions())
 			observations.add(new Sample(wallClock(retraction.retractedAt(), zone), List.of(), Basis.RETRACTED,
-				null, null, null, null, null, null, false, retraction.reason()));
+				null, null, null, null, null, null, false, retraction.reason(), null));
 		observations.sort(Comparator.comparing(Sample::time));
 
 		Map<Long, String> names = new LinkedHashMap<>();
 		plan.activities().forEach((id, activity) -> names.put(id, Objects.toString(activity.name(), "")));
 		return new CriticalChainTrend(generation(plan, active), baselineId, buffer, workingDayMillis,
-			reconstructed, forecast, observations, names, replay.missingReason());
+			reconstructed, forecast, observations, names, replay.missing());
 	}
 
 	private static Instant wallClock(Instant instant, ZoneId zone) {
