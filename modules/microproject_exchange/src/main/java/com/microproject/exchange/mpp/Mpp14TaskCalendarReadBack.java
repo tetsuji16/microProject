@@ -35,11 +35,13 @@ final class Mpp14TaskCalendarReadBack {
     private static final long MAX_EXCEPTION_PROOF = 131_072;
     private final ProjectFile source;
     private final ProjectFile read;
+    private final Mpp14ResourceIds resourceIds;
     private final Set<Integer> checked = new HashSet<>();
 
-    Mpp14TaskCalendarReadBack(ProjectFile source, ProjectFile read) {
+    Mpp14TaskCalendarReadBack(ProjectFile source, ProjectFile read, Mpp14ResourceIds resourceIds) {
         this.source = source;
         this.read = read;
+        this.resourceIds = resourceIds;
     }
 
     void verify(String taskKey, Task before, Task after) throws IOException {
@@ -73,7 +75,7 @@ final class Mpp14TaskCalendarReadBack {
             throw new IOException("Unresolved MPP14 " + key + " UID " + identity);
         }
 
-        compare(key + " name", text(expected.getName()), text(saved.getName()));
+        verifyName(key, expected, saved);
         compare(key + " parent", uid(expected.getParent()), uid(saved.getParent()));
         if (expected.getParent() != null) {
             verifyCalendar(key + " parent", expected.getParent(), saved.getParent(), visiting);
@@ -92,6 +94,26 @@ final class Mpp14TaskCalendarReadBack {
 
         visiting.remove(identity);
         checked.add(identity);
+    }
+
+    private void verifyName(String key, ProjectCalendar expected, ProjectCalendar saved) throws IOException {
+        if (Objects.equals(text(expected.getName()), text(saved.getName()))) return;
+        // MPXJ MPPReader supplies the resource name for a derived resource
+        // calendar: AbstractCalendarFactory names only base calendar records.
+        // This is a known reader normalization, not proof of another calendar.
+        // Permit it only with the same resolved resource owner (after UID projection).
+        if (expected.isDerived() && saved.isDerived()) {
+            var owners = source.getResources().stream().filter(r -> r.getCalendar() == expected).toList();
+            if (owners.size() == 1) {
+                var owner = read.getResourceByUniqueID(resourceIds.get(owners.getFirst().getUniqueID()));
+                if (owner != null && owner.getCalendar() == saved) {
+                    String fallback = owner.getName();
+                    if (fallback == null || fallback.isEmpty()) fallback = "Unnamed Resource";
+                    if (Objects.equals(fallback, saved.getName())) return;
+                }
+            }
+        }
+        compare(key + " name", text(expected.getName()), text(saved.getName()));
     }
 
     private static Integer uid(ProjectCalendar calendar) {

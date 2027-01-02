@@ -8,6 +8,7 @@ package com.microproject.ui.print;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -22,15 +23,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.print.PrintService;
+import javax.print.attribute.standard.MediaSize;
+import javax.print.attribute.standard.MediaSizeName;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.field.Field;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.print.ExtendedPageFormat;
+import com.microproject.print.GanttSettings;
+import com.microproject.print.PrintSettings;
+import com.microproject.print.ScaleToSettings;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.render.ReportPrintable;
 import com.microproject.ui.export.svg.GanttSVGRenderer;
@@ -75,12 +84,49 @@ class PrintPreviewPaperEdgeTest {
 		SwingUtilities.invokeAndWait(() -> {
 			GraphPageable document = gantt();
 			try {
+				assertEquals(MediaSizeName.ISO_A4, ((ExtendedPageFormat) document.getPageFormat(0)).getSizeName());
+				assertEquals(PageFormat.LANDSCAPE, document.getPageFormat(0).getOrientation());
+				assertTrue(document.isScaleToSelected());
+				assertEquals(1.0, document.getScaleToSettings().getWidth());
+				assertEquals(1.0, document.getScaleToSettings().getHeight());
+				assertTrue(document.getRenderer().getParams().isLeftPartVisible());
+				assertTrue(document.getRenderer().getParams().isRightPartVisible());
 				assertEquals(2, document.getNumberOfPages(), "the table and the chart");
 				for (int number = 0; number < 2; number++) assertPaintsOnlyInsideItsView(document, number);
 			} finally {
 				document.cleanUp();
 			}
 		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"A5", "Scaled", "ChartHidden"})
+	void clippingFixtureDoesNotInheritAnotherTestsPaperSettings(String variation) throws Exception {
+		PrintSettings previous = PrintSettingsManager.tmpLocalSettings;
+		PrintSettings other = new PrintSettings();
+		var size = variation.equals("A5") ? MediaSizeName.ISO_A5 : MediaSizeName.ISO_A4;
+		var paper = new ExtendedPageFormat(size,
+			ExtendedPageFormat.getDefaultMediaPrintableArea(MediaSize.getMediaSizeForName(size)));
+		paper.setOrientation(PageFormat.LANDSCAPE);
+		other.setPageFormat(paper);
+		ScaleToSettings scale = new ScaleToSettings();
+		if (variation.equals("Scaled")) scale.setWidth(1.5);
+		other.setScalingSettings(new ArrayList<>(List.of(scale)));
+		other.setScalingIndex(0);
+		GanttSettings panes = new GanttSettings();
+		if (variation.equals("ChartHidden")) panes.setGanttVisible(false);
+		other.setViewSettings(new ArrayList<>(List.of(panes)));
+		PrintSettingsManager.tmpLocalSettings = other;
+		try {
+			aPagePaintsOnlyInsideTheClipOfItsView();
+			assertSame(other, PrintSettingsManager.tmpLocalSettings);
+			assertSame(paper, other.getPageFormat());
+			assertEquals(size, other.getPageFormat().getSizeName());
+			assertEquals(variation.equals("Scaled") ? 1.5 : 1.0, scale.getWidth());
+			assertEquals(!variation.equals("ChartHidden"), panes.isGanttVisible());
+		} finally {
+			PrintSettingsManager.tmpLocalSettings = previous;
+		}
 	}
 
 	private static void assertPaintsOnlyInsideItsView(GraphPageable document, int number) {
@@ -268,7 +314,32 @@ class PrintPreviewPaperEdgeTest {
 		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(source, "OfflineGantt", null);
 		GanttSVGRenderer renderer = new GanttSVGRenderer();
 		renderer.init(project, cache, null, null, -1, true);
-		return new GraphPageable(renderer, false, false, new PrintService[0], null);
+		// A fixed two-page clipping oracle requires a fixed paper, scaling and pane layout.
+		// GraphPageable otherwise reads session-global PrintSettingsManager state.
+		PrintSettings previous = PrintSettingsManager.tmpLocalSettings;
+		try {
+			PrintSettings settings = new PrintSettings();
+			ExtendedPageFormat format = new ExtendedPageFormat(MediaSizeName.ISO_A4,
+				ExtendedPageFormat.getDefaultMediaPrintableArea(MediaSize.getMediaSizeForName(MediaSizeName.ISO_A4)));
+			format.setOrientation(PageFormat.LANDSCAPE);
+			settings.setPageFormat(format);
+			ScaleToSettings scale = new ScaleToSettings();
+			scale.setWidth(1.0);
+			scale.setHeight(1.0);
+			scale.setConstrainProportions(true);
+			settings.setScalingSettings(new ArrayList<>(List.of(scale)));
+			settings.setScalingIndex(0);
+			GanttSettings panes = new GanttSettings();
+			panes.setSpreadSheetVisible(true);
+			panes.setGanttVisible(true);
+			settings.setViewSettings(new ArrayList<>(List.of(panes)));
+			settings.setPdfService(true);
+			settings.setEmpty(false);
+			PrintSettingsManager.tmpLocalSettings = settings;
+			return new GraphPageable(renderer, false, false, new PrintService[0], null);
+		} finally {
+			PrintSettingsManager.tmpLocalSettings = previous;
+		}
 	}
 
 	private static GraphPageable report() {

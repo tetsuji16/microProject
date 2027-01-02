@@ -43,6 +43,14 @@ class Mpp14TaskCalendarTest {
     private static final LocalDate HOLIDAY = LocalDate.of(2026, 12, 24);
     private static final LocalDate PARENT_HOLIDAY = LocalDate.of(2026, 11, 30);
 
+    @org.junit.jupiter.api.BeforeAll
+    static void recordEnvironment() {
+        String actual = java.util.Locale.getDefault().getLanguage();
+        String expected = System.getProperty("qa.expectedLocale");
+        if (expected != null) assertEquals(expected, actual);
+        System.out.println("QA4254 locale=" + actual + " testTimeZone=" + System.getProperty("microproject.testTimeZone"));
+    }
+
     @Test
     void aTaskOnlyDerivedCalendarMustNotDisappearSilently(@TempDir Path folder) throws Exception {
         var project = project();
@@ -130,6 +138,7 @@ class Mpp14TaskCalendarTest {
         var actual = copy.getCalendar();
         assertNotNull(actual);
         assertEquals(calendar.getUniqueID(), actual.getUniqueID());
+        assertEquals(derived ? "Shared worker" : calendar.getName(), actual.getName());
         assertEquals(calendar.isDerived(), actual.isDerived());
         assertEquals(calendar.getParentUniqueID(), actual.getParentUniqueID());
         assertEquals(calendar.getHours(DayOfWeek.MONDAY), actual.getHours(DayOfWeek.MONDAY));
@@ -284,6 +293,40 @@ class Mpp14TaskCalendarTest {
         assertNull(copy.getTaskByUniqueID(task.getUniqueID()).getCalendar());
         assertEquals(project.getDefaultCalendar().getUniqueID(), copy.getDefaultCalendar().getUniqueID());
         assertFalse(copy.getDefaultCalendar().isWorkingDate(PARENT_HOLIDAY));
+    }
+
+    @Test
+    void baseCalendarNameIsNotSubjectToResourceNameNormalization() throws Exception {
+        var project = project();
+        var calendar = specificCalendar(project, null);
+        var task = task(project, calendar);
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        calendar.setName("Different base calendar");
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar name"), failure.getMessage());
+    }
+
+    @Test
+    void resourceNameNormalizationRequiresSameOwner() throws Exception {
+        var project = project();
+        var calendar = specificCalendar(project, project.getDefaultCalendar());
+        var task = task(project, calendar);
+        var first = project.addResource();
+        first.setUniqueID(7);
+        first.setID(1);
+        first.setName("First owner");
+        first.setCalendar(calendar);
+        var second = project.addResource();
+        second.setUniqueID(8);
+        second.setID(2);
+        second.setName("Second owner");
+        var bytes = new ByteArrayOutputStream();
+        new Mpp14Writer().write(project, bytes);
+        first.setCalendar(null);
+        second.setCalendar(calendar);
+        var failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, bytes.toByteArray()));
+        assertTrue(failure.getMessage().contains("task " + task.getUniqueID() + " calendar name"), failure.getMessage());
     }
 
     private static ProjectFile project() {
