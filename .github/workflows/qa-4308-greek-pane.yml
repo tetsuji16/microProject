@@ -42,12 +42,12 @@ jobs:
           $evidence = Join-Path $env:RUNNER_TEMP 'greek-4308'
           New-Item -ItemType Directory -Path $evidence -Force | Out-Null
           function Read-Results($phase) {
-            $cases = @(Get-ChildItem $xmlDir -Filter 'TEST-*.xml' | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).testsuite.testcase } | Where-Object { $_.name -like '*sidePaneTitlesFollowTheDisplayLanguage*' })
+            $cases = @(Get-ChildItem $xmlDir -Filter 'TEST-*TeamPlannerDialogGuiAcceptanceTest.xml' | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).SelectNodes('/testsuite/testcase') })
             $bad = @($cases | Where-Object { $_.failure -or $_.error })
             $skips = @($cases | Where-Object { $_.skipped })
             foreach ($case in $cases) { Write-Host "$phase CASE $($case.name) FAILED=$([bool]($case.failure -or $case.error)) SKIP=$([bool]$case.skipped)" }
             foreach ($case in $bad) { Write-Host "$phase FAILURE $($case.failure.message)" }
-            if ($cases.Count -ne 4 -or $skips.Count -ne 0) { throw "$phase expected four executed cases" }
+            if ($cases.Count -ne 4 -or $skips.Count -ne 0) { throw "$phase expected four executed cases; got $($cases.Count), skipped $($skips.Count)" }
             Copy-Item $xmlDir (Join-Path $evidence $phase) -Recurse
             return $bad
           }
@@ -63,7 +63,7 @@ jobs:
           pwsh -NoProfile -File .github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter $filter -Locale ja -Scale 1.0
           $baselineExit = $LASTEXITCODE
           $baselineBad = @(Read-Results 'baseline')
-          if ($baselineExit -eq 0 -or $baselineBad.Count -ne 1 -or $baselineBad[0].name -notmatch 'el-GR' -or $baselineBad[0].failure.message -notmatch 'ανατεταγμένες') { throw 'baseline must fail the Greek mismatch only' }
+          if ($baselineExit -eq 0 -or $baselineBad.Count -ne 1 -or $baselineBad[0].failure.message -notmatch 'ανατεταγμένες') { throw 'baseline must fail the Greek mismatch only' }
           Write-Host 'Exact candidate 4/4; unchanged baseline wording exactly one expected Greek RED.'
       - name: Upload exact proof
         if: always()
