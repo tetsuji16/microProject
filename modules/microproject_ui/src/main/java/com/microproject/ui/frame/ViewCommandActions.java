@@ -106,6 +106,7 @@ final class ViewCommandActions {
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
 			com.microproject.ui.view.views.ProjectsDialog.refreshVisibleOverview();
 			frame.refreshNamedReportDisplay();
+			frame.refreshCcpmPrivacyDisplay();
 			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();

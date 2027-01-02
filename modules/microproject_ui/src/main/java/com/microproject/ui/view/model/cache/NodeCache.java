@@ -70,7 +70,9 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 			if (!flattenCollapsedTasks && minLevel!=-1&&node.getLevel()>minLevel) continue;
 			minLevel=-1;
 			visibleElements.add(node);
-			if (!flattenCollapsedTasks && node.isComposite()&&node.isCollapsed()) minLevel=node.getLevel();
+			if (!flattenCollapsedTasks && node.isComposite() && node.isCollapsed()
+                    && !(v.getTransformer() instanceof com.microproject.ui.view.model.transform.NodeCacheTransformer transform
+                        && transform.reveals(node.getNode()))) minLevel=node.getLevel();
 		}
 
 		v.applyTransformer();

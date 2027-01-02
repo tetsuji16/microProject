@@ -199,6 +199,62 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		restoreSelectionByProjectionRowKeys(List.copyOf(restore));
 	}
 
+	/** Temporarily reveal an identity path without changing filter settings or collapse flags. */
+	public void setNavigationPath(List<Node> path) {
+		if (!(getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache viewCache)) return;
+		NodeCacheTransformer transformer = (NodeCacheTransformer) viewCache.getVisibleNodes().getTransformer();
+		transformer.setNavigationPath(path);
+		viewCache.update();
+	}
+
+	private record NavigationRow(ProjectionRowKey key, Object identity) { }
+
+	private Object navigationIdentity(int viewRow) {
+		Node node = getNodeAtViewRow(viewRow);
+		return node != null && node.getImpl() instanceof Task task ? task : node;
+	}
+
+	/** Snapshot original selection by projection key AND actual model identity. The
+	 * key alone could select a replacement that acquired the deleted task's UID. */
+	public Runnable rememberNavigationSelection() {
+		int[] columns = getSelectedColumns();
+		boolean rowHeader = isRowHeaderSelectionActive();
+		boolean columnHeader = isHeaderColumnSelectionActive();
+		int activeColumn = getSelection().getActiveColumn();
+		var projection = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
+		java.util.function.IntFunction<NavigationRow> rowAt = row -> row < 0 || row >= getRowCount()
+			? null : new NavigationRow(projection.keyAt(convertRowIndexToModel(row)), navigationIdentity(row));
+		var rows = java.util.Arrays.stream(getSelectedRows()).mapToObj(rowAt).toList();
+		NavigationRow active = rowAt.apply(getSelection().getActiveRow());
+		NavigationRow anchor = rowAt.apply(getSelectionModel().getAnchorSelectionIndex());
+		NavigationRow lead = rowAt.apply(getSelectionModel().getLeadSelectionIndex());
+		return () -> {
+			var current = ((SpreadSheetModel)getModel()).getCache().getVisibleNodes().getProjectionIndex();
+			java.util.function.ToIntFunction<NavigationRow> rowFor = remembered -> {
+				if (remembered == null || remembered.identity() == null) return -1;
+				int modelRow = current.rowForKey(remembered.key());
+				int viewRow = modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
+				return viewRow >= 0 && navigationIdentity(viewRow) == remembered.identity() ? viewRow : -1;
+			};
+			clearSelection();
+			restoreSelectedRows(rows.stream().mapToInt(rowFor).filter(row -> row >= 0).toArray());
+			getColumnModel().getSelectionModel().clearSelection();
+			for (int column : columns)
+				if (column >= 0 && column < getColumnCount())
+					getColumnModel().getSelectionModel().addSelectionInterval(column, column);
+			setRowHeaderSelectionActive(rowHeader && getSelectedRowCount() > 0);
+			setHeaderColumnSelectionActive(columnHeader && getSelectedColumnCount() > 0);
+			int row = rowFor.applyAsInt(active);
+			if (row >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
+				getSelection().setActiveCell(row, activeColumn);
+			else getSelection().clearActiveCell();
+			if (getSelectionModel() instanceof javax.swing.DefaultListSelectionModel selectionModel) {
+				selectionModel.setAnchorSelectionIndex(rowFor.applyAsInt(anchor));
+				selectionModel.moveLeadSelectionIndex(rowFor.applyAsInt(lead));
+			}
+		};
+	}
+
 	public RibbonCommandResult getLastTaskPasteOutcome() {
 		return lastTaskPasteOutcome;
 	}

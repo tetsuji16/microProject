@@ -236,8 +236,9 @@ final class DocumentViewHost implements MenuActionConstants {
 				frame.project);
 			frame.criticalChainNetworkView = new DockableProjectToolView(frame.project, ACTION_CCPM_NETWORK, panel);
 			CriticalChainStatusDialogBox dialog = CriticalChainStatusDialogBox.embeddedNetwork(panel);
-			if (dialog != null)
+			if (dialog != null) {
 				dialog.setCloseAction(() -> frame.activateGanttView());
+			}
 		}
 		return frame.criticalChainNetworkView;
 	}
@@ -316,8 +317,13 @@ final class DocumentViewHost implements MenuActionConstants {
 			topView = frame.getResourceUsageDetailView();
 		else if (viewName.equals(ACTION_NETWORK))
 			topView = frame.getPertView();
-		else if (viewName.equals(ACTION_CCPM_NETWORK))
-			topView = frame.getCriticalChainNetworkView();
+		else if (viewName.equals(ACTION_CCPM_NETWORK)) {
+			var selected = frame.selectedCcpmTask();
+			var network = frame.getCriticalChainNetworkView();
+			var dialog = embedded(network, CriticalChainStatusDialogBox.EMBEDDED_DIALOG_PROPERTY, CriticalChainStatusDialogBox.class);
+			if (dialog != null) dialog.setInitialTask(selected);
+			topView = network;
+		}
 		else if (viewName.equals(ACTION_WBS))
 			topView = frame.getWBSView();
 		else if (viewName.equals(ACTION_RBS))
@@ -396,6 +402,10 @@ final class DocumentViewHost implements MenuActionConstants {
 		// A view without a task sheet closes the form below it, so ask before anything moves.
 		if (frame.activeBottomView instanceof TaskFormView && !frame.supportsTaskForm(view) && !mayHideBottomView())
 			return keepTopView(viewName);
+		if (frame.activeTopView != view || !viewName.equals(frame.getTopViewId())) {
+			frame.rememberCcpmTaskView();
+			frame.endCcpmNavigation();
+		}
 		if (view instanceof GanttView gantt && (ACTION_GANTT.equals(viewName)
 				|| ACTION_TRACKING_GANTT.equals(viewName) || ACTION_TASK_SHEET.equals(viewName)
 				|| ACTION_CCPM_MANAGEMENT.equals(viewName))) {

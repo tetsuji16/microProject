@@ -40,8 +40,40 @@ import com.microproject.ui.theme.ThemeColor;
 public final class CriticalChainGraphPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private final Project project;
+	private CriticalChainService.Analysis displayedAnalysis;
+	private boolean maskedScene;
 	private CriticalChainGraphScene scene = CriticalChainGraphScene.from(null, null);
 	private String selectedNodeKey;
+	private java.util.Set<String> relatedKeys = java.util.Set.of();
+	private java.util.function.Consumer<String> selectionListener = ignored -> {};
+	public void setSelectionListener(java.util.function.Consumer<String> listener) {
+		selectionListener = listener == null ? ignored -> {} : listener;
+	}
+	public void selectTask(long id) { selectKey("task:" + id); }
+	public void selectKey(String key) {
+		var node = key == null ? null : scene.node(key);
+		selectedNodeKey = node == null ? null : key;
+		var related = new java.util.LinkedHashSet<String>();
+		if (node != null) {
+			for (var edge : scene.edges()) {
+				if (key.equals(edge.sourceKey())) related.add(edge.targetKey());
+				if (key.equals(edge.targetKey())) related.add(edge.sourceKey());
+			}
+			var b = node.bounds();
+			scrollRectToVisible(new java.awt.Rectangle(b.x(), b.y(), b.width(), b.height()));
+		}
+		relatedKeys = java.util.Set.copyOf(related);
+		selectionListener.accept(selectedNodeKey);
+		repaint();
+	}
+	private void moveSelection(int step) {
+		var nodes = scene.nodes();
+		if (nodes.isEmpty()) return;
+		int current = -1;
+		for (int i = 0; i < nodes.size(); i++) if (nodes.get(i).key().equals(selectedNodeKey)) current = i;
+		int target = current < 0 ? (step > 0 ? 0 : nodes.size() - 1) : Math.max(0, Math.min(nodes.size()-1, current + step));
+		selectKey(nodes.get(target).key());
+	}
 
 	public CriticalChainGraphPanel(Project project) {
 		this.project = project;
@@ -50,17 +82,31 @@ public final class CriticalChainGraphPanel extends JPanel {
 		setPreferredSize(scene.preferredSize());
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.graphAccessible"));
 		setToolTipText(UsabilityStrings.text("ccpm.graphTooltip"));
+		setFocusable(true);
+		for (int key : new int[] {java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT,
+			java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN}) {
+			var stroke = javax.swing.KeyStroke.getKeyStroke(key, 0);
+			getInputMap(WHEN_FOCUSED).put(stroke, stroke);
+			getActionMap().put(stroke, new javax.swing.AbstractAction() {
+				@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+					moveSelection(key == java.awt.event.KeyEvent.VK_LEFT || key == java.awt.event.KeyEvent.VK_UP ? -1 : 1);
+				}
+			});
+		}
 		addMouseListener(new MouseAdapter() {
 			@Override public void mouseClicked(MouseEvent event) {
 				CriticalChainGraphScene.Node node = scene.nodeAt(event.getX(), event.getY());
-				selectedNodeKey = node == null ? null : node.key();
-				repaint();
+				requestFocusInWindow();
+				selectKey(node == null ? null : node.key());
 			}
 		});
 	}
 
 	public void setAnalysis(CriticalChainService.Analysis analysis) {
+		displayedAnalysis = analysis;
+		maskedScene = com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project);
 		scene = CriticalChainGraphScene.from(project, analysis);
+		selectKey(selectedNodeKey);
 		setPreferredSize(scene.preferredSize());
 		revalidate();
 		repaint();
@@ -68,6 +114,22 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	/** Returns the read-only selection identity used by accessibility and Robot tests. */
 	public String getSelectedNodeKey() { return selectedNodeKey; }
+
+	/** Rebuild titles only, not analysis or selection. */
+	public void refreshPrivacyDisplay() {
+		ensurePrivacyScene();
+		javax.swing.ToolTipManager.sharedInstance().mouseExited(new MouseEvent(this,
+			MouseEvent.MOUSE_EXITED, 0L, 0, -1, -1, 0, false));
+		repaint();
+	}
+
+	private void ensurePrivacyScene() {
+		boolean masked = com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project);
+		if (maskedScene != masked) {
+			maskedScene = masked;
+			scene = CriticalChainGraphScene.from(project, displayedAnalysis);
+		}
+	}
 
 	/**
 	 * Returns the physical screen point at the center of a rendered node.  Scene
@@ -94,6 +156,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 	}
 
 	@Override public String getToolTipText(MouseEvent event) {
+		ensurePrivacyScene();
 		CriticalChainGraphScene.Node node = scene.nodeAt(event.getX(), event.getY());
 		return node == null ? super.getToolTipText(event) : node.title() + " (" + node.detail() + ")";
 	}
@@ -110,6 +173,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	@Override protected void paintComponent(Graphics graphics) {
 		super.paintComponent(graphics);
+		ensurePrivacyScene();
 		if (scene.nodes().isEmpty()) return;
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {
@@ -182,10 +246,10 @@ public final class CriticalChainGraphPanel extends JPanel {
 			? (buffer ? tokens.accentColor() : tokens.diagramOutlineColor())
 			: (buffer ? new Color(70, 145, 85) : new Color(170, 100, 20)));
 		g.drawRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
-		if (node.key().equals(selectedNodeKey)) {
+		if (node.key().equals(selectedNodeKey) || relatedKeys.contains(node.key())) {
 			g.setColor(dark ? tokens.spreadsheetActiveCellBorder() : new Color(30, 90, 180));
 			Stroke oldStroke = g.getStroke();
-			g.setStroke(new BasicStroke(3f));
+			g.setStroke(node.key().equals(selectedNodeKey) ? new BasicStroke(3f) : new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[]{5f,3f}, 0));
 			g.drawRoundRect(box.x() - 2, box.y() - 2, box.width() + 4, box.height() + 4, 12, 12);
 			g.setStroke(oldStroke);
 		}

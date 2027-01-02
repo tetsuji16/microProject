@@ -99,6 +99,20 @@ public final class PrivacyDisplayMode {
 		return resource.getName();
 	}
 
+	/** One resource label from a captured plan. A stale or unknown label must fail
+	 * closed rather than treating an unmatched string as safe to display. */
+	public static String resourceLabel(Project project, String label) {
+		State state = state(project);
+		if (state == null || label == null || label.isBlank()) return label;
+		String originalAlias = state.resourceNamesByOriginal.get(label);
+		if (originalAlias != null) return originalAlias;
+		if (project.getResourcePool() != null) {
+			for (Resource resource : project.getResourcePool().getResourceList())
+				if (resource != null && label.equals(resource.getName())) return resourceName(project, resource);
+		}
+		return com.microproject.ui.dialog.UsabilityStrings.text("common.resource");
+	}
+
 	/** Masks a comma-separated resource-name field without changing its value in the model. */
 	public static String resourceNames(Project project, String value) {
 		State state = state(project);

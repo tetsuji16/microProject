@@ -70,6 +70,17 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     protected ViewConfiguration view;
     protected boolean showProjectSummaryTask = false;
     private Predicate<Node> ccpmTaskFilter;
+    // This view alone may reveal a selected task and its actual outline ancestors.
+    // Identity (not display row, name or imported UID) is required.
+    private Set<Node> navigationPath = Set.of();
+
+    public void setNavigationPath(java.util.Collection<Node> nodes) {
+        var path = java.util.Collections.<Node>newSetFromMap(new java.util.IdentityHashMap<>());
+        path.addAll(nodes);
+        navigationPath = path;
+    }
+
+    public boolean reveals(Node node) { return navigationPath.contains(node); }
 
     /** Adds one CCPM task-row predicate alongside, without replacing, the user's view filters. */
     public void setCcpmTaskFilter(Predicate<Node> filter) {
@@ -207,7 +218,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
             if (!gnode.isVoid()){
 	            current=(composition==null)?gnode.getNode():composition.evaluate(gnode.getNode());
 	            alreadyExcluded=false;
-	             if (ccpmTaskFilter != null && !ccpmTaskFilter.test(gnode.getNode())) {
+	             if (!reveals(gnode.getNode()) && ccpmTaskFilter != null && !ccpmTaskFilter.test(gnode.getNode())) {
 	                 if (!gnode.isSummary() || !preserveHierarchy) {
 	                     i.remove();
 	                     continue;
@@ -216,7 +227,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
 	                 hiddenFilteredSummaries.add(gnode);
 	                 alreadyExcluded=true;
 	             }
-	             if (hiddenFilter!=null||columnFilter!=null){
+	             if (!reveals(gnode.getNode()) && (hiddenFilter!=null||columnFilter!=null)){
 	                 if(hiddenFilter!=null&&!hiddenFilter.test(current) || columnFilter!=null&&!columnFilter.test(current)){
 	                    if (!gnode.isSummary() || !preserveHierarchy){
 	                    	i.remove();
@@ -227,7 +238,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
                     	alreadyExcluded=true;
 	                }
 	            }
-	             if (userFilter!=null&&!alreadyExcluded){
+	             if (!reveals(gnode.getNode()) && userFilter!=null&&!alreadyExcluded){
 	                 if(!userFilter.test(current)){
 	                	 if (!gnode.isSummary() || !preserveHierarchy){
 	                		 i.remove();

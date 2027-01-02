@@ -64,6 +64,69 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private Runnable closeAction = this::dispose;
 	private javax.swing.SwingWorker<CriticalChainService.ResourceWorkResult, Void> analysisWorker;
 	private boolean embeddedNetworkClosed;
+	private com.microproject.model.task.Task initialTask;
+	private CcpmRelatedTasks navigation;
+	private CcpmNavigationComboBox<CcpmRelatedTasks.Entry> relatedTasks;
+	private CriticalChainGraphPanel displayedGraph;
+	private JButton jumpRelated;
+	private CriticalChainImpactPanel impact;
+
+	public void setInitialTask(com.microproject.model.task.Task task) { initialTask = task; }
+
+	private com.microproject.ui.frame.DocumentFrame navigationFrame() {
+		var manager = com.microproject.ui.frame.GraphicManager.getInstance(owner);
+		var frame = manager == null || manager.getFrame() != owner ? null : manager.getCurrentFrame();
+		return frame != null && frame.getProject() == project ? frame : null;
+	}
+
+	private JPanel createNavigation(CcpmRelatedTasks receipt) {
+		navigation = receipt;
+		JPanel row = new JPanel(new BorderLayout(4, 2));
+		relatedTasks = new CcpmNavigationComboBox<>();
+		relatedTasks.setName("ccpm.navigation.tasks");
+		relatedTasks.getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.impact.tasks"));
+		relatedTasks.setPrototypeDisplayValue(null);
+		relatedTasks.setPreferredSize(new Dimension(200, relatedTasks.getPreferredSize().height));
+		jumpRelated = new JButton(UsabilityStrings.text("ccpm.navigation.show"));
+		jumpRelated.setName("ccpm.navigation.show");
+		jumpRelated.addActionListener(event -> navigateRelated());
+		JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 4, 2));
+		actions.add(jumpRelated);
+		row.add(relatedTasks, BorderLayout.CENTER);
+		row.add(actions, BorderLayout.LINE_END);
+		return row;
+	}
+
+	private void updateRelated(String key, boolean available) {
+		if (relatedTasks == null) return;
+		relatedTasks.removeAllItems();
+		if (available) for (var entry : navigation.related(key)) relatedTasks.addItem(entry);
+		boolean any = relatedTasks.getItemCount() > 0;
+		jumpRelated.setEnabled(any);
+		setNavigationFeedback(any ? null : available ? "ccpm.navigation.noTask" : "ccpm.navigation.history");
+	}
+
+	private void setNavigationFeedback(String key) {
+		String text = key == null ? " " : UsabilityStrings.text(key);
+		feedback.setText(text);
+		feedback.setToolTipText(text);
+		feedback.getAccessibleContext().setAccessibleDescription(text);
+	}
+
+	private void navigateRelated() {
+		var frame = navigationFrame();
+		var selected = relatedTasks.getSelectedItem();
+		if (frame == null || !(selected instanceof CcpmRelatedTasks.Entry entry) || navigation == null
+			|| navigation.resolve(frame.getProject(), entry.task()) == null || !frame.canNavigateCcpm()) {
+			setNavigationFeedback("ccpm.navigation.stale");
+			return;
+		}
+		if (!frame.revealCcpmTask(entry.task())) {
+			setNavigationFeedback("ccpm.impact.hidden");
+			return;
+		}
+		if (!embeddedNetwork) dispose();
+	}
 
 	public enum Surface { BUFFER_STATUS, NETWORK }
 
@@ -77,6 +140,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		this.project = project;
 		this.owner = owner;
 		this.surface = surface;
+		var frame = navigationFrame();
+		initialTask = frame == null ? null : frame.selectedCcpmTask();
 		this.embeddedNetwork = embeddedNetwork;
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		PopupDialogSupport.bindEscapeToDispose(this);
@@ -153,6 +218,10 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	private void refreshButtons(boolean configured) {
 		buttons.removeAll();
+		navigation = null;
+		relatedTasks = null;
+		displayedGraph = null;
+		impact = null;
 		recordObservation = null;
 		pendingObservation = null;
 		retractObservation = null;
@@ -291,6 +360,22 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		return analysisContent.current(request) && (embeddedNetwork ? !embeddedNetworkClosed : isDisplayable());
 	}
 
+	public void refreshPrivacyDisplay() {
+		if (displayedGraph != null) displayedGraph.refreshPrivacyDisplay();
+		if (relatedTasks != null) relatedTasks.refreshPrivacyDisplay();
+		if (impact != null) impact.refreshPrivacyDisplay();
+		analysisContent.repaint();
+	}
+
+	/** Freeze navigation receipt and measured analysis in the same model barrier. */
+	static CcpmRelatedTasks finishNavigation(Project project, CriticalChainService service,
+			CriticalChainService.PendingAnalysis pending, CriticalChainService.ResourceWorkResult result) {
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			var analysis = service.finishAnalysis(pending, result);
+			return analysis == null ? null : new CcpmRelatedTasks(project, analysis);
+		});
+	}
+
 	private void loadAnalysis(CriticalChainService service, long request) {
 		// Capture and the remaining model operations stay on the EDT. Only the
 		// immutable resource interval sweep and buffer aggregation run in the worker.
@@ -311,17 +396,22 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 						if (!acceptsAnalysis(request) || isCancelled()) return;
 						try {
 							var computed = get();
-							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, computed);
+							var receipt = finishNavigation(project, service, pending, computed);
 							if (!acceptsAnalysis(request)) return;
-							if (analysis == null) { analysisContent.message(request, "ccpm.analysisStale"); return; }
+							if (receipt == null || !receipt.current(project)) {
+								analysisContent.message(request, "ccpm.analysisStale"); return;
+							}
+							CriticalChainService.Analysis analysis = receipt.analysis();
 							if (showsHistoryOnly(surface, analysis, service.findBaseline(project), service.findSettings(project))) {
 								showHistoryOrMessage(request, "ccpm.summary.unavailable");
 								return;
 							}
 							JComponent chart;
+							CriticalChainGraphPanel graph = null;
 							if (surface == Surface.NETWORK) {
-								CriticalChainGraphPanel graph = new CriticalChainGraphPanel(project);
+								graph = new CriticalChainGraphPanel(project);
 								graph.setAnalysis(analysis);
+								displayedGraph = graph;
 								chart = new JScrollPane(graph);
 							} else {
 								chart = bufferView(analysis);
@@ -332,12 +422,39 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 								};
 							}
 							analysisContent.display(request, surface, analysis, chart);
+							navigation = receipt;
+							JPanel details = new JPanel(new BorderLayout());
+							if (graph != null) {
+								details.add(createNavigation(receipt), BorderLayout.SOUTH);
+								graph.setSelectionListener(key -> updateRelated(key, true));
+								if (initialTask != null && receipt.resolve(project, initialTask) != null) {
+									graph.selectTask(initialTask.getUniqueId());
+									if (graph.getSelectedNodeKey() == null) {
+										updateRelated("task:" + initialTask.getUniqueId(), false);
+										setNavigationFeedback("ccpm.navigation.noTask");
+									}
+								} else updateRelated(null, true);
+							}
 							if (surface == Surface.BUFFER_STATUS) {
 								var starts = service.findBaseline(project).feedingTaskStartMillis();
-								analysisContent.add(new CriticalChainImpactPanel(analysis, starts,
-									project.getTaskList(), CriticalChainStatusDialogBox.this::revealTask), BorderLayout.SOUTH);
-								analysisContent.revalidate();
+								impact = new CriticalChainImpactPanel(project, analysis, starts,
+									project.getTaskList(), CriticalChainStatusDialogBox.this::revealTask);
+								impact.networkAction(task -> {
+									var frame = navigationFrame();
+									if (!revealTask(task) || frame == null) return false;
+									return frame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK);
+								});
+								impact.selectTask(initialTask);
+								updateObservationNavigation();
+								details.add(impact, BorderLayout.CENTER);
 							}
+							if (!receipt.current(project)) {
+								analysisContent.message(request, "ccpm.analysisStale");
+								return;
+							}
+							analysisContent.add(details, BorderLayout.SOUTH);
+							analysisContent.revalidate();
+							analysisContent.repaint();
 						} catch (Exception failure) {
 							analysisContent.message(request, duplicateTaskIdentityFailure(failure)
 								? "ccpm.duplicateTaskId" : "ccpm.analysisFailed");
@@ -352,8 +469,22 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		});
 	}
 
+	private void updateObservationNavigation() {
+		if (impact == null) return;
+		boolean available = bufferChart != null
+			&& (bufferChart.selectedPoint() == null || bufferChart.selectedCurrentMeasurement());
+		impact.enableNavigation(available);
+		setNavigationFeedback(available ? null : "ccpm.navigation.history");
+	}
+
 	private boolean revealTask(com.microproject.model.task.Task task) {
-		return PlanItemNavigator.revealTask(PlanItemNavigator.windowOf(owner), project, task, this::dispose);
+		if (surface == Surface.BUFFER_STATUS && bufferChart != null
+			&& bufferChart.selectedPoint() != null && !bufferChart.selectedCurrentMeasurement()) return false;
+		var frame = navigationFrame();
+		if (frame == null || navigation == null || navigation.resolve(frame.getProject(), task) == null
+			|| !frame.canNavigateCcpm() || !frame.revealCcpmTask(task)) return false;
+		if (!embeddedNetwork) dispose();
+		return true;
 	}
 
 	private void showHistoryOrMessage(long request, String key) {
@@ -368,7 +499,10 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private CriticalChainBufferChartPanel bufferView(CriticalChainService.Analysis measurement) {
 		if (bufferChart == null) {
 			bufferChart = CriticalChainBufferChartPanel.createPreview(project);
-			bufferChart.setSelectionListener(ignored -> updateRetractionEnabled());
+			bufferChart.setSelectionListener(ignored -> {
+				updateRetractionEnabled();
+				updateObservationNavigation();
+			});
 		}
 		if (measurement == null) bufferChart.showRecordedHistory();
 		else bufferChart.setAnalysis(measurement, true);

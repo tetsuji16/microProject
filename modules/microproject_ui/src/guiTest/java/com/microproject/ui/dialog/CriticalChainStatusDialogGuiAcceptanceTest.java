@@ -219,6 +219,134 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	@com.microproject.ui.testsupport.GuiJourney(com.microproject.ui.testsupport.GuiJourney.InputMechanism.DIALOG_ROW_JUMP)
+	void physicalNetworkJumpRevealsFilteredTaskAndRestoresPreviousSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newProjectWithTasks();
+		var service = new CriticalChainService();
+		var settings = service.settings(project);
+		settings.setEnabled(true);
+		service.apply(project, null, settings);
+		Task original = project.getTaskList().getFirst();
+		Task target = project.getTaskList().getLast();
+		assertTrue(service.analysis(project).criticalTaskIds().contains(target.getUniqueId()));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		observer = new DialogObserver();
+		observer.open(project, robot);
+		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = frame.getTopSpreadSheet();
+			var cache = (com.microproject.ui.view.model.cache.ViewNodeModelCache) sheet.getCache();
+			var transformer = (com.microproject.ui.view.model.transform.NodeCacheTransformer) cache.getVisibleNodes().getTransformer();
+			transformer.setCcpmTaskFilter(node -> node.getImpl() != target);
+			cache.update();
+			sheet.restoreTaskRowSelection(java.util.List.of(project.getTaskModel().search(original)));
+			assertEquals(-1, sheet.taskNodeToViewRow(project.getTaskModel().search(target)));
+		});
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		boolean undo = project.getUndoController().canUndo();
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_N);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> isDockableActive(frame), "network did not open");
+		var view = frame.getCriticalChainNetworkView();
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(view, CriticalChainGraphPanel.class), "graph not rendered");
+		AtomicReference<CriticalChainGraphPanel> graphRef = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			var queue = new ArrayDeque<Component>();
+			queue.add(view);
+			while (!queue.isEmpty()) {
+				var component = queue.removeFirst();
+				if (component instanceof CriticalChainGraphPanel graph) { graphRef.set(graph); break; }
+				if (component instanceof java.awt.Container parent)
+					java.util.Collections.addAll(queue, parent.getComponents());
+			}
+			assertEquals("task:" + original.getUniqueId(), graphRef.get().getSelectedNodeKey());
+		});
+		var graph = graphRef.get();
+		String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy toggle did not apply");
+		SwingUtilities.invokeAndWait(() -> {
+			var point=graph.screenPointForNode("task:" + original.getUniqueId());
+			SwingUtilities.convertPointFromScreen(point,graph);
+			var event=new java.awt.event.MouseEvent(graph,java.awt.event.MouseEvent.MOUSE_MOVED,0L,0,point.x,point.y,0,false);
+			assertFalse(graph.getToolTipText(event).contains(original.getName()));
+			var queue=new ArrayDeque<Component>(); queue.add(view);
+			javax.swing.JComboBox<?> related=null;
+			while(!queue.isEmpty()) {
+				var component=queue.removeFirst();
+				if(component instanceof javax.swing.JComboBox<?> combo && "ccpm.navigation.tasks".equals(combo.getName())) {related=combo; break;}
+				if(component instanceof java.awt.Container parent) java.util.Collections.addAll(queue,parent.getComponents());
+			}
+			assertTrue(related!=null && related.isShowing(), "navigation selector physically attached");
+			assertFalse(related.getToolTipText().contains(original.getName()));
+			assertEquals("task:" + original.getUniqueId(), graph.getSelectedNodeKey());
+		});
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy toggle did not clear");
+		SwingUtilities.invokeAndWait(() -> {
+			var point=graph.screenPointForNode("task:" + original.getUniqueId());
+			SwingUtilities.convertPointFromScreen(point,graph);
+			var event=new java.awt.event.MouseEvent(graph,java.awt.event.MouseEvent.MOUSE_MOVED,0L,0,point.x,point.y,0,false);
+			assertTrue(graph.getToolTipText(event).contains(original.getName()));
+		});
+		AtomicReference<Point> center = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> center.set(graph.screenPointForNode("task:" + target.getUniqueId())));
+		assertTrue(center.get() != null);
+		robot.mouseMove(center.get().x, center.get().y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> assertEquals("task:" + target.getUniqueId(), graph.getSelectedNodeKey()));
+		click(robot, findButton(view, UsabilityStrings.text("ccpm.navigation.show")));
+		GuiAcceptanceSupport.await(() -> frame.isStandardGanttViewActive(), "related task navigation did not return to Gantt");
+		SwingUtilities.invokeAndWait(() -> assertEquals(java.util.List.of(target.getUniqueId()), frame.selectedTaskUniqueIds()));
+		var restore = findButton(frame, UsabilityStrings.text("ccpm.navigation.restore"));
+		assertTrue(restore != null && restore.isShowing());
+		click(robot, restore);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(java.util.List.of(original.getUniqueId()), frame.selectedTaskUniqueIds());
+			assertEquals(-1, frame.getTopSpreadSheet().taskNodeToViewRow(project.getTaskModel().search(target)));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertEquals(undo, project.getUndoController().canUndo());
+		});
+		// Open the separate modal buffer status while the owning document is already masked.
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy mask not set before buffer opening");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_K);
+		robot.keyRelease(KeyEvent.VK_K);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		var bufferDialog = observer.awaitDialog();
+		GuiAcceptanceSupport.await(() -> findButton(bufferDialog, UsabilityStrings.text("ccpm.impact.jump")) != null,
+			"buffer impact selector not attached");
+		SwingUtilities.invokeAndWait(() -> {
+			var jump = findButton(bufferDialog,UsabilityStrings.text("ccpm.impact.jump"));
+			var layout = (java.awt.BorderLayout)((CriticalChainImpactPanel)jump.getParent()).getLayout();
+			var combo = (javax.swing.JComboBox<?>)layout.getLayoutComponent(java.awt.BorderLayout.CENTER);
+			assertTrue(combo.isShowing());
+			assertFalse(combo.getToolTipText().contains(original.getName()));
+			assertFalse(combo.getSelectedItem().toString().contains(target.getName()));
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertEquals(undo, project.getUndoController().canUndo());
+		});
+		click(robot,findButton(bufferDialog,UsabilityStrings.text("common.close")));
+		GuiAcceptanceSupport.await(() -> !bufferDialog.isShowing(), "masked buffer did not close");
+		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonPrivacyMask"));
+		GuiAcceptanceSupport.await(() -> !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project), "privacy mask not restored after buffer");
+	}
+
+	@Test
 	void appliedProjectShowsNetworkInTheDocumentAndBufferChartInADialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for CCPM dialog coverage.");
 		Project project = newProjectWithTasks();

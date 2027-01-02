@@ -151,6 +151,35 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private SpreadSheetFieldArray standardTaskLayout;
 	private SpreadSheetFieldArray ccpmTaskLayout;
 	private CcpmManagementPanel ccpmManagementPanel;
+	private JPanel navigationBanner;
+	private Component navigationOriginal;
+
+	/** Document-local navigation banner, independent of the CCPM management preset. */
+	public void showNavigationBanner(Runnable restore) {
+		if (navigationBanner != null) return;
+		navigationOriginal = getLeftComponent();
+		navigationBanner = new JPanel(new BorderLayout());
+		navigationBanner.setMinimumSize(new Dimension(0, 0));
+		javax.swing.JButton close = new javax.swing.JButton(com.microproject.ui.dialog.UsabilityStrings.text("ccpm.navigation.restore"));
+		close.setName("ccpm.navigation.restore");
+		close.addActionListener(event -> restore.run());
+		navigationBanner.add(close, BorderLayout.NORTH);
+		navigationBanner.add(navigationOriginal, BorderLayout.CENTER);
+		setLeftComponent(navigationBanner);
+	}
+	public void hideNavigationBanner() {
+		if (navigationBanner == null) return;
+		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationOriginal);
+		navigationBanner = null;
+		navigationOriginal = null;
+	}
+	public Runnable rememberNavigationViewport() {
+		var left = leftScrollPane.getViewport();
+		var right = ganttScrollPane.getViewport();
+		var leftPosition = left.getViewPosition();
+		var rightPosition = right.getViewPosition();
+		return () -> { left.setViewPosition(leftPosition); right.setViewPosition(rightPosition); };
+	}
 	private CriticalChainManagementSnapshot ccpmManagementSnapshot;
 	private boolean ccpmHintDismissed;
 	private boolean ccpmRefreshPending;
