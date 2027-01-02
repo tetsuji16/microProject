@@ -210,6 +210,11 @@ final class CommandRollback {
 		return rollback == null ? null : rollback.fatalRestoreFailure;
 	}
 
+	static Throwable pendingUnrepairedRestoreFailure() {
+		CommandRollback rollback = current();
+		return rollback == null ? null : rollback.unrepairedFailure;
+	}
+
 	/** Restores the captures made since the position, newest first. A fatal error ends that for the whole command. */
 	void restoreSince(int position) {
 		requireNoFatalRestoreFailure();
