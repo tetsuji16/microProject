@@ -56,7 +56,6 @@ public class SpreadSheetNameCellEditor extends SpreadSheetCellEditorAdapter{
 		component = new NameCellComponent(textComponent);
 		component.init();
 		CellUtility.setAppearance(table, value, isSelected, true, row, column, component);
-		CellUtility.alignEditorText(component);
 		if (table.getModel() instanceof SpreadSheetModel) {
 			SpreadSheetModel model = (SpreadSheetModel)table.getModel();
 			component.setupNodeAppearance(model, model.getNode(row), isSelected);
