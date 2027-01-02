@@ -2185,6 +2185,11 @@ public class DocumentFrame extends NamedFrame implements
 		taskTextFormat.startOrPromoteFormatPainter();
 	}
 
+	/** Whether the commands that act on the selected tasks themselves, such as Move and Add to Timeline, have a target. */
+	boolean hasWritableTaskSelection() {
+		return !taskTextFormat.selectedFormattableTasks().isEmpty();
+	}
+
 	boolean canFormatSelectedTaskText() {
 		return taskTextFormat.canFormatSelectedTaskText();
 	}
@@ -2938,7 +2943,7 @@ public class DocumentFrame extends NamedFrame implements
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
-		ws.saveViewWorkspace(ACTION_TIMELINE,timelineView);
+		saveDeferredViewWorkspace(ws, ACTION_TIMELINE, timelineView);
 		saveDeferredViewWorkspace(ws, ACTION_CALENDAR_VIEW, calendarView);
 		ws.saveViewWorkspace(ACTION_DELEGATE_TASKS,teamPlannerView);
 		ws.saveViewWorkspace(ACTION_CCPM_NETWORK,criticalChainNetworkView);

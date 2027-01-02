@@ -37,6 +37,7 @@ the command only produces a clipboard image or opens a dialog.
 | TimelineDisplayOnTimeline | Selected tasks | Toggle shown/hidden | Task | Yes |
 | TimelineDisplayAsCallout | Selected tasks | Toggle callout style, showing them if hidden | Task and View | Yes, one step |
 | TimelineRemoveTask | Selected tasks | Hidden from the timeline; tasks stay in the project | Task | Yes |
+| Font group (family, size, Bold, Italic, Underline, Font Color, Background Color) | Selected tasks that are shown | Text and bar color of those items only | View | Yes, one step |
 | TimelineCopyForEmail | Image | Clipboard picture, e-mail width | None | n/a |
 | TimelineCopyForPresentation | Image | Clipboard picture, presentation width | None | n/a |
 | TimelineCopyFullSize | Image | Clipboard picture, full width | None | n/a |
@@ -45,6 +46,23 @@ Rules: a command changes only its target; other tasks, task schedule values, oth
 read-only or foreign-project tasks are left unchanged and create no history entry. A repeated
 identical setting creates no history entry. These rules are exercised by
 `TimelineTeamPlannerRibbonGuiAcceptanceTest` (select, command, Undo/Redo, read-only and foreign task).
+
+## Font group on the Timeline (#4226)
+
+While the Timeline is active, the Font group formats the selected items and never the tasks. The Gantt chart,
+the tables and the reports keep their look, and so do the other items.
+
+- Background Color fills the bar, the milestone or the text box of a callout. Automatic returns to the normal color.
+- An attribute that was never set on the Timeline follows the task. A workspace saved before this rule has no item
+  formats, so its Timeline looks as before. There the cell background of a task is drawn behind its name only.
+- A color chosen here is used as chosen. It is replaced only where the text would vanish, such as white text beside
+  a short bar.
+- The group is disabled when no selected task is shown on the Timeline, and in a read-only project.
+  Add to Timeline and Move stay available for a selected task that is not shown.
+- One command is one history step. Undo and Redo are refused as a whole when a target is read-only, deleted or has
+  another format by then. A command that changes nothing leaves no step.
+- The formats are stored by task ID in the Timeline settings of the document's workspace (`item.<id>.<attribute>`).
+  The project file does not hold them, so they do not travel to another user with the file alone.
 
 ## Report object formatting
 

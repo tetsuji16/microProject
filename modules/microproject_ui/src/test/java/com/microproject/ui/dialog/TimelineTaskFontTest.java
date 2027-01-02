@@ -33,7 +33,7 @@ class TimelineTaskFontTest {
 			task.setFontSize(20);
 			task.setFontBold((variant & 1) != 0);
 			task.setFontItalic((variant & 2) != 0);
-			Font font = TimelineDialogBox.taskFont(base, task);
+			Font font = TimelineDialogBox.taskFont(base, task, TimelineItemFormat.NONE.over(task, base));
 			assertEquals(latin, font.getFamily());
 			assertEquals(20, font.getSize());
 			assertEquals(-1, font.canDisplayUpTo(japanese), latin + " variant " + variant);

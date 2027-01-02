@@ -136,7 +136,7 @@ class BarNamesGuiAcceptanceTest {
 			Rectangle dark = difference(dialog, task, RED, BLUE);
 			if (visible.width < dark.width) visible = dark;
 			task.setFontColor(null);
-			int needed = dialog.getFontMetrics(TimelineDialogBox.taskFont(com.microproject.ui.util.FlatUiSupport.uiFont(), task))
+			int needed = dialog.getFontMetrics(TimelineDialogBox.taskFont(com.microproject.ui.util.FlatUiSupport.uiFont(), task, dialog.itemLook(task)))
 				.stringWidth(task.getName());
 			assertTrue(visible.width >= needed - 4, task.getName() + " is " + visible.width + " of " + needed + " pixels wide");
 			for (Rectangle other : names) assertFalse(visible.intersects(other), task.getName() + " meets another name");

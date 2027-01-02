@@ -481,6 +481,149 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		});
 	}
 
+	/** The Font group on the Timeline belongs to the selected items, never to the tasks themselves (#4226). */
+	@Test
+	void fontGroupFormatsOnlyTheSelectedTimelineItems() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("timeline-items", undo), undo);
+		project.initialize(false, false);
+		for (String name : java.util.List.of("Design", "Approval", "Build")) project.createScriptedTask().setName(name);
+		var bar = project.getTasks().get(0);
+		var milestone = project.getTasks().get(1);
+		var other = project.getTasks().get(2);
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		bar.setDuration(8 * day);
+		milestone.setDuration(0);
+		other.setDuration(4 * day);
+		for (var task : project.getTasks()) task.setDisplayOnTimeline(true);
+		other.setFontColor(0x7030A0);
+		showProject(project);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+			"project window did not become visible");
+		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("ViewRibbonTask.title"))));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline pane did not open");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "the Timeline did not become active");
+		var timeline = onEdt(manager::getActiveTimelineDialog);
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
+		if (!onEdt(tab::isSelected)) click(robot, screenBounds(tab));
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Timeline Format was not active");
+		onEdt(() -> { timeline.selectTasks(java.util.List.of(bar, milestone)); return null; });
+
+		var history = project.getUndoController();
+		var tasksBefore = onEdt(() -> project.getTasks().stream().map(TaskFormatPainterService::capture).toList());
+		var datesBefore = onEdt(() -> project.getTasks().stream().map(t -> t.getStart() + "/" + t.getEnd()).toList());
+		var stepsBefore = onEdt(() -> history.getUndoNames(100).size());
+		var plain = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)));
+		var bold = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_BOLD);
+		GuiAcceptanceSupport.await(() -> onEdt(bold::isEnabled), "Bold must be offered for selected Timeline items");
+		clickCommand(robot, "RibbonBold");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> history.getUndoNames(100).size() == stepsBefore + 1), "Bold must be one history step");
+		assertEquals(tasksBefore, onEdt(() -> project.getTasks().stream().map(TaskFormatPainterService::capture).toList()),
+			"the Font group of the Timeline must not write the format of the tasks");
+		assertFalse(Arrays.equals(plain, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)))),
+			"Bold must change the selected items");
+		assertEquals(true, onEdt(() -> bold.getValue(javax.swing.Action.SELECTED_KEY)));
+
+		var fillCommand = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonFillColor");
+		var gallery = onEdt(() -> (javax.swing.JPopupMenu) fillCommand.getClientProperty("MicroProject.ribbon.controlMenu"));
+		click(robot, screenBounds(fillCommand));
+		GuiAcceptanceSupport.await(() -> onEdt(gallery::isShowing), "the color gallery must open");
+		click(robot, screenBounds(onEdt(() -> find(gallery, javax.swing.JToggleButton.class).stream()
+			.filter(button -> "#00B050".equals(button.getActionCommand())).findFirst().orElseThrow())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> history.getUndoNames(100).size() == stepsBefore + 2), "Background Color must be one history step");
+		assertEquals(tasksBefore, onEdt(() -> project.getTasks().stream().map(TaskFormatPainterService::capture).toList()));
+		assertEquals(datesBefore, onEdt(() -> project.getTasks().stream().map(t -> t.getStart() + "/" + t.getEnd()).toList()));
+		var filled = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)));
+		assertTrue(count(filled, 0x00B050) > 300, "the bar and the milestone must have the chosen color: " + count(filled, 0x00B050));
+		assertEquals(0, count(plain, 0x00B050));
+
+		// The other commands of the group, by the route the ribbon uses, and a step back through all of them.
+		onEdt(() -> {
+			for (String command : java.util.List.of(com.microproject.ui.menu.MenuActionConstants.ACTION_ITALIC,
+					com.microproject.ui.menu.MenuActionConstants.ACTION_UNDERLINE))
+				manager.getAction(command).actionPerformed(new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, command));
+			manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_FONT_COLOR).actionPerformed(
+				new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "#FF0000"));
+			manager.getCurrentFrame().setSelectedTaskFontSize(20);
+			manager.getCurrentFrame().setSelectedTaskFontFamily(java.awt.Font.SERIF);
+			assertEquals(stepsBefore + 7, history.getUndoNames(100).size());
+			manager.getCurrentFrame().setSelectedTaskFontSize(20);
+			assertEquals(stepsBefore + 7, history.getUndoNames(100).size(), "choosing the same size again changes nothing");
+			assertEquals(20, manager.getCurrentFrame().selectedTaskFontSize());
+			assertEquals(java.awt.Font.SERIF, manager.getCurrentFrame().selectedTaskFontFamily());
+			assertEquals(tasksBefore, project.getTasks().stream().map(TaskFormatPainterService::capture).toList());
+			return null;
+		});
+		var formatted = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)));
+		onEdt(() -> { for (int i = 0; i < 7; i++) manager.doUndoRedo(true); return null; });
+		assertTrue(Arrays.equals(plain, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)))),
+			"Undo must restore the look of every item");
+		assertEquals(false, onEdt(() -> bold.getValue(javax.swing.Action.SELECTED_KEY)));
+		onEdt(() -> { for (int i = 0; i < 7; i++) manager.doUndoRedo(false); return null; });
+		assertTrue(Arrays.equals(formatted, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)))));
+		assertEquals(true, onEdt(() -> bold.getValue(javax.swing.Action.SELECTED_KEY)));
+
+		// A callout carries the color in its text box. A read-only document and a hidden row have no item to format.
+		onEdt(() -> {
+			timeline.selectTasks(java.util.List.of(other));
+			timeline.setCallouts(java.util.List.of(other), true);
+			manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_BACKGROUND_COLOR).actionPerformed(
+				new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "#FFC000"));
+			assertTrue(count(pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)), 0xFFC000) > 300);
+			assertEquals(tasksBefore, project.getTasks().stream().map(TaskFormatPainterService::capture).toList());
+			int steps = history.getUndoNames(100).size();
+			project.setReadOnly(true);
+			try {
+				manager.getCurrentFrame().toggleSelectedTaskBold();
+				assertFalse(manager.getCurrentFrame().canFormatSelectedTaskText());
+			} finally {
+				project.setReadOnly(false);
+			}
+			assertEquals(steps, history.getUndoNames(100).size());
+			timeline.displayTasks(java.util.List.of(other), false);
+			timeline.selectTasks(java.util.List.of());
+			timeline.selectTasks(java.util.List.of(other));
+			assertFalse(bold.isEnabled(), "a task that is not on the Timeline has no item to format");
+			assertTrue(manager.getAction(com.microproject.ribbon.CommandId.TASK_ADD_TO_TIMELINE.actionId()).isEnabled(),
+				"a hidden task can still be added to the Timeline");
+			timeline.displayTasks(java.util.List.of(other), true);
+			timeline.selectTasks(java.util.List.of());
+			return null;
+		});
+
+		// The same file and workspace in a new document show the same Timeline; the file alone shows the tasks' format.
+		var saved = onEdt(() -> manager.getCurrentFrame().createWorkspace(0));
+		var expected = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.FULL)));
+		var out = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, out));
+		for (boolean withWorkspace : new boolean[] { true, false }) {
+			Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(out.toByteArray()));
+			DocumentFrame frame = onEdt(() -> manager.addProjectFrame(reopened));
+			var picture = onEdt(() -> {
+				if (withWorkspace) frame.restoreWorkspace(saved, 0);
+				frame.getTimelineView();
+				return pixels(frame.getEmbeddedTimelineDialog().renderPicture(TimelineDialogBox.PictureSize.FULL));
+			});
+			assertEquals(withWorkspace, Arrays.equals(expected, picture), "with workspace: " + withWorkspace);
+			assertEquals(withWorkspace, count(picture, 0x00B050) > 300);
+			assertEquals(tasksBefore, onEdt(() -> reopened.getTasks().stream().map(TaskFormatPainterService::capture).toList()));
+		}
+	}
+
+	private static long count(int[] pixels, int rgb) {
+		return Arrays.stream(pixels).filter(pixel -> (pixel & 0xFFFFFF) == rgb).count();
+	}
+
 	@Test
 	void backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");

@@ -83,7 +83,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private static final long MAX_PICTURE_PIXELS = 64L * 1024L * 1024L;
 	private final Project project;
 	private final List<Task> tasks = new ArrayList<>();
-	private final TimelineViewSettings settings = new TimelineViewSettings();
+	private final TimelineItemFormats itemFormats;
+	private final TimelineViewSettings settings;
 	private final TimelineCanvas canvas = new TimelineCanvas();
 	private final JTable chooser;
 	private final JButton selectMilestones = new JButton(UsabilityStrings.text("timeline.selectMilestones"));
@@ -101,6 +102,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("timeline.hint"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		itemFormats = TimelineItemFormats.of(project);
+		settings = new TimelineViewSettings(itemFormats);
 		loadTasks();
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setLayout(new BorderLayout(8, 8));
@@ -146,6 +149,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	public static JPanel createEmbeddedPanel(Frame owner, Project project, Runnable closeAction) {
 		TimelineDialogBox dialog = new TimelineDialogBox(owner, project);
 		dialog.closeAction = java.util.Objects.requireNonNull(closeAction);
+		dialog.itemFormats.showIn(dialog::settingsChanged);
 		JPanel panel = PopupDialogSupport.detachContentPanel(dialog, "Timeline");
 		panel.putClientProperty(DIALOG_PROPERTY, dialog);
 		panel.putClientProperty(ViewSettingsState.PROPERTY, dialog.settings);
@@ -227,6 +231,17 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			settingsChanged();
 			selectionListener.run();
 		});
+	}
+
+	/** How the item of a task is drawn: its own format over the format of the task. */
+	public TimelineItemFormat.Look itemLook(Task task) {
+		return itemFormats.of(task).over(task, canvas.styled(TimelineViewSettings.TextItem.LABEL));
+	}
+
+	/** Changes the format of items on the Timeline only, as one Undo step; false when nothing changed. */
+	public boolean formatItems(List<Task> targets, java.util.function.UnaryOperator<TimelineItemFormat> change) {
+		return TimelineItemFormatCommand.apply(project, itemFormats, targets,
+			canvas.styled(TimelineViewSettings.TextItem.LABEL), change);
 	}
 
 	public boolean canInsertBar() {
@@ -355,12 +370,11 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 	}
 
-	/** The font of a task on the timeline, from the text style of the timeline and the font of the task. */
-	static Font taskFont(Font base, Task task) {
-		// Keep the bold/italic of the Text Styles base font when the task has no flags of its own.
-		int style = base.getStyle() | (task.isFontBold() ? Font.BOLD : Font.PLAIN) | (task.isFontItalic() ? Font.ITALIC : Font.PLAIN);
-		String family = task.getFontFamily();
-		float size = task.getFontSize() > 0 ? task.getFontSize() : base.getSize2D();
+	/** The font of an item on the timeline, from the text style of the timeline and the look of the item. */
+	static Font taskFont(Font base, Task task, TimelineItemFormat.Look look) {
+		int style = (look.bold() ? Font.BOLD : Font.PLAIN) | (look.italic() ? Font.ITALIC : Font.PLAIN);
+		String family = look.family();
+		float size = look.size() > 0 ? look.size() : base.getSize2D();
 		Font font = family == null || family.isBlank() ? base : TaskFontStyle.createFont(family, style, Math.round(size));
 		return FontUtil.withJapaneseFallback(font.deriveFont(style, size), PrivacyDisplayMode.taskName(task));
 	}
@@ -417,12 +431,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			}
 			BarNameLayout.Name name = null;
 			if (settings.isBarLabels() && !settings.isCallout(task.getUniqueId())) {
-				Color fill = barColor(task);
+				TimelineItemFormat.Look look = itemLook(task);
+				Color fill = barColor(task, look);
 				// A name across the finished and the open part must be readable on both.
 				boolean oneTextColor = !hasProgressBar(task)
 					|| ColorLuminance.textOn(fill).equals(ColorLuminance.textOn(progressColor(fill)));
 				name = BarNameLayout.place(PrivacyDisplayMode.taskName(task),
-					getFontMetrics(taskFont(styled(TimelineViewSettings.TextItem.LABEL), task)), barLeft, barRight, 8,
+					getFontMetrics(taskFont(styled(TimelineViewSettings.TextItem.LABEL), task, look)), barLeft, barRight, 8,
 					!task.isMilestone() && oneTextColor, settings.getTextLines(), 4, width - 4);
 			}
 			return new PlacedTask(task, barLeft, barRight, name);
@@ -436,7 +451,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			Font labelFont = styled(TimelineViewSettings.TextItem.LABEL);
 			for (Task task : displayedTasks()) {
 				if (!settings.isCallout(task.getUniqueId())) continue;
-				int lineHeight = getFontMetrics(taskFont(labelFont, task)).getHeight();
+				int lineHeight = getFontMetrics(taskFont(labelFont, task, itemLook(task))).getHeight();
 				extra = Math.max(extra, 10 + settings.getTextLines() * lineHeight + 6);
 			}
 			return extra;
@@ -556,7 +571,9 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			}
 		}
 
-		private static Color barColor(Task task) {
+		/** The color of a bar or milestone; the color given to a callout is that of its text box. */
+		private Color barColor(Task task, TimelineItemFormat.Look look) {
+			if (look.fill() != null && !settings.isCallout(task.getUniqueId())) return new Color(look.fill());
 			return task.isInactiveTask() ? FlatUiSupport.disabledForeground()
 				: task.isManuallyScheduled() ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
 		}
@@ -568,7 +585,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			int barHeight = settings.laneHeight();
 			int x1 = position(task.getStart(), min, max, right);
 			int x2 = Math.max(x1 + 8, position(task.getEnd(), min, max, right));
-			Color color = barColor(task);
+			TimelineItemFormat.Look look = itemLook(task);
+			Color color = barColor(task, look);
 			g.setColor(color);
 			int top = y - barHeight / 2;
 			if (task.isMilestone()) {
@@ -589,7 +607,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			boolean callout = settings.isCallout(task.getUniqueId());
 			int below = y + barHeight / 2;
 			if (callout || settings.isBarLabels()) {
-				g.setFont(taskFont(labelFont, task));
+				g.setFont(taskFont(labelFont, task, look));
 				FontMetrics fm = g.getFontMetrics();
 				BarNameLayout.Name name = placed.name();
 				List<String> lines = callout ? wrap(PrivacyDisplayMode.taskName(task), fm, 150, settings.getTextLines()) : name.lines();
@@ -598,29 +616,26 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				int textHeight = lines.size() * fm.getHeight();
 				int textX = callout ? Math.max(LEFT, Math.min(x1, right - textWidth - 8)) : name.x();
 				int textY = callout ? below + 10 + fm.getAscent() : y - textHeight / 2 + fm.getAscent();
+				Color behind = callout || look.labelBackground() != null
+					? look.background() == null ? FlatUiSupport.dataSurfaceBackground() : new Color(look.background())
+					: name.inside() ? color : getBackground();
 				if (callout) {
 					g.setColor(FlatUiSupport.headerForeground()); g.setStroke(new BasicStroke(1F));
 					g.drawLine(x1, below, x1, below + 10);
-					g.setColor(task.getFontBackground() == null ? FlatUiSupport.dataSurfaceBackground() : new Color(task.getFontBackground()));
+					g.setColor(behind);
 					g.fillRoundRect(textX - 4, textY - fm.getAscent() - 2, textWidth + 8, textHeight + 4, 6, 6);
 					g.setColor(FlatUiSupport.headerForeground());
 					g.drawRoundRect(textX - 4, textY - fm.getAscent() - 2, textWidth + 8, textHeight + 4, 6, 6);
 					below = textY - fm.getAscent() + textHeight + 4;
-				} else if (task.getFontBackground() != null) {
-					g.setColor(new Color(task.getFontBackground()));
+				} else if (look.labelBackground() != null) {
+					g.setColor(behind);
 					g.fillRect(textX - 2, textY - fm.getAscent(), textWidth + 4, textHeight);
 				}
-				Color chosen = task.getFontColor() == null ? null : new Color(task.getFontColor());
-				if (!callout && name.inside() && task.getFontBackground() == null) {
-					// The bar is the background here, so a color chosen for the table may be unreadable.
-					g.setColor(chosen != null && ColorLuminance.contrast(chosen, color) >= 4.5D ? chosen : ColorLuminance.textOn(color));
-				} else {
-					g.setColor(chosen == null ? FlatUiSupport.tableForeground() : chosen);
-				}
+				g.setColor(textColor(look, behind, callout ? look.fill() != null : name.inside() && look.labelBackground() == null));
 				int lineY = textY;
 				for (String line : lines) {
 					g.drawString(line, textX, lineY);
-					if (task.isFontUnderline()) g.drawLine(textX, lineY + 2, textX + fm.stringWidth(line), lineY + 2);
+					if (look.underline()) g.drawLine(textX, lineY + 2, textX + fm.stringWidth(line), lineY + 2);
 					lineY += fm.getHeight();
 				}
 			}
@@ -632,6 +647,17 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				g.drawString(dates, x1, below + 14);
 			}
 			g.setFont(labelFont);
+		}
+
+		/** The color of a name over {@code behind}; {@code onFill} when that is the color of the item itself. */
+		private static Color textColor(TimelineItemFormat.Look look, Color behind, boolean onFill) {
+			Color automatic = onFill ? ColorLuminance.textOn(behind) : FlatUiSupport.tableForeground();
+			if (look.color() == null) return automatic;
+			Color chosen = new Color(look.color());
+			// A color chosen for the table may be unreadable on a bar. One chosen for this item is only
+			// replaced where the name would vanish, such as white text beside a short bar.
+			double needed = look.ownColor() ? 1.1D : onFill ? 4.5D : 0D;
+			return ColorLuminance.contrast(chosen, behind) >= needed ? chosen : automatic;
 		}
 
 		private int position(long value, long min, long max, int right) {

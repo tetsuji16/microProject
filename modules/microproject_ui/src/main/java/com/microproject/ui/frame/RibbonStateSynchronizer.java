@@ -113,10 +113,11 @@ final class RibbonStateSynchronizer {
 		menu().setActionSelected(ACTION_UNDERLINE, canFormatTaskText && editFrame.isSelectedTaskTextUnderline());
 		menu().refreshRibbonDropDown(GraphicManager.RIBBON_FONT_NAME_ID);
 		menu().refreshRibbonDropDown(GraphicManager.RIBBON_FONT_SIZE_ID);
+		boolean canMoveTasks = !readOnly && manager.taskType && editFrame != null && editFrame.hasWritableTaskSelection();
 		for (CommandId moveCommand : TaskCommandActions.MOVE_AND_TIMELINE)
-			menu().setActionEnabled(moveCommand.actionId(), canFormatTaskText);
+			menu().setActionEnabled(moveCommand.actionId(), canMoveTasks);
 		menu().setActionSelected(CommandId.TASK_ADD_TO_TIMELINE.actionId(),
-			canFormatTaskText && editFrame.isSelectedTaskOnTimeline());
+			canMoveTasks && editFrame.isSelectedTaskOnTimeline());
 		// After hierarchy Undo/Redo the lead node supplied by the selection event
 		// may still describe the pre-mutation row.  Command enablement must use the
 		// same stable task selection that execution uses, not that stale singleton.

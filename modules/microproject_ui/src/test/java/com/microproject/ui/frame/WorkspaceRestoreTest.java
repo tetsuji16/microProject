@@ -119,6 +119,30 @@ class WorkspaceRestoreTest {
         }
     }
 
+    /** Saving a document whose Timeline was not opened must not drop the formats of its items (#4226). */
+    @Test
+    void timelineSettingsSurviveASessionThatNeverOpensTheTimeline() throws Exception {
+        try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Task A")) {
+            HeadlessDocumentFixture.onEdt(() -> {
+                var settings = new com.microproject.ui.dialog.TimelineViewSettings();
+                settings.restoreSettings("item." + fixture.task(0).getUniqueId() + ".bold=true\n");
+                settings.setCallout(fixture.task(0).getUniqueId(), true);
+                JPanel panel = new JPanel();
+                panel.putClientProperty(com.microproject.ui.dialog.ViewSettingsState.PROPERTY, settings);
+                fixture.frame.timelineView = new com.microproject.ui.view.views.DockableProjectToolView(
+                    fixture.project, MenuActionConstants.ACTION_TIMELINE, panel);
+                var saved = (DocumentFrame.Workspace) fixture.frame.createWorkspace(SavableToWorkspace.VIEW);
+                assertNotNull(saved.views.get(MenuActionConstants.ACTION_TIMELINE));
+                fixture.frame.timelineView = null;
+
+                fixture.frame.restoreWorkspace(saved, SavableToWorkspace.VIEW);
+                assertNull(fixture.frame.timelineView, "a hidden Timeline is not built");
+                var next = (DocumentFrame.Workspace) fixture.frame.createWorkspace(SavableToWorkspace.VIEW);
+                assertSame(saved.views.get(MenuActionConstants.ACTION_TIMELINE), next.views.get(MenuActionConstants.ACTION_TIMELINE));
+            });
+        }
+    }
+
     @Test
     void missingEntriesAreSkippedWithoutSelectingAnUnrelatedOwner() throws Exception {
         try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Task A")) {

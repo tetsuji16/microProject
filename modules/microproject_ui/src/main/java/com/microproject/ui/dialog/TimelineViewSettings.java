@@ -59,6 +59,11 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	private final Map<TextItem, TextStyle> textStyles = new EnumMap<>(TextItem.class);
 	private final Set<Long> callouts = new LinkedHashSet<>();
 	private final Map<Long, Integer> barOfTask = new LinkedHashMap<>();
+	private final TimelineItemFormats itemFormats;
+
+	public TimelineViewSettings() { this(new TimelineItemFormats()); }
+
+	TimelineViewSettings(TimelineItemFormats itemFormats) { this.itemFormats = itemFormats; }
 
 	/** Start of the explicit date range, or 0 while the range follows the displayed tasks. */
 	public long getRangeStart() { return rangeStart; }
@@ -164,6 +169,7 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 				parts.add(entry.getKey() + ":" + entry.getValue());
 			p.setProperty("bars", String.join(",", parts));
 		}
+		itemFormats.save(p);
 		return Codec.write(p);
 	}
 
@@ -187,6 +193,7 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 			TextStyle style = TextStyle.parse(p.getProperty("text." + item.name()));
 			if (style != null) setTextStyle(item, style);
 		}
+		itemFormats.restore(p);
 		callouts.clear();
 		for (String id : p.getProperty("callouts", "").split(",")) {
 			try {
