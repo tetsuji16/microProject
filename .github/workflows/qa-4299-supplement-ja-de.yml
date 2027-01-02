@@ -1,0 +1,74 @@
+name: QA only Team Planner JA and DE exact
+on:
+  push:
+    branches: ['qa/4299-supplement-ja-de-6d7721cc']
+    paths: ['.github/workflows/qa-4299-supplement-ja-de.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '6d7721cc0e4ffc3aec90ad4594e79ca5b9c480f4'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Force real localized workers, skip already established EN
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '6d7721cc0e4ffc3aec90ad4594e79ca5b9c480f4'
+          git rev-parse HEAD^{tree}
+          cat >/tmp/locale.init.gradle <<'GRADLE'
+          def lang = System.getProperty("qa.language")
+          def country = System.getProperty("qa.country")
+          gradle.projectsEvaluated {
+            gradle.rootProject.allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                inputs.property("qaLanguage", lang)
+                inputs.property("qaCountry", country)
+                doFirst {
+                  systemProperty "user.language", lang
+                  systemProperty "user.country", country
+                }
+              }
+            }
+          }
+          GRADLE
+          for pair in ja:JP de:DE; do
+            lang=${pair%:*}; country=${pair#*:}
+            status=0
+            bash gradlew --init-script /tmp/locale.init.gradle -Dqa.language=$lang -Dqa.country=$country :microproject_core:test --rerun --tests '*TeamPlannerPlaceholderIdentityTest' --tests '*TeamPlannerServiceTest' --tests '*ResourceLevelingServiceTest' --tests '*SheetTextStylesTest' :microproject_exchange:test --rerun --tests '*MpoHistoricalFixtureTest.savedPlaceholderIdentityDoesNotEraseAmbiguousHistoricalRows' :microproject_ui:test --rerun --tests '*TeamPlannerCanvasTest' --tests '*ResourceGraphDataTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa-$lang.log 2>&1 || status=$?
+            tail -n 40 /tmp/qa-$lang.log
+            export QA_EXIT=$status QA_LANG=$lang QA_COUNTRY=$country
+            python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          lang=os.environ['QA_LANG']; country=os.environ['QA_COUNTRY']
+          lines=pathlib.Path('/tmp/qa-'+lang+'.log').read_text().splitlines()
+          workers=[l for l in lines if l.startswith("Starting process 'Gradle Test Executor") and 'Command:' in l]
+          for module in ('core','exchange','ui'):
+              matching=[l for l in workers if '/modules/microproject_'+module+' Command:' in l]
+              assert matching and all('-Duser.language='+lang in l and '-Duser.country='+country in l for l in matching),(module,matching)
+              print(lang,module,'actual JVM locale',[(l.split(' Command:')[0],lang,country) for l in matching])
+          expected={'TeamPlannerPlaceholderIdentityTest':1,'TeamPlannerServiceTest':66,'ResourceLevelingServiceTest':89,'SheetTextStylesTest':30,'MpoHistoricalFixtureTest':3,'TeamPlannerCanvasTest':32,'ResourceGraphDataTest':30}
+          paths=[]
+          for module in ('core','exchange','ui'):
+              paths.extend(pathlib.Path('modules/microproject_'+module+'/build/test-results/test').glob('TEST-*.xml'))
+          counts={}
+          for path in paths:
+              root=ET.parse(path).getroot(); name=root.attrib['name'].split('.')[-1]
+              counts[name]=int(root.attrib['tests'])
+              print(lang,name,{k:int(root.attrib.get(k,0)) for k in ['tests','failures','errors','skipped']})
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'), (fail.text or '')[:1000])
+              assert all(int(root.attrib.get(k,0))==0 for k in ('failures','errors','skipped')),name
+          assert counts==expected,(counts,expected)
+          assert int(os.environ['QA_EXIT'])==0
+          PY
+          done
