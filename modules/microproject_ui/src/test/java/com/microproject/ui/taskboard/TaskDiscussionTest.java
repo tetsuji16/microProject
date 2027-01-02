@@ -153,6 +153,38 @@ class TaskDiscussionTest {
 		assertTrue(TaskDiscussion.hasLocalFile(saved.toString(), "evidence/plan.pdf"));
 	}
 
+	/** The document is already open from its folder, so links above that folder say nothing about the attachment. */
+	@Test void linksAreRefusedBelowTheFolderOfTheDocumentOnly() throws Exception {
+		var real = Files.createDirectories(directory.resolve("real/plans"));
+		Files.writeString(Files.createDirectories(real.resolve("evidence")).resolve("plan.pdf"), "test");
+		var outside = Files.writeString(Files.createDirectories(directory.resolve("outside")).resolve("secret.pdf"), "test");
+		var parent = link(directory.resolve("linked"), directory.resolve("real"));
+		var folder = link(directory.resolve("plans-link"), real);
+		link(real.resolve("folder"), outside.getParent());
+		link(real.resolve("secret.pdf"), outside);
+		link(real.resolve("inside"), real.resolve("evidence"));
+		for (Path base : List.of(real, parent.resolve("plans"), folder)) {
+			String document = base.resolve("test.mpo").toString();
+			assertTrue(TaskDiscussion.hasLocalFile(document, "evidence/plan.pdf"), document);
+			for (String reference : List.of("evidence", "evidence/missing.pdf", "folder/secret.pdf", "secret.pdf", "inside/plan.pdf"))
+				assertFalse(TaskDiscussion.hasLocalFile(document, reference), document + " " + reference);
+		}
+		// The same file is not reported through a network spelling, a relative path or a path with "..".
+		String document = real.resolve("test.mpo").toString();
+		for (String refused : List.of("//localhost" + document.replace('\\', '/'), "\\\\localhost\\share\\test.mpo", "test.mpo",
+				parent.resolve("../real/plans/test.mpo").toString()))
+			assertFalse(TaskDiscussion.hasLocalFile(refused, "evidence/plan.pdf"), refused);
+	}
+
+	private static Path link(Path alias, Path target) {
+		try {
+			return Files.createSymbolicLink(alias, target);
+		} catch (java.io.IOException | UnsupportedOperationException | SecurityException unavailable) {
+			org.junit.jupiter.api.Assumptions.assumeTrue(false, "Symbolic links unavailable here: " + unavailable);
+			throw new AssertionError(unavailable);
+		}
+	}
+
 	@Test void invalidDraftOrReadOnlyNeverChangesDiscussion() throws Exception {
 		edt(() -> {
 			var p = project();
