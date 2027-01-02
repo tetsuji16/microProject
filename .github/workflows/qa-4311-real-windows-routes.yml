@@ -1,4 +1,4 @@
-name: "QA #4311 real recovery, close and Team Planner routes"
+name: "QA #4311 real recovery, close and stale Team Planner popup routes"
 on:
   push:
     branches: [qa/4311-real-windows-routes]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0c6b979d97410e655fd07195e19daf83f9fba98b
+          ref: 5ba21a2550853cdfdc5e0dac505e11fc520873a9
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -23,7 +23,7 @@ jobs:
       - name: Build fresh desktop install
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -ne '0c6b979d97410e655fd07195e19daf83f9fba98b') { throw 'Unexpected exact checkout' }
+          if ((git rev-parse HEAD) -ne '5ba21a2550853cdfdc5e0dac505e11fc520873a9') { throw 'Unexpected exact checkout' }
           git rev-parse HEAD
           .\gradlew.bat installDist --console=plain
       - name: Verify physical route 1
