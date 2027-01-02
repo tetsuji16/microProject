@@ -657,6 +657,149 @@ public final class CriticalChainService {
 		}, CommittedPlanNoticeException::new);
 	}
 
+	/**
+	 * What shortening the remaining estimates and leveling again would give. Holds values only. The project buffer is
+	 * the time taken out of the new critical chain times the chosen share; it replaces the earlier buffer.
+	 */
+	public static final class CompressionProposal {
+		private final Proposal base;
+		private final DurationCompressionPlan durations;
+		private final List<Movement> movements;
+		private final int conflictsBefore, conflictsAfter;
+		private CompressionProposal(Proposal base, DurationCompressionPlan durations, List<Movement> movements,
+				int conflictsBefore, int conflictsAfter) {
+			this.base = base;
+			this.durations = durations;
+			this.movements = List.copyOf(movements);
+			this.conflictsBefore = conflictsBefore;
+			this.conflictsAfter = conflictsAfter;
+		}
+		public DurationCompressionPlan durations() { return durations; }
+		/** Every leaf task now and after shortening and leveling. Direct: its own duration changes. */
+		public List<Movement> movements() { return movements; }
+		public int conflictsBefore() { return conflictsBefore; }
+		/** Tasks whose resource conflict the shortened plan leaves open. */
+		public int conflictsAfter() { return conflictsAfter; }
+		/** Latest task finish, without the buffer, now and as proposed. */
+		public long finish() { return movements.stream().mapToLong(Movement::finish).max().orElse(0L); }
+		public long proposedFinish() { return movements.stream().mapToLong(Movement::proposedFinish).max().orElse(0L); }
+	}
+
+	private record Shortened(List<long[]> dates, Map<Long, List<Long>> resourcePredecessors, int unresolved) { }
+
+	/** Calculates a shortening without changing the document. Keeping every duration is a valid choice. */
+	public CompressionProposal prepareCompression(Project project, Collection<? extends Resource> resources,
+			Settings requested, DurationCompressionPlan.Options options) {
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (project.isReadOnly()) throw new ReadOnlyPlanException();
+			Proposal base = prepareProposal(project, resources, requested);
+			if (!base.settings.isEnabled()) throw new IllegalStateException("Enable CCPM before shortening a critical chain");
+			// The proposed durations follow from the options alone; only the chain depends on the leveling after them.
+			Map<Task, Long> shortened = shortenedTasks(project, DurationCompressionPlan.calculate(project, base.analysis, options));
+			List<Task> leaves = proposalTasks(project).stream()
+				.filter(task -> !task.isSummary() && !task.isSubproject()).toList();
+			List<long[]> before = dates(leaves);
+			Shortened after = com.microproject.model.task.ScheduleTrial.evaluate(project, () -> shorten(project, shortened), () -> {
+				var next = computePreview(project, base.scope, base.settings);
+				var plan = next.analysis().levelingPlan();
+				plan.apply((EditSupport) null);
+				return new Shortened(dates(leaves), next.analysis().resourcePredecessors(), openTasks(plan));
+			});
+			var ordered = new Analysis(base.analysis.levelingPlan(), List.of(), 0L, Map.of(), null, Map.of(),
+				after.resourcePredecessors(), List.of(), Map.of());
+			var durations = DurationCompressionPlan.calculate(project, ordered, options);
+			List<Movement> movements = new ArrayList<>(leaves.size());
+			for (int index = 0; index < leaves.size(); index++) {
+				long[] now = before.get(index), then = after.dates().get(index);
+				movements.add(new Movement(leaves.get(index), now[0], now[1], then[0], then[1],
+					shortened.containsKey(leaves.get(index))));
+			}
+			var shown = base.analysis.levelingPlan();
+			var conflicting = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+			conflicting.addAll(shown.affectedTasks());
+			shown.unresolved().forEach(conflict -> conflicting.add(conflict.task()));
+			return new CompressionProposal(base, durations, movements, conflicting.size(), after.unresolved());
+		});
+	}
+
+	public boolean isCurrent(Project project, CompressionProposal proposal) {
+		return isCurrent(project, proposal.base);
+	}
+
+	/** Commits the durations, the leveling, and the new baseline as shown, as one Undo step, or changes nothing. */
+	public Analysis applyCompression(Project project, CompressionProposal proposal) {
+		Objects.requireNonNull(proposal);
+		return coordinatedCommit(() -> {
+			Proposal base = proposal.base;
+			if (base.consumed) throw new StaleProposalException();
+			base.consumed = true;
+			if (project.isReadOnly()) throw new ReadOnlyPlanException();
+			assertProposalCurrent(project, base);
+			if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+			return asOneCommand(project, () -> {
+				shortenWithUndo(project, shortenedTasks(project, proposal.durations));
+				var next = computePreview(project, base.scope, base.settings);
+				Analysis result = applyPlan(project, base.scope, base.settings, next.analysis().levelingPlan(),
+					next.resources(), Long.valueOf(proposal.durations.projectBufferMillis()));
+				for (Movement row : proposal.movements)
+					if (row.task().getStart() != row.proposedStart() || row.task().getEnd() != row.proposedFinish())
+						throw new StaleProposalException();
+				return result;
+			});
+		}, CommittedPlanNoticeException::new);
+	}
+
+	private static List<long[]> dates(List<Task> tasks) {
+		return tasks.stream().map(task -> new long[] { task.getStart(), task.getEnd() }).toList();
+	}
+
+	private static int openTasks(ResourceLevelingService.Plan plan) {
+		var open = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+		plan.unresolved().forEach(conflict -> open.add(conflict.task()));
+		return open.size();
+	}
+
+	private static Map<Task, Long> shortenedTasks(Project project, DurationCompressionPlan plan) {
+		Map<Task, Long> shortened = new java.util.IdentityHashMap<>();
+		for (Task task : proposalTasks(project)) {
+			Long proposed = plan.proposedDurations().get(Long.valueOf(task.getUniqueId()));
+			if (proposed != null && !task.isSummary() && proposed.longValue() < Duration.millis(task.getDuration()))
+				shortened.put(task, proposed);
+		}
+		return shortened;
+	}
+
+	private static void shorten(Project project, Map<Task, Long> shortened) {
+		shortened.forEach((task, duration) ->
+			((com.microproject.model.task.NormalTask) task).setDuration(duration.longValue()));
+		project.recalculate();
+	}
+
+	private static void shortenWithUndo(Project project, Map<Task, Long> shortened) {
+		if (shortened.isEmpty()) return;
+		Map<Task, Object> before = details(shortened);
+		shorten(project, shortened);
+		Map<Task, Object> after = details(shortened);
+		EditSupport editSupport = project.getUndoController().getEditSupport();
+		if (editSupport != null) ScheduleEdit.postChange(editSupport, () -> "Critical Chain",
+			() -> restoreDetails(project, before), () -> restoreDetails(project, after));
+	}
+
+	private static Map<Task, Object> details(Map<Task, Long> tasks) {
+		Map<Task, Object> details = new java.util.IdentityHashMap<>();
+		tasks.keySet().forEach(task -> details.put(task, task.backupDetail()));
+		return details;
+	}
+
+	private static void restoreDetails(Project project, Map<Task, Object> details) {
+		details.forEach((task, detail) -> {
+			task.restoreDetail(project, detail, false);
+			task.setDirty(true);
+		});
+		project.recalculate();
+		project.setGroupDirty(true);
+	}
+
 	/** Checks every input of the displayed proposal and returns the resource capture that matches it. */
 	private ResourceCapture assertProposalCurrent(Project project, Proposal proposal) {
 		if (proposal.owner != project || !proposal.settings.isEnabled()) throw new StaleProposalException();
@@ -705,6 +848,12 @@ public final class CriticalChainService {
 	 */
 	private Analysis applyPlan(Project project, Collection<? extends Resource> resources, Settings requestedSettings,
 			ResourceLevelingService.Plan plan, ResourceCapture capture) {
+		return applyPlan(project, resources, requestedSettings, plan, capture, null);
+	}
+
+	/** A given project buffer replaces the one sized from the chain; a shortened plan brings its own. */
+	private Analysis applyPlan(Project project, Collection<? extends Resource> resources, Settings requestedSettings,
+			ResourceLevelingService.Plan plan, ResourceCapture capture, Long projectBufferMillis) {
 		if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
 		return asOneCommand(project, () -> {
 			EditSupport editSupport = project.getUndoController().getEditSupport();
@@ -724,7 +873,8 @@ public final class CriticalChainService {
 			plan.apply(editSupport);
 			Analysis analysis = analyze(project, plan, settings, capture);
 			boolean allResources = resources == null;
-			Baseline baseline = new Baseline(currentProjectFinish(project), analysis.projectBufferMillis(), settings.getBufferFraction(),
+			Baseline baseline = new Baseline(currentProjectFinish(project),
+				projectBufferMillis == null ? analysis.projectBufferMillis() : projectBufferMillis.longValue(), settings.getBufferFraction(),
 				analysis.criticalTaskIds(), taskStarts(project, analysis.feedingBufferMillis().keySet()), analysis.feedingBufferMillis(),
 				allResources, allResources ? List.of() : resourceIds(resources));
 			project.removeTransientDocumentState(Baseline.class);
