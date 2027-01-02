@@ -520,6 +520,28 @@ public final class CriticalChainService {
 		private StaleProposalException() { super("Preview the changed schedule again before applying"); }
 	}
 
+	/** The plan is committed; only a display or another observer failed afterwards. Nothing was taken back. */
+	public static final class CommittedPlanNoticeException extends IllegalStateException {
+		private static final long serialVersionUID = 1L;
+		private final transient Analysis applied;
+		private CommittedPlanNoticeException(Analysis applied, RuntimeException cause) {
+			super("The CCPM plan was applied, but announcing it failed", cause);
+			this.applied = applied;
+		}
+		public Analysis applied() { return applied; }
+	}
+
+	/** Publications run when the coordinator is released, so a failure after the plan returned is not a rollback. */
+	private static Analysis coordinatedApply(java.util.function.Supplier<Analysis> operation) {
+		Analysis[] committed = new Analysis[1];
+		try {
+			return com.microproject.transaction.ProjectMutationState.coordinated(() -> committed[0] = operation.get());
+		} catch (RuntimeException failure) {
+			if (committed[0] == null) throw failure;
+			throw new CommittedPlanNoticeException(committed[0], failure);
+		}
+	}
+
 	// The leveling plan tracks selected resources and their assignments. A CCPM baseline also
 	// includes unassigned tasks, even in a project with an entirely empty resource pool.
 	private record LinkInput(Task predecessor, long uid, int type, long lag, boolean disabled) { }
@@ -561,7 +583,7 @@ public final class CriticalChainService {
 
 	public Analysis applyProposal(Project project, Proposal proposal) {
 		Objects.requireNonNull(proposal);
-		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+		return coordinatedApply(() -> {
 			if (proposal.owner != project || proposal.consumed || !proposal.settings.isEnabled())
 				throw new StaleProposalException();
 			// A failed attempt (including stale inputs) must return to Preview rather than
@@ -597,7 +619,7 @@ public final class CriticalChainService {
 	public Analysis apply(Project project, Collection<? extends Resource> resources, Settings requestedSettings) {
 		// The dialog treats an empty selection as all resources when previewing;
 		// keep the applied plan and its persisted baseline in that same scope.
-		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+		return coordinatedApply(() -> {
 			if (project.isReadOnly()) throw new ReadOnlyPlanException();
 			List<Resource> scope = resources == null || resources.isEmpty() ? null : List.copyOf(resources);
 			var settings = requestedSettings.copy();
@@ -608,12 +630,16 @@ public final class CriticalChainService {
 		});
 	}
 
+	/**
+	 * Commits the schedule, the settings, the baseline, the generation and one Undo step together. An interrupt or
+	 * a failure before the commit puts all of them back in every document the plan touches and announces nothing.
+	 */
 	private Analysis applyPlan(Project project, Collection<? extends Resource> resources, Settings requestedSettings,
 			ResourceLevelingService.Plan plan, ResourceCapture capture) {
-		EditSupport editSupport = project.getUndoController().getEditSupport();
-		State before = captureState(project);
-		if (editSupport != null) editSupport.beginUpdate();
-		try {
+		if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+		return asOneCommand(project, () -> {
+			EditSupport editSupport = project.getUndoController().getEditSupport();
+			State before = captureState(project);
 			PlanGenerations previous = before.generations().close(project);
 			Settings settings = settings(project);
 			settings.setEnabled(requestedSettings.isEnabled());
@@ -639,9 +665,15 @@ public final class CriticalChainService {
 			previous.start(project, baseline, result).restore(project);
 			postStateEdit(project, editSupport, before, captureState(project));
 			return result;
-		} finally {
-			if (editSupport != null) editSupport.endUpdate();
-		}
+		});
+	}
+
+	/** The document command captures the model first, so a failure at any point restores it, its Undo and revision. */
+	private static <T> T asOneCommand(Project project, java.util.function.Supplier<T> operation) {
+		return project.runModelCommand(markApplied -> {
+			markApplied.run();
+			return operation.get();
+		}, ignored -> false, java.util.function.UnaryOperator.identity());
 	}
 
 	/** Clears leveling and CCPM state as one undoable operation. */
@@ -651,20 +683,17 @@ public final class CriticalChainService {
 
 	public ClearResult clearWithReport(Project project) {
 		if (project == null || project.isReadOnly()) return new ClearResult(false, false, null);
-		EditSupport editSupport = project.getUndoController().getEditSupport();
-		State before = captureState(project);
-		Baseline baseline = before.baseline();
-		boolean baselineEdited = baseline != null && currentProjectFinish(project) != baseline.projectFinishMillis();
-		if (editSupport != null) editSupport.beginUpdate();
-		try {
+		return asOneCommand(project, () -> {
+			EditSupport editSupport = project.getUndoController().getEditSupport();
+			State before = captureState(project);
+			Baseline baseline = before.baseline();
+			boolean baselineEdited = baseline != null && currentProjectFinish(project) != baseline.projectFinishMillis();
 			before.generations().close(project).restore(project);
 			new ResourceLevelingService().clear(project, editSupport);
 			forget(project);
 			postStateEdit(project, editSupport, before, captureState(project));
 			return new ClearResult(true, baselineEdited, baseline);
-		} finally {
-			if (editSupport != null) editSupport.endUpdate();
-		}
+		});
 	}
 
 	private static State captureState(Project project) {

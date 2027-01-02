@@ -259,6 +259,31 @@ class ResourceLevelingDialogBoxTest {
 	}
 
 	@Test
+	void aDisplayFailureAfterTheCommitIsReportedAsAppliedAndNotAsCancelled() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		var plan = session.preview(null, settings(true)).levelingPlan();
+		project.addScheduleListener(event -> { throw new IllegalArgumentException("display"); });
+		var logger = java.util.logging.Logger.getLogger(ResourceLevelingDialogBox.class.getName());
+		var logged = new java.util.ArrayList<java.util.logging.LogRecord>();
+		var handler = new java.util.logging.Handler() {
+			@Override public void publish(java.util.logging.LogRecord entry) { logged.add(entry); }
+			@Override public void flush() { }
+			@Override public void close() { }
+		};
+		logger.addHandler(handler);
+		try {
+			assertTrue(session.apply(plan, true, () -> true));
+		} finally {
+			logger.removeHandler(handler);
+		}
+		assertTrue(session.result.isVisible());
+		assertTrue(service.findBaseline(project) != null);
+		assertEquals(1, logged.size());
+	}
+
+	@Test
 	void applyResultNamesTheConflictsLeftAndOmitsAMissingBuffer() {
 		var project = sharedResourceProject(4L * 8L * 3_600_000L);
 		for (var task : project.getTaskList()) task.setPriority(1000);

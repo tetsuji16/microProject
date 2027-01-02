@@ -575,7 +575,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
-		} catch (CriticalChainService.StaleProposalException | ResourceLevelingService.StalePreviewException stale) {
+		} catch (CriticalChainService.StaleProposalException | ResourceLevelingService.StalePreviewException
+				| java.util.concurrent.CancellationException stale) {
 			invalidatePreview();
 			status.setText(UsabilityStrings.text("ccpm.previewRequired"));
 			return;
@@ -722,7 +723,15 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			if (criticalChain) {
 				if (proposal == null || proposal.analysis().levelingPlan() != previewed)
 					throw new IllegalStateException("The displayed CCPM proposal is no longer available");
-				CriticalChainService.Analysis analysis = service.applyProposal(project, proposal);
+				CriticalChainService.Analysis analysis;
+				try {
+					analysis = service.applyProposal(project, proposal);
+				} catch (CriticalChainService.CommittedPlanNoticeException notice) {
+					// The plan is in the document with its Undo step; only a display failed to follow it.
+					java.util.logging.Logger.getLogger(ResourceLevelingDialogBox.class.getName())
+						.log(java.util.logging.Level.WARNING, notice.getMessage(), notice);
+					analysis = notice.applied();
+				}
 				result.showResult(resultText(analysis.levelingPlan(), analysis.projectBufferMillis(), true));
 			} else {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
