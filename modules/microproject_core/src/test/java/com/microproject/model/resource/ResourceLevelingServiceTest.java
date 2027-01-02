@@ -1943,6 +1943,202 @@ class ResourceLevelingServiceTest {
 			.atZone(java.time.ZoneOffset.UTC).toLocalDate()).sorted().toList());
 	}
 
+	/** #4221: two tasks that leveling may not move hold one resource at the same time. */
+	@ParameterizedTest
+	@CsvSource({ "MSO,DAY,FIXED_BY_CONSTRAINT", "MSO,HOUR,FIXED_BY_CONSTRAINT", "MFO,DAY,FIXED_BY_CONSTRAINT",
+		"ALAP,DAY,FIXED_BY_CONSTRAINT", "MANUAL,DAY,MANUALLY_SCHEDULED", "MANUAL,MONTH," })
+	void fixedTasksThatOverloadAResourceStayUnresolvedAndKeepTheirDates(String kind, ResourceLevelingService.Sensitivity sensitivity,
+			ResourceLevelingService.ConflictReason reason) {
+		Fixture f = fixture();
+		NormalTask first = task(f.project, "First", 1L);
+		NormalTask second = task(f.project, "Second", 1L);
+		for (NormalTask task : List.of(first, second)) {
+			AssignmentService.getInstance().newAssignment(task, f.resource, 1D, 0L, this);
+			fix(task, kind);
+		}
+		f.project.recalculate();
+		assertTrue(first.getStart() < second.getEnd() && second.getStart() < first.getEnd(), "the two tasks overlap");
+		f.project.markSaved();
+		f.project.getUndoController().clear();
+		long[] before = dates(first, second);
+		long revision = f.project.getMutationState().revision();
+		var options = new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD, false, true,
+			Long.MIN_VALUE, Long.MAX_VALUE, false, sensitivity, false, false);
+
+		var plan = new ResourceLevelingService().preview(f.project, List.of(f.resource), options);
+
+		assertEquals(reason == null ? List.of() : List.of(new ResourceLevelingService.Conflict(f.resource, first, reason),
+			new ResourceLevelingService.Conflict(f.resource, second, reason)), plan.unresolved());
+		assertEquals(reason == null, plan.isComplete(), "a month has room for both");
+		assertFalse(plan.hasChanges());
+		plan.apply(f.project.getUndoController().getEditSupport());
+		assertArrayEquals(before, dates(first, second));
+		assertEquals(revision, f.project.getMutationState().revision());
+		assertFalse(f.project.needsSaving());
+		assertFalse(f.project.getUndoController().canUndo());
+	}
+
+	private static void fix(NormalTask task, String kind) {
+		Project project = task.getOwningProject();
+		if (kind.equals("MANUAL")) {
+			task.setManuallyScheduled(true);
+			return;
+		}
+		ConstraintType.Kind constraint = ConstraintType.Kind.valueOf(kind);
+		task.setScheduleConstraint(constraint, constraint == ConstraintType.Kind.MFO ? task.getEnd()
+			: constraint == ConstraintType.Kind.MSO ? project.getStart() : 0L);
+	}
+
+	@Test
+	void aMovableTaskStillAvoidsFixedTasksThatOverloadTheResource() {
+		Fixture f = fixture();
+		NormalTask movable = task(f.project, "Movable", 1L);
+		NormalTask first = task(f.project, "First", 1L);
+		NormalTask second = task(f.project, "Second", 1L);
+		AssignmentService.getInstance().newAssignment(movable, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(first, f.resource, 1D, 0L, this);
+		fix(first, "MSO");
+		fix(second, "MSO");
+		f.project.recalculate();
+		var service = new ResourceLevelingService();
+		var alone = service.preview(f.project, List.of(f.resource), wholeTaskOptions());
+		assertTrue(alone.isComplete(), "one fixed task is avoided");
+		assertEquals(List.of(movable), alone.changes().stream().map(ResourceLevelingService.Change::task).toList());
+
+		AssignmentService.getInstance().newAssignment(second, f.resource, 1D, 0L, this);
+		f.project.recalculate();
+		var plan = service.preview(f.project, List.of(f.resource), wholeTaskOptions());
+		assertEquals(alone.changes(), plan.changes(), "the movable task goes to the same place");
+		assertEquals(Set.of(first, second), plan.unresolved().stream()
+			.map(ResourceLevelingService.Conflict::task).collect(Collectors.toSet()));
+		long[] fixed = dates(first, second);
+		plan.apply();
+		assertEquals(plan.changes().getFirst().projectedStart(), movable.getStart());
+		assertTrue(movable.getStart() >= first.getEnd());
+		assertArrayEquals(fixed, dates(first, second));
+	}
+
+	@Test
+	void onlyFixedTasksThatReallyMeetOnTheResourceAreUnresolved() {
+		Fixture f = fixture();
+		ResourceImpl other = f.project.getResourcePool().newResourceInstance();
+		other.setName("Other");
+		var calendar = f.project.getEffectiveWorkCalendar();
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		NormalTask monday = task(f.project, "First day", 1L);
+		NormalTask elsewhere = task(f.project, "Other resource", 1L);
+		NormalTask later = task(f.project, "Later", 1L);
+		NormalTask half = task(f.project, "Half time", 1L);
+		NormalTask otherHalf = task(f.project, "Other half", 1L);
+		NormalTask done = task(f.project, "Done", 1L);
+		AssignmentService.getInstance().newAssignment(monday, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(elsewhere, other, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(later, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(done, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(half, f.resource, 0.5D, 0L, this);
+		AssignmentService.getInstance().newAssignment(otherHalf, f.resource, 0.5D, 0L, this);
+		for (NormalTask task : List.of(monday, elsewhere, done)) fix(task, "MSO");
+		later.setScheduleConstraint(ConstraintType.Kind.MSO, calendar.add(f.project.getStart(), 3L * day, false));
+		for (NormalTask task : List.of(half, otherHalf))
+			task.setScheduleConstraint(ConstraintType.Kind.MSO, calendar.add(f.project.getStart(), 5L * day, false));
+		done.setPercentComplete(1D);
+		f.project.recalculate();
+		assertEquals(monday.getStart(), done.getStart());
+		assertEquals(half.getStart(), otherHalf.getStart());
+		var service = new ResourceLevelingService();
+		assertTrue(service.preview(f.project, null, wholeTaskOptions()).isComplete());
+
+		// A date range looks only at the periods inside it.
+		NormalTask long1 = task(f.project, "Long", 5L);
+		AssignmentService.getInstance().newAssignment(long1, f.resource, 1D, 0L, this);
+		fix(long1, "MSO");
+		f.project.recalculate();
+		var all = service.preview(f.project, null, wholeTaskOptions());
+		assertEquals(Set.of(monday, later, long1), all.unresolved().stream()
+			.map(ResourceLevelingService.Conflict::task).collect(Collectors.toSet()));
+		long rangeStart = calendar.add(f.project.getStart(), 2L * day, false);
+		var second = new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD, false, true,
+			rangeStart, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false);
+		assertEquals(Set.of(later, long1), service.preview(f.project, null, second).unresolved().stream()
+			.map(ResourceLevelingService.Conflict::task).collect(Collectors.toSet()));
+		var between = new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD, false, true,
+			rangeStart, calendar.add(rangeStart, day / 2L, true), false, ResourceLevelingService.Sensitivity.DAY, false, false);
+		assertTrue(service.preview(f.project, null, between).isComplete(), "nobody else works on the third day");
+	}
+
+	@Test
+	void aFixedTaskReportsOnlyOverloadsOfItsRemainingWork() {
+		Fixture f = fixture();
+		NormalTask started = task(f.project, "Started", 2L);
+		NormalTask past = task(f.project, "First day", 1L);
+		AssignmentService.getInstance().newAssignment(started, f.resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(past, f.resource, 1D, 0L, this);
+		fix(started, "MSO");
+		fix(past, "MSO");
+		started.setPercentComplete(0.5D);
+		f.project.recalculate();
+		var plan = new ResourceLevelingService().preview(f.project, List.of(f.resource), wholeTaskOptions());
+		assertEquals(List.of(new ResourceLevelingService.Conflict(f.resource, past,
+			ResourceLevelingService.ConflictReason.FIXED_BY_CONSTRAINT)), plan.unresolved());
+	}
+
+	@Test
+	void fixedConflictsFollowTheSelectedTasks() {
+		Fixture f = fixture();
+		NormalTask first = task(f.project, "First", 1L);
+		NormalTask second = task(f.project, "Second", 1L);
+		NormalTask free = task(f.project, "Unassigned", 1L);
+		for (NormalTask task : List.of(first, second)) {
+			AssignmentService.getInstance().newAssignment(task, f.resource, 1D, 0L, this);
+			fix(task, "MSO");
+		}
+		f.project.recalculate();
+		var service = new ResourceLevelingService();
+		assertEquals(List.of(new ResourceLevelingService.Conflict(f.resource, first,
+			ResourceLevelingService.ConflictReason.FIXED_BY_CONSTRAINT)),
+			service.previewSelectedTasks(f.project, null, wholeTaskOptions(), List.of(first)).unresolved());
+		assertTrue(service.previewSelectedTasks(f.project, null, wholeTaskOptions(), List.of(free)).isComplete());
+	}
+
+	@Test
+	void aFixedTaskConflictsWithASavedBookingButTheBookingIsNotReported() {
+		ResourcePool pool = ResourcePool.createRourcePool("fixed-booking", new DataFactoryUndoController());
+		Project closed = Project.createProject(pool, new DataFactoryUndoController());
+		closed.initialize(false, false);
+		Project live = Project.createProject(pool, new DataFactoryUndoController());
+		live.initialize(false, false);
+		pool.addProject(closed);
+		pool.addProject(live);
+		ResourceImpl resource = pool.newResourceInstance();
+		resource.setName("Shared engineer");
+		NormalTask booking = task(closed, "Saved booking", 1L);
+		NormalTask otherBooking = task(closed, "Other saved booking", 1L);
+		NormalTask mine = task(live, "Mine", 1L);
+		for (NormalTask task : List.of(booking, otherBooking, mine))
+			AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		closed.recalculate();
+		live.recalculate();
+		pool.removeProject(closed);
+		closed.disconnect();
+		closed.setGroupDirty(false);
+		long revision = closed.getMutationState().revision();
+		long[] bookings = dates(booking, otherBooking);
+		var service = new ResourceLevelingService();
+		var movable = service.preview(live, List.of(resource), wholeTaskOptions());
+		assertTrue(movable.isComplete(), "two saved bookings are not this plan's conflict");
+		assertEquals(List.of(mine), movable.changes().stream().map(ResourceLevelingService.Change::task).toList());
+
+		fix(mine, "MSO");
+		live.recalculate();
+		var plan = service.preview(live, List.of(resource), wholeTaskOptions());
+		assertEquals(List.of(new ResourceLevelingService.Conflict(resource, mine,
+			ResourceLevelingService.ConflictReason.FIXED_BY_CONSTRAINT)), plan.unresolved());
+		assertFalse(plan.hasChanges());
+		assertArrayEquals(bookings, dates(booking, otherBooking));
+		assertFalse(closed.isDirty());
+		assertEquals(revision, closed.getMutationState().revision());
+	}
+
 	@Test
 	void zeroCapacityReportsPositiveWorkWithoutMovingItOrFlaggingUnrelatedTasks() {
 		var f = fixture();
