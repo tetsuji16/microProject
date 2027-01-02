@@ -36,9 +36,26 @@ class AnonymousCalendarTest {
 		assertNamedChoices();
 		var before = service.getBaseCalendars();
 		var file = Path.of("testdata/mpxj/mpp9timephasedsegments.mpp").toAbsolutePath();
-		var project = new MspImporter().importProject(file.toString(), (v, l) -> {});
+		var importer = new MspImporter() {
+			WorkingCalendar anonymous;
+
+			@Override protected void importCalendars(Project project) {
+				super.importCalendars(project);
+				for (var source : mpxProjectFile.getCalendars()) {
+					if (Integer.valueOf(10).equals(source.getUniqueID())) {
+						assertNull(source.getName());
+						anonymous = (WorkingCalendar) state.getImportedCalendarService().findImportedCalendar(source);
+					}
+				}
+			}
+		};
+		var project = importer.importProject(file.toString(), (v, l) -> {});
 		try {
 			project.recalculate();
+			assertNotNull(importer.anonymous);
+			assertNull(importer.anonymous.getName());
+			assertEquals(10, importer.anonymous.getUniqueId());
+			assertFalse(service.getBaseCalendars().contains(importer.anonymous));
 			assertEquals(55L * 3_600_000, ((NormalTask) project.findByUniqueId(17)).getWork(null));
 			assertNamedChoices();
 		} finally {
@@ -56,6 +73,8 @@ class AnonymousCalendarTest {
 		var derived = WorkingCalendar.getInstanceBasedOn(base);
 		derived.setName(null);
 		service.add(derived);
+		assertFalse(service.getBaseCalendars().contains(base));
+		assertTrue(service.getDerivedCalendars().contains(derived));
 		derived.getConcreteInstance();
 		assertFalse(derived.isInvalid());
 		base.invalidate();
