@@ -1540,12 +1540,8 @@ public final class ResourceLevelingService {
 		return calendar.getTimeInMillis();
 	}
 
+	/** The passes repeat a conflict. Tasks of different documents stay apart even with one unique ID. */
 	private static List<Conflict> deduplicate(List<Conflict> values) {
-		Map<String, Conflict> unique = LinkedHashMap.newLinkedHashMap(values.size());
-		for (Conflict value : values) {
-			String key = value.resource().getUniqueId() + ":" + value.task().getUniqueId() + ":" + value.reason();
-			unique.put(key, value);
-		}
-		return new ArrayList<>(unique.values());
+		return new ArrayList<>(new LinkedHashSet<>(values));
 	}
 }

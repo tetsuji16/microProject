@@ -2139,6 +2139,34 @@ class ResourceLevelingServiceTest {
 		assertEquals(revision, closed.getMutationState().revision());
 	}
 
+	/** Files keep their own task numbers, so two open documents of one resource pool can use the same one. */
+	@Test
+	void fixedTasksOfTwoDocumentsWithTheSameUniqueIdAreBothUnresolved() {
+		ResourcePool pool = ResourcePool.createRourcePool("same-task-id", new DataFactoryUndoController());
+		ResourceImpl resource = pool.newResourceInstance();
+		resource.setName("Shared engineer");
+		List<NormalTask> tasks = new ArrayList<>();
+		for (String name : List.of("First", "Second")) {
+			Project project = Project.createProject(pool, new DataFactoryUndoController());
+			project.initialize(false, false);
+			pool.addProject(project);
+			NormalTask task = task(project, name, 1L);
+			task.setUniqueId(7L);
+			AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+			fix(task, "MSO");
+			project.recalculate();
+			tasks.add(task);
+		}
+		assertTrue(tasks.get(0).getStart() < tasks.get(1).getEnd() && tasks.get(1).getStart() < tasks.get(0).getEnd());
+
+		var plan = new ResourceLevelingService().preview(List.of(resource), wholeTaskOptions());
+
+		assertEquals(2, plan.unresolved().size());
+		for (NormalTask task : tasks)
+			assertEquals(1L, plan.unresolved().stream().filter(conflict -> conflict.task() == task
+				&& conflict.reason() == ResourceLevelingService.ConflictReason.FIXED_BY_CONSTRAINT).count(), task.getName());
+	}
+
 	@Test
 	void zeroCapacityReportsPositiveWorkWithoutMovingItOrFlaggingUnrelatedTasks() {
 		var f = fixture();
