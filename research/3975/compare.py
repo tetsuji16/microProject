@@ -10,7 +10,8 @@ import sys
 import unicodedata
 
 FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed")
-VARIANTS = ("GRAPHICS", "LAYOUT_NONE", "LAYOUT_RUN", "LAYOUT_WHOLE")
+VARIANTS = ("GRAPHICS", "LAYOUT_NONE", "LAYOUT_RUN", "LAYOUT_WHOLE",
+            "COMPOSITE_VISUAL", "COMPOSITE_LOGICAL", "COMPOSITE_WHOLE")
 
 def run(argv, *, cwd=None):
     return subprocess.run([str(x) for x in argv], cwd=cwd, check=True,
@@ -105,6 +106,14 @@ def main():
         for row in result.values():
             writer.writerow([row["sample"], row["variant"], *[row.get(e, {}).get("exact", False) for e in engines],
                              all("png" in row.get(e + "_render", {}) for e in ("poppler", "mupdf")), "UNMEASURED"])
+    for stem, row in result.items():
+        print("MATRIX", json.dumps({
+            "id": stem, "exists": row["exists"],
+            "extract": {engine: {k: value for k, value in row.get(engine, {}).items()
+                                  if k in ("exact", "actual", "actual_codepoints", "error")}
+                        for engine in engines},
+            "render": {engine: "png" in row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")},
+        }, ensure_ascii=False))
     survivors = [v for v in VARIANTS if all(
         all(result[n + "-" + v].get(e, {}).get("exact", False) for e in engines) and
         all("png" in result[n + "-" + v].get(e + "_render", {}) for e in ("poppler", "mupdf"))
