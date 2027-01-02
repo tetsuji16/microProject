@@ -979,6 +979,10 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		long started = reopen ? getActualStart() : 0L;
 		if (reopen)
 			setPercentComplete(0.0);
+		// An actual start entered in the same batch has not moved the task yet.
+		long recorded = getActualStart();
+		if (old == 0L && recorded != 0L && recorded != getStart() && !isWbsParent() && getPercentComplete() == 0.0)
+			getCurrentSchedule().setStart(recorded);
 		setEnd(actualFinish);
 		// A manually scheduled task keeps a finish of its own, which would otherwise replace the recorded one
 		// at the next calculation and leave the assignments on another date (#3357).
@@ -993,9 +997,13 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 * no duration and no work, so it cannot be recorded.
 	 */
 	public boolean refusesActualFinish(long actualFinish) {
+		return refusesActualFinish(actualFinish, getActualStart());
+	}
+	/** As {@link #refusesActualFinish(long)}, for a finish entered together with the given actual start (0 for none). */
+	public boolean refusesActualFinish(long actualFinish, long actualStart) {
 		if (actualFinish <= 0L || isWbsParent() || isZeroDuration())
 			return false;
-		long start = getActualStart() != 0L ? getActualStart() : getStart();
+		long start = actualStart != 0L ? actualStart : getStart();
 		return start != 0L && calculationContext().makeValidEnd(actualFinish, true) <= start;
 	}
 	public boolean isZeroDuration() {

@@ -70,6 +70,11 @@ public interface SheetCellAccess {
 	/** Checks that the value would be accepted, without writing it; a rejection is thrown to the caller. */
 	void validate(SheetCellResolver.Cell cell, Object value);
 
+	/** Checks an actual finish that is written together with {@code actualStart} in the same row. */
+	default void validateWithActualStart(SheetCellResolver.Cell cell, Object value, Object actualStart) {
+		validate(cell, value);
+	}
+
 	/** Writes the value; a parse or validation failure is thrown to the caller. */
 	void setValue(SheetCellResolver.Cell cell, Object value);
 }

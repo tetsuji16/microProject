@@ -837,10 +837,25 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 
 	private void refuseUnrecordableActualFinish(Object target, Object value, FieldContext context) throws FieldParseException {
 		if ("Field.actualFinish".equals(id) && !FieldContext.isForceValue(context)
-				&& target instanceof com.microproject.model.task.Task task && value instanceof Long finish
-				&& task.refusesActualFinish(finish))
-			throw new FieldParseException(Messages.getString(task.getActualStart() == 0L
-				? "Message.actualStartNeededFirst" : "Message.invalidDate"));
+				&& target instanceof com.microproject.model.task.Task task && value instanceof Long finish) {
+			long start = pairedActualStart(task, context);
+			if (task.refusesActualFinish(finish, start))
+				throw new FieldParseException(Messages.getString(start == 0L
+					? "Message.actualStartNeededFirst" : "Message.invalidDate"));
+		}
+	}
+
+	/** The actual start the task will have when the finish is written. */
+	private static long pairedActualStart(com.microproject.model.task.Task task, FieldContext context) throws FieldParseException {
+		Object entered = context == null ? null : context.getPairedActualStart();
+		if (entered == null)
+			return task.getActualStart();
+		Field field = Configuration.getFieldFromId("Field.actualStart");
+		Object value = field.parseInput(null, entered, context);
+		if (field.hasExternalType())
+			value = FieldConverter.convert(value, field.internalType, context);
+		return value instanceof Long instant && instant != 0L
+			? task.getEffectiveWorkCalendar().adjustInsideCalendar(instant, false) : task.getActualStart();
 	}
 
 	/** An actual finish is never removed by emptying it; say how the task is reopened instead. */

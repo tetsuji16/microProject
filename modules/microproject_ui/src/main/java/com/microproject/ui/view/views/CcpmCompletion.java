@@ -11,6 +11,7 @@ import java.util.Date;
 import com.microproject.model.task.Task;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.util.Alert;
 
 /** Use the same model edit and undo path as typing an actual finish in the task sheet. */
 public final class CcpmCompletion {
@@ -36,8 +37,13 @@ public final class CcpmCompletion {
 				endTime = com.microproject.options.CalendarOption.timeOfDay(calendar.getDefaultEndTime(), calendar.getDefaultEndHour());
 			}
 			var finish = LocalDate.now().atTime(endTime);
-			model.setValueAt(Date.from(finish.toInstant(ZoneOffset.UTC)), row, col);
-			return task.getActualFinish() != 0L;
+			// A refused finish is explained like a refused entry in the sheet.
+			Object value = Date.from(finish.toInstant(ZoneOffset.UTC));
+			int modelColumn = col;
+			return sheet.reportCellWrite(() -> {
+				model.setValueAt(value, row, modelColumn);
+				return true;
+			}, error -> Alert.error(error.getMessage(), sheet)) && task.getActualFinish() != 0L;
 		}
 		return false;
 	}
