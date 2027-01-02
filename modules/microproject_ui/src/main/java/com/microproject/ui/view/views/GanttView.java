@@ -124,6 +124,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private Project project;
 	DocumentFrame documentFrame;
 	FieldContext fieldContext;
+	private boolean readyForCommands;
 	private boolean tracking = false;
 	private boolean taskSheet = false;
 	private int sheetSavedDividerSize = 0;
@@ -253,6 +254,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 
 	public void init(ReferenceNodeModelCache cache, NodeModel model,CoordinatesConverter coord){
+		readyForCommands = false;
 		this.coord = coord;
 		coord.addTimeScaleListener(userScaleListener);
 		viewConfiguration = ViewConfiguration.createLocalView(getViewName());
@@ -278,8 +280,13 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		cache.update();
 		requestResponsiveDividerLayout();
 
-		//Call this last to be sure everything is initialized
+		// Publish the command target only after its coordinate converter and view are initialized.
+		readyForCommands = true;
+	}
 
+	/** Used by the document's observational/ribbon command target; never creates or revives a view. */
+	public boolean isReadyForCommands(DocumentFrame owner) {
+		return readyForCommands && owner != null && owner == documentFrame && coord != null && gantt != null;
 	}
 	/**
 	 * The task table owns the header row height (wrapped headings make it grow); the Gantt
@@ -293,6 +300,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		columnHeaderHeightBinding = ganttScrollPane.followColumnHeaderHeight(spreadSheet);
 	}
 	public void cleanUp() {
+		readyForCommands = false;
 		selectionFollow.cancel();
 		cancelInitialProjectFit();
 		if (ganttScrollPane != null) {
