@@ -1039,7 +1039,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 
 	/** The implicit zero-work row follows this historical task's authored window, not a work contour. */
 	private boolean ownsStartedZeroEffortWindow() {
-		return !isBaseline() && resource != null && resource.isDefault() && getDuration() == 0L
+		return !isBaseline() && resource == com.microproject.model.resource.ResourceImpl.getUnassignedInstance() && getDuration() == 0L
 			&& task instanceof NormalTask normal && normal.hasStartedZeroEffortWindow();
 	}
 
