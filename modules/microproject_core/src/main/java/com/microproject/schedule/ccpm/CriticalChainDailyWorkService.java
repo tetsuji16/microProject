@@ -56,6 +56,11 @@ public final class CriticalChainDailyWorkService {
 			assignees = List.copyOf(assignees);
 			reasons = List.copyOf(reasons);
 		}
+		/** Ready work whose capacity or lead is not confirmed: a start candidate only. */
+		public boolean provisional() {
+			return state == State.READY && (reasons.contains(Reason.UNASSIGNED)
+					|| reasons.contains(Reason.UNKNOWN_CAPACITY) || reasons.contains(Reason.FORECAST_LEAD));
+		}
 	}
 	public record Snapshot(LocalDate day, List<Row> rows) {
 		public Snapshot { rows = List.copyOf(rows); }

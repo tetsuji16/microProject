@@ -425,7 +425,7 @@ public final class MyDay extends JPanel {
 		Row row = row(task);
 		if (row == null) return "";
 		List<String> parts = new ArrayList<>();
-		parts.add(ccpmText(provisional(row) ? "daily.state.provisional" : "daily.state." + row.state()));
+		parts.add(ccpmText(row.provisional() ? "daily.state.provisional" : "daily.state." + row.state()));
 		if (row.state() == State.ACTIVE || row.state() == State.READY) parts.add(ccpmText("daily.tier." + row.tier()));
 		for (Reason reason : row.reasons()) parts.add(ccpmText("daily.reason." + reason));
 		return String.join(" · ", parts);
@@ -667,12 +667,6 @@ public final class MyDay extends JPanel {
 		for (CriticalChainDailyWorkService.Assignee assignee : row.assignees())
 			if (assignee.id() == resourceId) return true;
 		return false;
-	}
-
-	private static boolean provisional(Row row) {
-		if (row.state() != State.READY) return false;
-		return row.reasons().contains(Reason.UNASSIGNED) || row.reasons().contains(Reason.UNKNOWN_CAPACITY)
-				|| row.reasons().contains(Reason.FORECAST_LEAD);
 	}
 
 	private Task findTask(long taskId) {

@@ -26,9 +26,7 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Assignee;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Row;
-import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Reason;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.Snapshot;
-import com.microproject.schedule.ccpm.CriticalChainDailyWorkService.State;
 
 /** Read-only, dated recommendations. Closing the dialog leaves the originating sheet alone. */
 final class CcpmDailyWorkPanel extends JPanel {
@@ -119,11 +117,7 @@ final class CcpmDailyWorkPanel extends JPanel {
 				case 1 -> r.name() + " [" + r.taskId() + "]";
 				case 2 -> r.assignees().isEmpty() ? text("unassigned") : r.assignees().stream()
 					.map(a -> a.name() + " [" + a.id() + "]").collect(Collectors.joining(", "));
-				case 3 -> r.state() == State.READY && r.reasons().stream().anyMatch(k ->
-					k == Reason.UNASSIGNED
-					|| k == Reason.UNKNOWN_CAPACITY
-					|| k == Reason.FORECAST_LEAD)
-					? text("state.provisional") : text("state." + r.state());
+				case 3 -> r.provisional() ? text("state.provisional") : text("state." + r.state());
 				default -> {
 					String reasons = r.reasons().stream().map(k -> text("reason." + k))
 						.collect(Collectors.joining(" · "));
