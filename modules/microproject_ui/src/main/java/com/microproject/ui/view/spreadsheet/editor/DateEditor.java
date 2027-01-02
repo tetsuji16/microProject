@@ -42,6 +42,7 @@ import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.field.Field;
 import com.microproject.i18n.Messages;
+import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
 import com.microproject.ui.util.DateFieldSupport;
 import com.microproject.ui.util.FlatUiSupport;
@@ -58,6 +59,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	private String initialFormattedText = null;
 	/** The cell was empty: the text shown is only an offered default, not a stored value. */
 	private boolean offeredDefault = false;
+	/** The cell shows text in place of this date (#4211), so typing the same date is an entry too. */
+	private boolean replacesTypedText = false;
 	private boolean textEdited = false;
 	public DateEditor() {
 	}
@@ -110,6 +113,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         dateField.setBackground(ThemeColor.of(FlatUiSupport::tableBackground));
         dateField.getTextField().setBackground(ThemeColor.of(FlatUiSupport::tableBackground));
         offeredDefault = value == null;
+        replacesTypedText = ((SpreadSheetModel) table.getModel()).getObjectInRow(row) instanceof Task task
+        	&& field != null && task.getManualScheduleText().forField(field.getId()) != null;
         textEdited = false;
         if (value == null) {
 			value = DateFieldSupport.defaultDateFor(field, DateFieldSupport.contextFor(
@@ -195,8 +200,11 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 				return true;
 			}
 		} else if (matchesInitialValue(date)) {
-			cancelCellEditing();
-			return true;
+			if (!replacesTypedText || !textEdited) {
+				cancelCellEditing();
+				return true;
+			}
+			date = initialValue;
 		}
 			
 		dateField.setValue(date);

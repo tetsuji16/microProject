@@ -473,6 +473,7 @@ public final class ResourceLevelingService {
 		private final List<Assignment> clearGeneratedAssignmentSplits;
 		private final Map<Task, Object> detailBackups;
 		private final Map<Task, Plan.ManualDates> manualDateChanges;
+		private final Map<Task, com.microproject.model.task.ManualScheduleText> replacedScheduleTexts = new IdentityHashMap<>();
 		private final Map<Assignment, Object> assignmentDetailBackups;
 		private final List<ManualDelayChange> manualDelayChanges;
 		private final Object eventSourceToken;
@@ -531,8 +532,10 @@ public final class ResourceLevelingService {
 				Plan.ManualDates manualDates = manualDateChanges.get(task);
 				if (manualDates != null) {
 					if (manualDates.changeDates()) {
+						if (forward) replacedScheduleTexts.put(task, task.getManualScheduleText());
 						task.setManualDates(forward ? manualDates.newStart() : manualDates.oldStart(),
 							forward ? manualDates.newFinish() : manualDates.oldFinish());
+						if (!forward) task.setManualScheduleText(replacedScheduleTexts.get(task));
 					}
 					task.setLevelingManualDateState(forward ? manualDates.newState() : manualDates.oldState());
 				}

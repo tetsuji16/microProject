@@ -4,12 +4,19 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Predicate;
 
+import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.XMLStreamWriter;
 
 /**
@@ -50,5 +57,60 @@ final class MpoXml {
 
 	static void attribute(XMLStreamWriter writer, String name, Object value) throws XMLStreamException {
 		writer.writeAttribute(name, String.valueOf(value));
+	}
+
+	/** Takes the wanted child values of one record, by element name. */
+	@FunctionalInterface
+	interface RecordReader {
+		void read(Map<String, String> values) throws IOException;
+	}
+
+	/** Reads the direct child values of each {@code record} in the project-level {@code list} of content.xml. */
+	static void forEachRecord(byte[] projectXml, String list, String record, RecordReader target,
+			Predicate<String> wanted) throws IOException {
+		XMLInputFactory factory = XMLInputFactory.newFactory();
+		factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+		factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+		try {
+			XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(projectXml));
+			try {
+				// Depth: Project 1, the list 2, its records 3, their values 4; baselines lie deeper.
+				int depth = 0;
+				boolean inList = false;
+				Map<String, String> values = null;
+				while (reader.hasNext()) {
+					int event = reader.next();
+					if (event == XMLStreamConstants.END_ELEMENT) {
+						if (depth == 3 && values != null) {
+							target.read(values);
+							values = null;
+						}
+						depth--;
+						continue;
+					}
+					if (event != XMLStreamConstants.START_ELEMENT) continue;
+					depth++;
+					String name = reader.getLocalName();
+					if (depth == 2) inList = list.equals(name);
+					else if (depth == 3 && inList && record.equals(name)) values = new HashMap<>();
+					else if (depth == 4 && values != null && wanted.test(name)) {
+						values.put(name, reader.getElementText());
+						depth--;
+					}
+				}
+			} finally {
+				reader.close();
+			}
+		} catch (XMLStreamException exception) {
+			throw new IOException("Unable to read the " + list + " of content.xml", exception);
+		}
+	}
+
+	static Long uid(Map<String, String> values) throws IOException {
+		try {
+			return Long.valueOf(values.getOrDefault("UID", "").trim());
+		} catch (NumberFormatException invalid) {
+			throw new IOException("Invalid MSPDI identity", invalid);
+		}
 	}
 }

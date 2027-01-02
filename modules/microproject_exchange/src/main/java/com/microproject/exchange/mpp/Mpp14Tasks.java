@@ -130,6 +130,11 @@ final class Mpp14Tasks {
 			}
 			variable.text(uid, 14, task.getName());
 			variable.text(uid, 16, task.getWBS());
+			// Dedicated manual-entry fields, NOT generic Text1..30. Field IDs were
+			// measured in Project 2019's task-textvalues MPP14 fixture.
+			variable.text(uid, 1285, task.getStartText());
+			variable.text(uid, 1286, task.getFinishText());
+			variable.text(uid, 1287, task.getDurationText());
 			for (int field = 1; field <= 30; field++) {
 				variable.text(uid, field <= 10 ? TEXT_FIELDS[field - 1] : 306 + field, task.getText(field));
 			}

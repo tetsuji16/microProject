@@ -188,7 +188,7 @@ public final class TaskProgressHistory {
 
 	/** Exactly the task-owned authored facts that restoreDetail can replace, in addition to the ordinary progress witness. */
 	private record RestoreWitness(boolean estimated, int durationUnit, int snapshotUnit,
-			long manualStart, long manualFinish, Long importedUnassignedWork, double workOverride,
+			long manualStart, long manualFinish, ManualScheduleText manualText, Long importedUnassignedWork, double workOverride,
 			List<TaskSplitInterval> manualSplits, List<TaskSplitInterval> levelingSplits,
 			List<TaskSplitInterval> importedSplits, NormalTask.SplitRelocation relocation,
 			long earlyStart, long earlyFinish, long lateStart, long lateFinish,
@@ -196,7 +196,7 @@ public final class TaskProgressHistory {
 		static RestoreWitness of(TaskBackup backup) {
 			var schedule = backup.snapshot.getCurrentSchedule();
 			return new RestoreWitness(backup.estimated, backup.durationDisplayUnit, backup.snapshotDurationDisplayUnit,
-				backup.manualStart, backup.manualFinish, backup.importedUnassignedWork, backup.percentWorkCompleteOverride,
+				backup.manualStart, backup.manualFinish, backup.manualScheduleText, backup.importedUnassignedWork, backup.percentWorkCompleteOverride,
 				List.copyOf(backup.manualTaskSplitIntervals), List.copyOf(backup.levelingTaskSplitIntervals),
 				List.copyOf(backup.importedTaskSplitIntervals), backup.splitRelocation,
 				backup.windowEarlyStart, backup.windowEarlyFinish, backup.windowLateStart, backup.windowLateFinish,

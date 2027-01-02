@@ -281,6 +281,7 @@ public class MspImporter {
 			keepResourceAmounts();
 			validateManualActualCosts(project);
 			state.validatePostSchedule();
+			importManualScheduleText();
 			warnOvertimeNotKept();
 		}
 
@@ -297,6 +298,16 @@ public class MspImporter {
 		}
 		progress.updateProgress(1f, "Completed");
 		return project;
+	}
+
+	/** After the last step that can move a task, because the text belongs to the dates it stands for (#4211). */
+	private void importManualScheduleText() {
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (source.getNull() || source.getTaskMode() != org.mpxj.TaskMode.MANUALLY_SCHEDULED) continue;
+			Task task = state.getTask(source);
+			if (task != null) task.setManualScheduleText(com.microproject.model.task.ManualScheduleText.of(
+				source.getStartText(), source.getFinishText(), source.getDurationText()));
+		}
 	}
 
 	/** Installed after every task baseline, because storing a baseline drops the rows stated for it. */

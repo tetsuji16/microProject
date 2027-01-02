@@ -45,7 +45,7 @@ public class DateRenderer extends SimpleRenderer {
 			boolean focused, int row, int column) {
 		String tooltip = null;
 		secondaryLine = false;
-		if (value instanceof Date date) {
+		if (value instanceof Date date && typedScheduleText(table, row, column) == null) {
 			Locale locale = Locale.getDefault(Locale.Category.FORMAT);
 			DateFormat format = gregorianPrimary(EditOption.getInstance().getDateFormat(), locale,
 				CalendarOption.getInstance().isShowTimeInDates());

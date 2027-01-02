@@ -31,6 +31,7 @@ public class TaskBackup {
 	boolean manuallyScheduled;
 	int constraintType;
 	long manualStart, manualFinish;
+	ManualScheduleText manualScheduleText;
 	int durationDisplayUnit, snapshotDurationDisplayUnit;
 	Long importedUnassignedWork;
 	Double importedPercentComplete, importedPercentWorkComplete;
@@ -56,6 +57,7 @@ public class TaskBackup {
 		copy.constraintType = constraintType;
 		copy.manualStart = manualStart;
 		copy.manualFinish = manualFinish;
+		copy.manualScheduleText = manualScheduleText;
 		copy.durationDisplayUnit = durationDisplayUnit;
 		copy.snapshotDurationDisplayUnit = snapshotDurationDisplayUnit;
 		copy.importedUnassignedWork = importedUnassignedWork;

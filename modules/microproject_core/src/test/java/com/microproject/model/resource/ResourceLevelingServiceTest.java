@@ -199,6 +199,8 @@ class ResourceLevelingServiceTest {
 			.map(ResourceLevelingService.Change::task).toList(),
 			"selected scope may move its manual target while the unselected manual task stays fixed");
 		long originalStart = manualSecond.getStart();
+		var typed = com.microproject.model.task.ManualScheduleText.of("after approval", "", "");
+		manualSecond.setManualScheduleText(typed);
 		long expectedStart = included.changes().getFirst().projectedStart();
 		var undo = fixture.project.getUndoController();
 		undo.getEditSupport().beginUpdate();
@@ -212,7 +214,9 @@ class ResourceLevelingServiceTest {
 		undo.undo();
 		assertEquals(0L, manualSecond.getLevelingDelay());
 		assertEquals(originalStart, manualSecond.getStart());
+		assertEquals(typed, manualSecond.getManualScheduleText());
 		undo.redo();
+		assertTrue(manualSecond.getManualScheduleText().isNone());
 		assertTrue(manualSecond.getLevelingDelay() > 0L);
 		assertEquals(expectedStart, manualSecond.getStart());
 		new ResourceLevelingService().clear(fixture.project, List.of(manualSecond), undo.getEditSupport());

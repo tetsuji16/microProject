@@ -446,6 +446,12 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	private void applyDuration(long duration, boolean invalidateDependents) {
+		ManualScheduleText text = getManualScheduleText();
+		changeDuration(duration, invalidateDependents);
+		if (!text.isNone()) setManualScheduleText(text.afterEntry(TaskSheetScheduleWorkflow.DURATION_FIELD_ID));
+	}
+
+	private void changeDuration(long duration, boolean invalidateDependents) {
 		importedUnassignedWork = null;
 		boolean elapsed = Duration.isElapsed(duration);
 		rememberDurationDisplayUnit(duration);
@@ -3176,6 +3182,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		backup.constraintType = constraintType;
 		backup.manualStart = manualStart;
 		backup.manualFinish = manualFinish;
+		backup.manualScheduleText = manualScheduleTextState();
 		backup.durationDisplayUnit = durationDisplayUnit;
 		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
@@ -3215,6 +3222,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
 			restoreManualSchedulingState(b.manuallyScheduled, b.manualStart, b.manualFinish);
+			restoreManualScheduleTextState(b.manualScheduleText);
 			constraintType = b.constraintType;
 			estimated = b.estimated;
 			durationDisplayUnit = b.durationDisplayUnit;

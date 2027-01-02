@@ -106,6 +106,9 @@ class Mpp14CorpusTest {
 			assertEquals(task == edited ? "変更済み " + task.getName() : task.getName(), other.getName());
 			assertEquals(task.getStart(), other.getStart(), "start " + task.getUniqueID());
 			assertEquals(task.getFinish(), other.getFinish(), "finish " + task.getUniqueID());
+			assertEquals(task.getStartText(), other.getStartText(), "start text " + task.getUniqueID());
+			assertEquals(task.getFinishText(), other.getFinishText(), "finish text " + task.getUniqueID());
+			assertEquals(task.getDurationText(), other.getDurationText(), "duration text " + task.getUniqueID());
 			for (int i = 1; i <= 30; i++) {
 				assertEquals(task.getText(i), other.getText(i), "text " + i);
 				if (i <= 20) {

@@ -851,7 +851,7 @@ public final class TaskCommandGateway {
 		if (!Objects.deepEquals(currentValue, intent.expectedValue()))
 			return new TaskCommandResult(TaskCommandResult.Status.STALE_VALUE, "field-value-changed");
 		if (intent.value() != null && Objects.deepEquals(currentValue, intent.value())
-				&& !com.microproject.model.task.TaskSheetScheduleWorkflow.needsTaskPercentRepair(
+				&& !com.microproject.model.task.TaskSheetScheduleWorkflow.writesEqualValue(
 					node.getImpl(), intent.field().getId(), sheetModel.getFieldContext(), intent.value()))
 			return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 
@@ -916,7 +916,7 @@ public final class TaskCommandGateway {
 			Object currentValue = field.getValue(node, sheetModel.getCache().getWalkersModel(),
 				sheetModel.getFieldContext());
 			if (value != null && Objects.deepEquals(currentValue, value)
-					&& !com.microproject.model.task.TaskSheetScheduleWorkflow.needsTaskPercentRepair(
+					&& !com.microproject.model.task.TaskSheetScheduleWorkflow.writesEqualValue(
 						task, field.getId(), sheetModel.getFieldContext(), value))
 				return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 			return applyTaskField(sheetModel, node, field, value, eventSource, progress);

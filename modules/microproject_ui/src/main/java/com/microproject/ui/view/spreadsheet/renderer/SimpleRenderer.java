@@ -67,6 +67,8 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 	/** Task Inspector diagnostics drawn under the date and duration cells; renderers are shared, so reset per cell. */
 	public enum Diagnostic { NONE, WARNING, SUGGESTION }
 	private Diagnostic diagnostic = Diagnostic.NONE;
+	/** The typed schedule text of a cell drawn without a table. */
+	private String offlineScheduleText;
 	/**
 	 * 
 	 */
@@ -84,6 +86,10 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 	public Component getTableCellRendererComponent(JTable table, Object value,
 			boolean isSelected, boolean hasFocus, int row, int column) {
 		JLabel component;
+		String typed = typedScheduleText(table, row, column);
+		if (typed != null) value = typed;
+		// The text comes from a file; it must not be laid out as markup.
+		putClientProperty("html.disable", typed == null ? null : Boolean.TRUE);
 		diagnostic = Diagnostic.NONE;
 		SheetCellFonts.restore(this);
 		if (table==null){
@@ -128,6 +134,22 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 
 	
 	
+	/**
+	 * What the user typed in Start, Finish or Duration of a manually scheduled task instead of a value (#4211), or
+	 * null. The cell shows it in place of the date or duration that the schedule uses meanwhile.
+	 */
+	final String typedScheduleText(JTable table, int row, int column) {
+		if (table == null) return offlineScheduleText;
+		return table.getModel() instanceof CommonSpreadSheetModel model
+			? typedScheduleText(model.getNode(row), fieldIdInColumn(table, model, column)) : null;
+	}
+
+	private static String typedScheduleText(GraphicNode node, String fieldId) {
+		if (node == null || node.getNode() == null || !(node.getNode().getImpl() instanceof Task task)) return null;
+		String text = task.getManualScheduleText().forField(fieldId);
+		return text == null || text.isBlank() ? null : text;
+	}
+
 	// Usage shows exact zero Work as empty; leave the numeric model, editors, other sheets and detail fields alone.
 	private static boolean isZeroUsageWork(JTable table, Object value, int row, int column) {
 		if (!(value instanceof Duration duration) || Duration.millis(duration.getEncodedMillis()) != 0) return false;
@@ -240,7 +262,13 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 		// Start from the current UI font; this renderer instance is reused and outside the component tree.
 		SheetCellFonts.restore(this);
 		setFont(FlatUiSupport.uiFont());
-		Component component=getTableCellRendererComponent(null, value, false, false, -1, -1);
+		offlineScheduleText = field == null ? null : typedScheduleText(node, field.getId());
+		Component component;
+		try {
+			component=getTableCellRendererComponent(null, value, false, false, -1, -1);
+		} finally {
+			offlineScheduleText = null;
+		}
 	    //set font here since it's not set in getTableCellRendererComponent
 		FontManager.setComponentFont(params.getFieldArray().getCellStyle().getCellFormat(node),component);
 		return component;

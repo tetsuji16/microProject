@@ -194,6 +194,8 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	protected boolean displayOnTimeline = false;
 	protected long manualStart = 0L;
 	protected long manualFinish = 0L;
+	/** Text in place of a manual start, finish or duration; not part of the frozen POD layout. */
+	private transient ManualScheduleText manualScheduleText;
 	protected transient int calculationStateCount = 0;
 	protected transient boolean markerStatus = false;
 	protected int earnedValueMethod = EarnedValueMethodType.Kind.PERCENT_COMPLETE.code();
@@ -1211,6 +1213,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		task.displayOnTimeline = displayOnTimeline;
 		task.manualStart = manualStart;
 		task.manualFinish = manualFinish;
+		task.manualScheduleText = manualScheduleText;
 		task.calculationStateCount = calculationStateCount;
 		task.markerStatus = markerStatus;
 		task.earnedValueMethod = earnedValueMethod;
@@ -1916,6 +1919,19 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	public final boolean isManuallyScheduled() {
 		return manuallyScheduled;
 	}
+	/** The text that still stands in place of this task's start, finish or duration, never null. */
+	public final ManualScheduleText getManualScheduleText() {
+		if (manualScheduleText == null || !manuallyScheduled) return ManualScheduleText.NONE;
+		// The dates of a summary follow its subtasks; only an entry in its own row replaces its text.
+		return isWbsParent() ? manualScheduleText : manualScheduleText.at(getStart(), getEnd());
+	}
+	/** Sets the text for the present dates of this task, without changing them. */
+	public final void setManualScheduleText(ManualScheduleText text) {
+		manualScheduleText = text == null || text.isNone() ? null : text.boundTo(getStart(), getEnd());
+	}
+	/** The stored text with the dates it belongs to, for Undo. */
+	final ManualScheduleText manualScheduleTextState() { return manualScheduleText; }
+	final void restoreManualScheduleTextState(ManualScheduleText state) { manualScheduleText = state; }
 	final void restoreManualSchedulingState(boolean manuallyScheduled, long manualStart, long manualFinish) {
 		this.manuallyScheduled = manuallyScheduled;
 		this.manualStart = manualStart;
@@ -2071,11 +2087,18 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		manualFinish = finish;
 		manuallyScheduled = true;
 		setAllSchedules(start, finish);
+		dropReplacedScheduleText();
 		setDirty(true);
 	}
 	private void captureManualDates() {
 		manualStart = getStart();
 		manualFinish = getEnd();
+		dropReplacedScheduleText();
+	}
+	/** A later move back to the old date must not bring its text back. */
+	private void dropReplacedScheduleText() {
+		if (manualScheduleText != null && !isWbsParent())
+			setManualScheduleText(manualScheduleText.at(getStart(), getEnd()));
 	}
 	public CustomFields getCustomFields() {
 		return customFields;

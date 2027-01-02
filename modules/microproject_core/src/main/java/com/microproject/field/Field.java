@@ -962,7 +962,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (value != null && value.equals(getValue(object, context))
 				&& (finishInput == null || java.util.Objects.equals(finishInput.civilDay(),
 					((com.microproject.model.task.Project) object).getCivilFinishDay()))
-				&& !TaskSheetScheduleWorkflow.needsTaskPercentRepair(object, id, context, value))
+				&& !TaskSheetScheduleWorkflow.writesEqualValue(object, id, context, value))
 			return false;
 
 		if (hasExternalType()) { // does the second pass, converting from

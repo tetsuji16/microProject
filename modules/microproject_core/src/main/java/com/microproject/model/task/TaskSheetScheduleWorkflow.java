@@ -134,8 +134,23 @@ public final class TaskSheetScheduleWorkflow {
 			task.setImportedPercentComplete(enteredPercent);
 	}
 
+	/**
+	 * Whether explicit Task Sheet input must reach the task although it equals the value the field already has:
+	 * it repairs display-only progress, or it replaces text that stood in place of that value (#4211).
+	 */
+	public static boolean writesEqualValue(Object task, String fieldId, FieldContext context, Object value) {
+		return needsTaskPercentRepair(task, fieldId, context, value)
+			|| FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
+				&& task instanceof Task scheduled && scheduled.getManualScheduleText().forField(fieldId) != null;
+	}
+
+	/** An entry ends the text of its own field; the other two keep theirs while they are still unknown. */
+	private static void endReplacedText(Task task, ManualScheduleText before, String fieldId) {
+		if (!before.isNone()) task.setManualScheduleText(before.afterEntry(fieldId));
+	}
+
 	/** Only explicit Task Sheet input may repair equal display-only progress. */
-	public static boolean needsTaskPercentRepair(Object task, String fieldId, FieldContext context, Object value) {
+	private static boolean needsTaskPercentRepair(Object task, String fieldId, FieldContext context, Object value) {
 		return FieldContext.isTaskSheetUpdate(context) && !FieldContext.isParseOnly(context)
 			&& PERCENT_COMPLETE_FIELD_ID.equals(fieldId) && task instanceof NormalTask normal
 			&& value instanceof Number percent && TaskProgressService.usesAuthoredPercent(normal)
@@ -185,7 +200,9 @@ public final class TaskSheetScheduleWorkflow {
 		ProjectTaskSnapshot before = project == null ? null : ProjectTaskSnapshot.capture(project);
 		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
 		runAtomicScheduleEdit(task, () -> {
+			ManualScheduleText text = task.getManualScheduleText();
 			applyStartMutation(task, start);
+			endReplacedText(task, text, START_FIELD_ID);
 			if (project != null && project.getTasks().contains(task))
 				ScheduleEdit.postProjectSnapshotEdit(project, before, beforeCalculationStates,
 					ProjectTaskSnapshot.captureCalculationStates(project), TaskSheetScheduleWorkflow.class);
@@ -267,7 +284,11 @@ public final class TaskSheetScheduleWorkflow {
 	}
 
 	static void applyFinish(Task task, long finish) {
-		runAtomicScheduleEdit(task, () -> applyFinishMutation(task, finish));
+		runAtomicScheduleEdit(task, () -> {
+			ManualScheduleText text = task.getManualScheduleText();
+			applyFinishMutation(task, finish);
+			endReplacedText(task, text, FINISH_FIELD_ID);
+		});
 	}
 
 	private static void applyFinishMutation(Task task, long finish) {
@@ -343,7 +364,9 @@ public final class TaskSheetScheduleWorkflow {
 		ProjectTaskSnapshot before = project == null ? null : ProjectTaskSnapshot.capture(project);
 		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
 		runAtomicScheduleEdit(task, () -> {
+			ManualScheduleText text = task.getManualScheduleText();
 			applyDurationMutation(task, duration);
+			endReplacedText(task, text, DURATION_FIELD_ID);
 			if (project != null && project.getTasks().contains(task))
 				ScheduleEdit.postProjectSnapshotEdit(project, before, beforeCalculationStates,
 					ProjectTaskSnapshot.captureCalculationStates(project), TaskSheetScheduleWorkflow.class);

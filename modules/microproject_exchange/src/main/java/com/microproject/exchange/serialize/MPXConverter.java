@@ -967,6 +967,14 @@ private static int autoId = 0;
 			mpxTask.setManualDuration(toTaskDuration(sourceTask, defaults));
 	}
 
+	/** Text in place of a manual start, finish or duration; an MPO keeps it in an entry of its own (#4211). */
+	static void toMPXManualScheduleText(NormalTask sourceTask, Task mpxTask) {
+		var text = sourceTask.getManualScheduleText();
+		mpxTask.setStartText(removeInvalidChars(text.start()));
+		mpxTask.setFinishText(removeInvalidChars(text.finish()));
+		mpxTask.setDurationText(removeInvalidChars(text.duration()));
+	}
+
 	private static org.mpxj.Duration toTaskDuration(NormalTask task, DurationDefaults defaults) {
 		return toMPXDuration(task.getDurationForDisplay().getEncodedMillis(), defaults);
 	}

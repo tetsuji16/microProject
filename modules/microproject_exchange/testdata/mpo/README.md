@@ -184,3 +184,11 @@ these dates. SHA-256:
 `work-board-v1.mpo` is an MPOF archive with the optional `microproject/work-board-v1.json`
 entry (#4060): two tasks and one resource whose references use the UIDs of `content.xml`.
 `WorkBoardPersistenceTest.committedFixtureIsReadable` reads it. It holds synthetic data only.
+
+## Manual schedule text entry
+
+`manual-schedule-text-v1.mpo` is an MPOF 2.0 archive with the optional
+`microproject/manual-schedule-text.json` entry (#4211), written by the first version that has it: the manual task
+"Phase" with text in Start and Finish and a blank Duration, a manual task with real dates and an automatic task.
+`ManualScheduleTextRoundTripTest.committedFixtureIsReadable` reads it. It holds synthetic data only. SHA-256:
+`3d992d280eed195cbe3ac007ff842e4fb92cdd2c65fa645d46cdbf5144fc1aad`.

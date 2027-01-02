@@ -5,16 +5,10 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import javax.xml.stream.XMLInputFactory;
-import javax.xml.stream.XMLStreamConstants;
-import javax.xml.stream.XMLStreamException;
-import javax.xml.stream.XMLStreamReader;
 
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.task.NormalTask;
@@ -197,43 +191,9 @@ final class MpoAssignmentExactValues {
 
 	/** Per assignment UID, the text of the {@link #PROJECTION} elements of content.xml. */
 	private static Map<Long, XmlProjection> projections(byte[] projectXml) throws IOException {
-		XMLInputFactory factory = XMLInputFactory.newFactory();
-		factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-		factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
 		Map<Long, XmlProjection> result = new HashMap<>();
-		try {
-			XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(projectXml));
-			try {
-				// Depth: Project 1, Assignments 2, Assignment 3, its values 4; baselines lie deeper.
-				int depth = 0;
-				boolean inAssignments = false;
-				Map<String, String> values = null;
-				while (reader.hasNext()) {
-					int event = reader.next();
-					if (event == XMLStreamConstants.END_ELEMENT) {
-						if (depth == 3 && values != null) {
-							put(result, values);
-							values = null;
-						}
-						depth--;
-						continue;
-					}
-					if (event != XMLStreamConstants.START_ELEMENT) continue;
-					depth++;
-					String name = reader.getLocalName();
-					if (depth == 2) inAssignments = "Assignments".equals(name);
-					else if (depth == 3 && inAssignments && "Assignment".equals(name)) values = new HashMap<>();
-					else if (depth == 4 && values != null && ("UID".equals(name) || PROJECTION.contains(name) || MATERIAL_PROJECTION.contains(name))) {
-						values.put(name, reader.getElementText());
-						depth--;
-					}
-				}
-			} finally {
-				reader.close();
-			}
-		} catch (XMLStreamException exception) {
-			throw new IOException("Unable to read the assignments of content.xml", exception);
-		}
+		MpoXml.forEachRecord(projectXml, "Assignments", "Assignment", values -> put(result, values),
+			name -> "UID".equals(name) || PROJECTION.contains(name) || MATERIAL_PROJECTION.contains(name));
 		return result;
 	}
 
@@ -243,11 +203,7 @@ final class MpoAssignmentExactValues {
 		String ordinary = text.toString();
 		StringBuilder material = new StringBuilder();
 		for (String name : MATERIAL_PROJECTION) material.append(values.getOrDefault(name, "")).append('|');
-		try {
-			result.put(Long.valueOf(values.getOrDefault("UID", "").trim()), new XmlProjection(ordinary, material.toString()));
-		} catch (NumberFormatException invalid) {
-			throw new IOException("Invalid MSPDI assignment identity", invalid);
-		}
+		result.put(MpoXml.uid(values), new XmlProjection(ordinary, material.toString()));
 	}
 
 	private static IOException invalid() {

@@ -683,6 +683,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 					normalTask.reconcileMpoUnassignedWork();
 			}
 		}
+		// The text belongs to the final dates.
+		MpoManualScheduleText.restore(project, entries.get(MpoManualScheduleText.ENTRY), projectXml);
 	}
 
 	@Override
@@ -1362,6 +1364,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (markedTasks != null) entries.put(TASK_MARKED_ENTRY, markedTasks);
 		byte[] exactTaskValues = MpoTaskExtensionsJson.taskExactValuesJson(project, taskIdentities);
 		if (exactTaskValues != null) entries.put(TASK_EXACT_VALUES_ENTRY, exactTaskValues);
+		byte[] manualScheduleText = MpoManualScheduleText.capture(project, projectXml, taskIdentities);
+		if (manualScheduleText != null) entries.put(MpoManualScheduleText.ENTRY, manualScheduleText);
 		byte[] exactResourceValues = MpoTaskExtensionsJson.resourceExactValuesJson(project,
 			MpoSidecarJson.resourceIdentitiesForMpo(project));
 		if (exactResourceValues != null) entries.put(RESOURCE_EXACT_VALUES_ENTRY, exactResourceValues);
@@ -1439,6 +1443,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
 			if (MpoFormatVersion.MANUAL_COST_ENTRY.equals(extension.getKey()) || CCPM_GENERATIONS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
+			if (MpoManualScheduleText.ENTRY.equals(extension.getKey())) continue;
 			if (WorkBoardCodec.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}

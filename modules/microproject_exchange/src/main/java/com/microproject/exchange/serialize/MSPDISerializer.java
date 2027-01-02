@@ -137,6 +137,7 @@ public class MSPDISerializer {
     		
     		org.mpxj.Task taskData=projectFile.addTask();
     		MPXConverter.toMPXTask(task,taskData);
+			if (mppExport || standaloneXml) MPXConverter.toMPXManualScheduleText(task, taskData);
 			if (args.length > 2 && args[2] instanceof com.microproject.exchange.MpoExternalPredecessors external
 					&& external.projectReference(task, taskData)) {
 				exportedLinkOnlyTasks.add(task);
