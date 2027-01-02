@@ -1,0 +1,44 @@
+name: QA only exact existing attach-refusal regression
+on:
+  push:
+    branches: ['qa/4130-attached-miss-v1-86e94426']
+    paths: ['.github/workflows/qa-4130-attach-miss-v1.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '86e94426897a648f95029b567145e4d3223cded5'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact old product child JVM to identify failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '86e94426897a648f95029b567145e4d3223cded5'
+          git rev-parse HEAD^{tree}
+          status=0
+          bash gradlew :microproject_ui:test --tests '*StandaloneMpoChooserReplacementTest.failedExactAttachDoesNotPublishOrCloseTheApprovedPeerAndPermitsRetry' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain > /tmp/qa.log 2>&1 || status=$?
+          grep -A 5 'error:' /tmp/qa.log || true
+          tail -n 40 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          paths=list(pathlib.Path('modules/microproject_ui/build/test-results/test').glob('TEST-*.xml'))
+          assert len(paths)==1,paths
+          root=ET.parse(paths[0]).getroot()
+          assert root.attrib['name'].endswith('StandaloneMpoChooserReplacementTest'),root.attrib
+          print(root.attrib)
+          assert int(root.attrib['tests'])==1 and int(root.attrib.get('skipped',0))==0
+          for f in root.findall('testcase/failure'):
+              print('ACTUAL CHILD FAILURE:',f.attrib.get('message'))
+              print((f.text or '')[-16000:])
+          print('Gradle exit',os.environ['QA_EXIT'])
+          PY
