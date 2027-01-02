@@ -56,6 +56,7 @@ import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.schedule.ccpm.CriticalChainPlanEligibility;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.model.task.Project;
 import com.microproject.ui.view.views.CriticalChainBufferChartPanel;
 import com.microproject.ui.view.views.CriticalChainGraphPanel;
@@ -80,9 +81,9 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final JCheckBox ccpm = new JCheckBox(UsabilityStrings.text("ccpm.enabled"));
 	private final JSpinner bufferPercent = new JSpinner(new javax.swing.SpinnerNumberModel(50, 0, 100, 5));
 	private final JList<Resource> resources;
-	private final ChangeTableModel changes = new ChangeTableModel();
-	private final JTable table = new JTable(changes);
-	private final UnresolvedPanel unresolved = new UnresolvedPanel();
+	private final ChangeTableModel changes;
+	private final JTable table;
+	private final UnresolvedPanel unresolved;
 	private final JButton showTask = new JButton(UsabilityStrings.text("ccpm.impact.jump"));
 	private final JButton showResource = new JButton(UsabilityStrings.text("leveling.showResource"));
 	private final JLabel inputSummary;
@@ -123,6 +124,9 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("leveling.slackOnly"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		changes = new ChangeTableModel(project);
+		table = new JTable(changes);
+		unresolved = new UnresolvedPanel(project);
 		inputSummary = startInCriticalChainMode ? new JLabel() : null;
 		this.onApply = onApply;
 		session = new ApplySession(project, criticalChainService);
@@ -144,6 +148,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		var saved = criticalChainService.findBaseline(project);
 		ScopeSelection scope = ScopeSelection.of(project.getResourcePool().getResourceList(), saved);
 		resources = new JList<>(scope.listed().toArray(Resource[]::new));
+		resources.setCellRenderer(resourceRenderer(project));
 		resources.setVisibleRowCount(3);
 		resources.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 		resources.setSelectedIndices(scope.selected());
@@ -155,6 +160,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		buildUi();
 		preview();
 		installPreviewInvalidation();
+	}
+
+	static javax.swing.ListCellRenderer<Resource> resourceRenderer(Project project) {
+		var renderer = new javax.swing.DefaultListCellRenderer();
+		return (list, value, index, selected, focus) -> renderer.getListCellRendererComponent(
+			list, PrivacyDisplayMode.resourceName(project, value), index, selected, focus);
 	}
 
 	/** Shows the bundle label {@code prefix + name} of a combo box value instead of its enum name. */
@@ -792,8 +803,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		private static final long serialVersionUID = 1L;
 		private static final int VISIBLE_ROWS = 5;
 		final JLabel heading = new JLabel();
-		final UnresolvedTableModel model = new UnresolvedTableModel();
-		final JTable table = new JTable(model) {
+		final UnresolvedTableModel model;
+		final JTable table = new JTable() {
 			private static final long serialVersionUID = 1L;
 
 			/** Grows each row until its wrapped reason fits the current column width. */
@@ -809,8 +820,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			}
 		};
 
-		UnresolvedPanel() {
+		UnresolvedPanel(Project project) {
 			super(new BorderLayout(0, 2));
+			model = new UnresolvedTableModel(project);
+			table.setModel(model);
 			table.setAutoCreateRowSorter(true);
 			table.setFillsViewportHeight(true);
 			leaveTableWithTab(table);
@@ -843,6 +856,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	static final class UnresolvedTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
+		private final Project project;
+
+		UnresolvedTableModel(Project project) {
+			this.project = project;
+		}
+
 		static final int REASON_COLUMN = 2;
 		private static final String[] COLUMN_KEYS = { "common.resource", "common.task", "leveling.conflictReason" };
 		/** Rows keep the resource and task objects, not only their names. */
@@ -872,8 +891,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		@Override public Object getValueAt(int row, int column) {
 			ResourceLevelingService.Conflict conflict = rows.get(row);
 			return switch (column) {
-				case 0 -> conflict.resource() == null ? "\u2014" : conflict.resource().getName();
-				case 1 -> conflict.task() == null ? "\u2014" : conflict.task().getName();
+				case 0 -> conflict.resource() == null ? "\u2014" : PrivacyDisplayMode.resourceName(project, conflict.resource());
+				case 1 -> conflict.task() == null ? "\u2014" : PrivacyDisplayMode.taskName(project, conflict.task());
 				default -> UsabilityStrings.conflictReason(conflict.reason());
 			};
 		}
@@ -881,6 +900,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	static final class ChangeTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
+		private final Project project;
+
+		ChangeTableModel(Project project) {
+			this.project = project;
+		}
+
 		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
 			"leveling.leveledStart", "leveling.delay", "common.resource" };
 		private record Row(com.microproject.model.task.Task task, long oldStart, long projectedStart, long delay, String resource) { }
@@ -946,11 +971,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		public Object getValueAt(int rowIndex, int columnIndex) {
 			Row change = rows.get(rowIndex);
 			return switch (columnIndex) {
-				case 0 -> change.task().getName();
+				case 0 -> PrivacyDisplayMode.taskName(project, change.task());
 				case 1 -> startText(change.oldStart());
 				case 2 -> startText(change.projectedStart());
 				case 3 -> UsabilityStrings.ccpmDuration(change.delay());
-				case 4 -> change.resource();
+				case 4 -> PrivacyDisplayMode.resourceLabel(project, change.resource());
 				default -> "";
 			};
 		}
