@@ -66,7 +66,7 @@ public record ResourceCalendarState(WorkCalendar calendar, String calendarName, 
 		public void apply(ResourceImpl resource, ValueWriter writer) throws FieldParseException {
 			resource.getGlobalResource().writeBesideCalendar(() -> writer.write(value));
 			resource.getGlobalResource().replaceWorkCalendar(calendar);
-			if (calendarName != null) calendar.setName(calendarName);
+			if (calendar != null && calendarName != null) calendar.setName(calendarName);
 		}
 
 		@Override public String toString() { return String.valueOf(value); }

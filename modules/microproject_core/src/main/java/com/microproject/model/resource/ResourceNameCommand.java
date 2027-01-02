@@ -115,10 +115,11 @@ public final class ResourceNameCommand {
                 if ("Field.initials".equals(field.getId())) {
                     field.restoreValue(resource, resource, target.initials(), context);
                 } else {
-                    field.restoreValue(resource, resource, target.name(), context);
+                    // The rename may have given the resource a calendar of its own (#4120); only that one takes a name back.
+                    new ResourceCalendarState.Replay(target.name(), target.calendar(),
+                        target.calendar() == expected.calendar() ? target.calendarName() : null)
+                        .apply(resource, name -> field.restoreValue(resource, resource, name, context));
                     Configuration.getFieldFromId("Field.initials").restoreValue(resource, resource, target.initials(), context);
-                    if (target.calendar() != null && target.calendar() == resource.getWorkCalendar())
-                        target.calendar().setName(target.calendarName());
                 }
                 if (!target.matches(State.capture(resource))) throw refused();
                 pool.setGroupDirty(true);

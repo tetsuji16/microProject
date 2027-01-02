@@ -54,17 +54,30 @@ public final class ResourceCalendarOwnership {
 		Collection<HasCalendar> others = users.stream()
 			.filter(user -> user.getWorkCalendar() == calendar && !owner.test(user)).toList();
 		if (standsAlone(calendar, others, documents)) return WorkingCalendar.getInstanceBasedOn(calendar);
-		if (others.isEmpty()) return calendar;
+		return others.isEmpty() ? calendar : copy(calendar);
+	}
+
+	/**
+	 * The calendar for a copy of a resource that uses {@code calendar}: a copy when the calendar is only that of
+	 * resources, otherwise the same one.
+	 */
+	public static WorkingCalendar forCopy(WorkingCalendar calendar, Collection<Project> documents) {
+		return standsAlone(calendar, calendar.getObjectsUsing(), documents) ? calendar : copy(calendar);
+	}
+
+	private static WorkingCalendar copy(WorkingCalendar calendar) {
 		WorkingCalendar copy = calendar.makeScratchCopy();
 		CalendarService.getInstance().registerDerivedCalendar(copy);
 		return copy;
 	}
 
 	/** Whether the calendar is more than the calendar of resources: a base calendar, or that of a project or task. */
-	private static boolean standsAlone(WorkingCalendar calendar, Collection<HasCalendar> others, Collection<Project> documents) {
-		return isBase(calendar) || others.stream().anyMatch(user -> !(user instanceof Resource))
+	private static boolean standsAlone(WorkingCalendar calendar, Collection<HasCalendar> users, Collection<Project> documents) {
+		return isBase(calendar)
+			|| users.stream().anyMatch(user -> !(user instanceof Resource) && user.getWorkCalendar() == calendar)
 			|| documents.stream().anyMatch(document -> isUsedByTask(document, calendar)) // imported tasks are not registered as users
-			|| DocumentCalendars.isOffered(documents, calendar) || CalendarService.getInstance().isBaseOfAnother(calendar);
+			|| DocumentCalendars.isOffered(documents, calendar)
+			|| CalendarService.getInstance().isBaseOfAnother(calendar);
 	}
 
 	private static boolean isUsedByTask(Project document, WorkingCalendar calendar) {

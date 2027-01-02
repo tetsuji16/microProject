@@ -462,9 +462,12 @@ public class EnterpriseResource implements Resource {
 			if (name != null && name.length() > 0)
 				setInitials(name.substring(0, name.offsetByCodePoints(0, 1)));
 		}
-		if (workCalendar != null)
-			workCalendar.setName(name);
-
+		if (workCalendar instanceof WorkingCalendar shared && !java.util.Objects.equals(shared.getName(), name))
+			ProjectMutationState.coordinated(() -> {
+				WorkingCalendar own = calendarForEdit(shared);
+				own.setName(name);
+				replaceWorkCalendar(own);
+			});
 	}
 	/**
 	 * @param id
@@ -815,7 +818,9 @@ public class EnterpriseResource implements Resource {
 			EnterpriseResource resource=(EnterpriseResource)super.clone();
 			resource.typeChange = null; // undo history belongs only to the original resource
 			resource.hasKey=new HasKeyImpl(isLocal(),resource);
-			resource.setName(getName());
+			resource.hasKey.setName(getName());
+			if (workCalendar instanceof WorkingCalendar calendar) resource.workCalendar = ResourceCalendarOwnership.forCopy(calendar,
+				resourcePool == null ? java.util.List.of() : resourcePool.getProjects());
 			if (notes!=null) resource.notes = notes;
 			if (group!=null)resource.group = group;
 			if (initials!=null)resource.initials = initials;

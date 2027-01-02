@@ -1023,6 +1023,30 @@ class DirectSharedPoolCloseTest {
     }
 
     @Test
+    void renameAfterOriginCloseLeavesTheCalendarOfTheSurvivingProjectAlone() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            var shared = (com.microproject.model.calendar.WorkingCalendar) fixture.second.getWorkCalendar();
+            String sharedName = shared.getName();
+            fixture.resource.setWorkCalendar(shared);
+            fixture.close(fixture.first);
+            assertNull(editResourceIdentityInSheet(fixture, fixture.second, "Field.name", "Renamed sharer"));
+            var own = fixture.resource.getWorkCalendar();
+            assertNotSame(shared, own);
+            assertEquals("Renamed sharer", own.getName());
+            assertEquals(sharedName, shared.getName());
+            HeadlessDocumentFixture.onEdt(() -> fixture.second.getUndoController().undo());
+            assertEquals("Shared Engineer", fixture.resource.getName());
+            assertSame(shared, fixture.resource.getWorkCalendar());
+            assertEquals(sharedName, shared.getName());
+            HeadlessDocumentFixture.onEdt(() -> fixture.second.getUndoController().redo());
+            assertSame(own, fixture.resource.getWorkCalendar());
+            assertEquals("Renamed sharer", own.getName());
+            assertEquals(sharedName, shared.getName());
+        }
+    }
+
+    @Test
     void survivingResourceSheetInitialsEditorAfterRetirement() throws Exception {
         try (var fixture = new Fixture(folder)) {
             fixture.open();

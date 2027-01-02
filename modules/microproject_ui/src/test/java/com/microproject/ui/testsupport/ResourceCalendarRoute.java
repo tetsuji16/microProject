@@ -83,7 +83,7 @@ public enum ResourceCalendarRoute {
 		}
 	}
 
-	private static int row(SpreadSheetModel model, ResourceImpl resource) {
+	public static int row(SpreadSheetModel model, ResourceImpl resource) {
 		for (int row = 0; row < model.getRowCount(); row++)
 			if (model.getNode(row) != null && model.getNode(row).getNode().getImpl() == resource) return row;
 		throw new AssertionError("The sheet does not show " + resource.getName());
@@ -110,6 +110,7 @@ public enum ResourceCalendarRoute {
 		SpreadSheet sheet = new SpreadSheet();
 		sheet.setSpreadSheetCategory(SpreadSheetCategories.resourceSpreadsheetCategory);
 		var fields = new SpreadSheetFieldArray();
+		fields.addField("Field.id"); // the row header
 		fields.addField("Field.name");
 		fields.addField(FIELD.getId());
 		sheet.setCache(cache, fields, fields.getCellStyle(), fields.getActionList());

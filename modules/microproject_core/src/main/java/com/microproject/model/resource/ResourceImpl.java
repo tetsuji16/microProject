@@ -615,6 +615,7 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource,
 		try {
 			ResourceImpl resource=(ResourceImpl)super.clone();
 			resource.globalResource=(EnterpriseResource)globalResource.clone();
+			if (resource.getWorkCalendar() instanceof WorkingCalendar calendar) calendar.addObjectUsing(resource);
 			return resource;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();
