@@ -31,19 +31,23 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
+import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import static com.microproject.util.IdentityCollections.addIdentity;
 import static com.microproject.util.IdentityCollections.containsIdentity;
 
 /**
- * The base calendars that a document offers, and what a calendar name means in it (#4111, #4114).
+ * The base calendars that a document offers, and what a calendar name means in it (#4111, #4114, #4271).
  *
  * <p>A calendar's name and UID are unique within one document only, so every choice and every lookup starts from the
  * edited object. A name means, in this order, a calendar that the document's file defines, the document's project
  * calendar, or a calendar that all documents share through {@link CalendarService#getBaseCalendars()}. The first of
  * these that knows the name hides the others, so a calendar of another document never stands in for an own one.
  * A calendar that was already chosen is passed on as the object, never as its UID or name.
+ * Documents can share their resources. The names then belong to the document that holds the resource pool.
  */
 public final class DocumentCalendars {
 	/** Every calendar that came with the document's file, whether or not anything uses it. */
@@ -110,7 +114,8 @@ public final class DocumentCalendars {
 	 * The base calendars to offer for {@code target}, each once. Several entries share a name only when the document
 	 * itself holds several calendars of that name.
 	 *
-	 * @param target the edited project or task; anything else, or null, gets the shared calendars only
+	 * @param target the edited project, task or resource, or the pool for a new resource; anything else, or null, gets
+	 *        the calendars that all documents share
 	 */
 	public static List<WorkingCalendar> choices(Object target) {
 		List<WorkingCalendar> choices = new ArrayList<>();
@@ -185,6 +190,10 @@ public final class DocumentCalendars {
 	private static Project documentOf(Object target) {
 		if (target instanceof Project project)
 			return project;
+		if (target instanceof Resource resource)
+			return documentOf(resource.getCalendarOwnerDocument());
+		if (target instanceof ResourcePool pool)
+			return SharedResourcePoolService.getInstance().documentOf(pool);
 		if (!(target instanceof Task task))
 			return null;
 		return task.getOwningProject() == null ? task.getProject() : task.getOwningProject();
@@ -193,6 +202,8 @@ public final class DocumentCalendars {
 	private static WorkCalendar currentOf(Object target) {
 		if (target instanceof Project project)
 			return project.getWorkCalendar();
+		if (target instanceof Resource resource)
+			return resource.getBaseCalendar();
 		return target instanceof Task task ? task.getWorkCalendar() : null;
 	}
 }

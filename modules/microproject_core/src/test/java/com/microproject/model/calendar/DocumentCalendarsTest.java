@@ -33,6 +33,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -87,7 +88,45 @@ class DocumentCalendarsTest {
 
 		assertEquals(List.of(firstOwn), DocumentCalendars.named(first, name));
 		assertEquals(List.of(secondOwn), DocumentCalendars.named(second, name));
-		assertEquals(service.getBaseCalendars(), DocumentCalendars.choices(shared));
+		assertEquals(service.getBaseCalendars(), DocumentCalendars.choices(new Object()));
+	}
+
+	/** #4271: a resource belongs to all documents of its pool; its calendar names belong to the one that holds the pool. */
+	@Test
+	void resourceOfASharedPoolUsesTheCalendarsOfTheDocumentThatHoldsThePool() {
+		DataFactoryUndoController history = new DataFactoryUndoController();
+		ResourcePool shared = ResourcePool.createRourcePool("document-calendars", history);
+		Project sharer = project(shared), maker = Project.createProject(shared, history);
+		maker.initialize(false, false);
+		WorkingCalendar ofSharer = declared(sharer, name, 1), ofMaker = declared(maker, name, 1);
+		shared.addProject(sharer);
+		shared.addProject(maker);
+		Resource resource = shared.createScriptedResource();
+
+		for (Object target : List.of(resource, shared)) {
+			assertEquals(List.of(ofMaker), DocumentCalendars.named(target, name), "made in memory for this document");
+			assertTrue(DocumentCalendars.offers(target, ofMaker));
+			assertFalse(DocumentCalendars.offers(target, ofSharer));
+		}
+		maker.setSharedResourcePoolFile("/pools/pool.mpo");
+		sharer.setFileName("/pools/pool.mpo");
+		assertEquals(List.of(ofSharer), DocumentCalendars.named(resource, name), "the saved pool that the other one names");
+		maker.setSharedResourcePoolFile(null);
+		shared.removeProject(maker);
+		assertEquals(List.of(ofSharer), DocumentCalendars.named(resource, name), "the document that is left");
+		shared.removeProject(sharer);
+	}
+
+	@Test
+	void ambiguousNameOfAResourceKeepsTheBaseThatItHas() throws Exception {
+		DataFactoryUndoController history = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("document-calendars", history), history);
+		project.initialize(false, false);
+		WorkingCalendar one = declared(project, name, 1), two = declared(project, name, 2);
+		Resource resource = project.getResourcePool().createScriptedResource();
+		assertEquals(List.of(one, two), DocumentCalendars.named(resource, name));
+		resource.setBaseCalendar(two);
+		assertEquals(List.of(two), DocumentCalendars.named(resource, name));
 	}
 
 	@Test

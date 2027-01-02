@@ -327,6 +327,21 @@ public final class SharedResourcePoolService {
 			&& java.util.Objects.equals(canonicalFileName(sharer.getSharedResourcePoolFile()), canonicalFileName(poolProject.getFileName()));
 	}
 
+	/**
+	 * The document that holds a pool: the one that the others name as their saved pool, otherwise the one the pool was
+	 * made for. When that one is closed it is the oldest of the remaining documents. Null only without any document.
+	 */
+	public Project documentOf(ResourcePool pool) {
+		if (pool == null) return null;
+		List<Project> documents = pool.getProjects();
+		for (Project document : documents)
+			if (documents.stream().anyMatch(sharer -> sharer != document && sharer.getSharedResourcePoolFile() != null
+					&& isPoolReference(sharer, document))) return document;
+		if (pool.getUndoController() != null && pool.getUndoController().getDataFactory() instanceof Project maker
+				&& maker.getResourcePool() == pool && (documents.isEmpty() || containsIdentity(documents, maker))) return maker;
+		return documents.isEmpty() ? null : documents.getFirst();
+	}
+
 	public boolean resolve(Project candidate, Iterable<Project> openProjects) {
 		if (candidate == null || candidate.getSharedResourcePoolFile() == null || openProjects == null)
 			return false;
