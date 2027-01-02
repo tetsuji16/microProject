@@ -84,6 +84,13 @@ class PrintPreviewPaperEdgeTest {
 		SwingUtilities.invokeAndWait(() -> {
 			GraphPageable document = gantt();
 			try {
+				assertEquals(MediaSizeName.ISO_A4, ((ExtendedPageFormat) document.getPageFormat(0)).getSizeName());
+				assertEquals(PageFormat.LANDSCAPE, document.getPageFormat(0).getOrientation());
+				assertTrue(document.isScaleToSelected());
+				assertEquals(1.0, document.getScaleToSettings().getWidth());
+				assertEquals(1.0, document.getScaleToSettings().getHeight());
+				assertTrue(document.getRenderer().getParams().isLeftPartVisible());
+				assertTrue(document.getRenderer().getParams().isRightPartVisible());
 				assertEquals(2, document.getNumberOfPages(), "the table and the chart");
 				for (int number = 0; number < 2; number++) assertPaintsOnlyInsideItsView(document, number);
 			} finally {
@@ -312,12 +319,22 @@ class PrintPreviewPaperEdgeTest {
 		PrintSettings previous = PrintSettingsManager.tmpLocalSettings;
 		try {
 			PrintSettings settings = new PrintSettings();
-			settings.setPageFormat(new ExtendedPageFormat(MediaSizeName.ISO_A4,
-				ExtendedPageFormat.getDefaultMediaPrintableArea(MediaSize.getMediaSizeForName(MediaSizeName.ISO_A4))));
-			settings.setScalingSettings(new ArrayList<>(List.of(new ScaleToSettings())));
+			ExtendedPageFormat format = new ExtendedPageFormat(MediaSizeName.ISO_A4,
+				ExtendedPageFormat.getDefaultMediaPrintableArea(MediaSize.getMediaSizeForName(MediaSizeName.ISO_A4)));
+			format.setOrientation(PageFormat.LANDSCAPE);
+			settings.setPageFormat(format);
+			ScaleToSettings scale = new ScaleToSettings();
+			scale.setWidth(1.0);
+			scale.setHeight(1.0);
+			scale.setConstrainProportions(true);
+			settings.setScalingSettings(new ArrayList<>(List.of(scale)));
 			settings.setScalingIndex(0);
-			settings.setViewSettings(new ArrayList<>(List.of(new GanttSettings())));
+			GanttSettings panes = new GanttSettings();
+			panes.setSpreadSheetVisible(true);
+			panes.setGanttVisible(true);
+			settings.setViewSettings(new ArrayList<>(List.of(panes)));
 			settings.setPdfService(true);
+			settings.setEmpty(false);
 			PrintSettingsManager.tmpLocalSettings = settings;
 			return new GraphPageable(renderer, false, false, new PrintService[0], null);
 		} finally {
