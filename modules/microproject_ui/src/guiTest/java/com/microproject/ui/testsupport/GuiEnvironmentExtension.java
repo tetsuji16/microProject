@@ -151,6 +151,16 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	public void beforeEach(ExtensionContext context) throws Exception {
 		GuiDesktopSessionCoordinator.failIfEnvironmentContended();
 		cleanupDesktop("GUI fixture pre-test cleanup");
+		if ("de".equals(System.getProperty("user.language"))) {
+			Locale actual = Locale.getDefault();
+			if (!Locale.GERMANY.equals(actual) || !actual.equals(Locale.getDefault(Locale.Category.DISPLAY))
+					|| !actual.equals(Locale.getDefault(Locale.Category.FORMAT)) || GraphicsEnvironment.isHeadless())
+				throw new AssertionError("German desktop test requires de-DE for display and input: " + actual);
+			String method = context.getRequiredTestMethod().getName();
+			Path directory = Path.of(System.getProperty("microproject.gui.artifacts.dir"));
+			Files.createDirectories(directory);
+			Files.writeString(directory.resolve(method + ".locale"), actual.toLanguageTag());
+		}
 		if (Boolean.getBoolean("microproject.gui.focusedRibbonMatrix")) {
 			String configured = System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts");
 			String name = "focused-" + context.getRequiredTestClass().getSimpleName() + "-" + context.getRequiredTestMethod().getName();

@@ -342,9 +342,12 @@ public final class CriticalChainTrendViews extends JPanel {
 	private void showIncomplete() {
 		boolean show = !showingRecorded() && trend != null && trend.missing() != null;
 		String text = show ? missingText(trend.missing()) : "";
+		// A plan applied by a version that did not keep it has a baseline but no generation to replay.
+		if (!showingRecorded() && trend == null && new CriticalChainService().findBaseline(project) != null)
+			text = CcpmTrendStrings.text("note.noPlanKept");
 		incomplete.setText(text);
-		incomplete.setToolTipText(show ? text : null);
-		incomplete.setVisible(show);
+		incomplete.setToolTipText(text.isEmpty() ? null : text);
+		incomplete.setVisible(!text.isEmpty());
 	}
 
 	private static String missingText(CriticalChainReplay.Missing missing) {

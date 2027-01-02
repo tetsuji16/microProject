@@ -224,6 +224,11 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	 * write would; the paste rounding rule applies.
 	 */
 	public void validateValueAt(Object value, int row, int col) {
+		validateValueAt(value, row, col, null);
+	}
+
+	/** As above, for a value entered together with an actual start in the same row (null for none). */
+	void validateValueAt(Object value, int row, int col, Object pairedActualStart) {
 		if (isReadOnly()) return;
 		if (row < 0 || row >= getRowCount() || col <= 0 || col >= getColumnCount()) return;
 		Field field = getFieldInColumn(col);
@@ -232,7 +237,9 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		try {
 			if (field.isBoolean() && value instanceof String text)
 				value = field.parseYesNo(text);
-			field.validateValue(getObjectInRow(row), value, validationContext(true));
+			FieldContext context = validationContext(true);
+			context.setPairedActualStart(pairedActualStart);
+			field.validateValue(getObjectInRow(row), value, context);
 			TaskCommandGateway.validateResourceNames(getNodeInRow(row), field, value);
 		} catch (FieldParseException e) {
 			throw new RuntimeException(e);

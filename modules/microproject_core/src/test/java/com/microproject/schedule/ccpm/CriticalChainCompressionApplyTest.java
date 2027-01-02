@@ -123,6 +123,19 @@ class CriticalChainCompressionApplyTest {
 	}
 
 	@Test
+	void aQuarterShareOfTwelveExtractedDaysGivesAThreeDayBuffer() throws Exception {
+		chain(false, 6, 9, 6, 15);
+		var half = individual(4, 6, 4, 10);
+		var proposal = service.prepareCompression(project, null, enabled(), new DurationCompressionPlan.Options(
+			0D, half.shortenedDurationsMillis(), Set.of(), 0.25D));
+		// (6-4) + (9-6) + (6-4) + (15-10) = 12 days taken out, and a quarter of them is 3.
+		assertEquals(12L * DAY, proposal.durations().safetyExtractedMillis());
+		assertEquals(3L * DAY, proposal.durations().projectBufferMillis());
+		service.applyCompression(project, proposal);
+		assertEquals(3L * DAY, service.findBaseline(project).projectBufferMillis());
+	}
+
+	@Test
 	void resourceConflictsAreLeveledAfterShortening() throws Exception {
 		chain(true, 4, 4, 4);
 		var proposal = service.prepareCompression(project, null, enabled(),

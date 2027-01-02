@@ -41,6 +41,7 @@ public class FieldContext implements HasStartAndEnd {
 	private boolean noDirty = false;
 	private HasStartAndEnd interval = null;
 	private boolean leftAssociation = true;
+	private Object pairedActualStart;
 	private boolean round=false; //for start date when pasting from a string clipboard
 	private boolean scripting = false;
 	private boolean compact = false;
@@ -139,9 +140,19 @@ public class FieldContext implements HasStartAndEnd {
 		copy.forceValue = forceValue;
 		copy.taskSheetUpdate = taskSheetUpdate;
 		copy.earlierActualWorkConsent = earlierActualWorkConsent;
+		copy.pairedActualStart = pairedActualStart;
 		copy.durationDefaults = durationDefaults;
 		copy.durationDefaultsResolver = durationDefaultsResolver;
 		return copy;
+	}
+
+	/** The actual start entered together with the value being checked, or null; an actual finish is judged against it. */
+	public Object getPairedActualStart() {
+		return pairedActualStart;
+	}
+
+	public void setPairedActualStart(Object pairedActualStart) {
+		this.pairedActualStart = pairedActualStart;
 	}
 
 	/** A one-edit consent, bound to an exact assignment, interval and owner revision. */

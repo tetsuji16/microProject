@@ -51,6 +51,13 @@ class CcpmTaskNavigationTest {
 		assertEquals(RENAMED, TaskNavigationIdentity.lookUp(project, first.getUniqueId(), "Old").availability());
 		// Another document has no task with this id.
 		assertEquals(DELETED, TaskNavigationIdentity.lookUp(project(), first.getUniqueId(), "Same").availability());
+		// A document that has its own task of that id and name gives that one, never this document's.
+		var elsewhere = project();
+		var twin = task(elsewhere, "Same");
+		twin.setUniqueId(first.getUniqueId());
+		assertSame(twin, TaskNavigationIdentity.lookUp(elsewhere, first.getUniqueId(), "Same").task());
+		assertSame(twin, TaskNavigationIdentity.resolve(elsewhere, first.getUniqueId()));
+		assertSame(first, TaskNavigationIdentity.resolve(project, first.getUniqueId()));
 
 		long id = first.getUniqueId();
 		long other = second.getUniqueId();

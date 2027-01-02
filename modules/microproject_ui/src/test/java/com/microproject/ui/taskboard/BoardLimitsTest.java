@@ -30,6 +30,7 @@ import com.microproject.model.task.Task;
 import com.microproject.schedule.ccpm.CriticalChainDailyWorkService;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** WIP limits, card advice and the delay trial of the task board (#4069). */
@@ -140,9 +141,11 @@ class BoardLimitsTest {
 
 		var trial = edt(() -> BoardLimits.tryDelay(project, chain.getLast(), 1));
 
+		// Three 8 h tasks in series from Mon 2030-06-03 end Wed 06-05 17:00; one more day ends Thu 06-06.
+		assertEquals(Instant.parse("2030-06-05T17:00:00Z").toEpochMilli(), finish);
 		assertEquals(finish, trial.finish());
+		assertEquals(Instant.parse("2030-06-06T17:00:00Z").toEpochMilli(), trial.trialFinish());
 		assertEquals(8L * HOUR, trial.movedMillis());
-		assertTrue(trial.trialFinish() > finish);
 		assertNull(trial.buffer(), "no applied plan, no buffer effect");
 		assertEquals(plan, plan());
 		assertEquals(finish, project.getEnd());
@@ -151,9 +154,41 @@ class BoardLimitsTest {
 		assertFalse(project.getUndoController().canUndo());
 		TaskBoard board = board();
 		String report = edt(() -> board.delayReport(203L, 1));
-		assertTrue(report.startsWith(TaskBoard.limitText("delayNothing")), report);
+		assertEquals(report("delayNoBuffer"), report);
 		assertThrows(IllegalArgumentException.class, () -> BoardLimits.tryDelay(project, chain.getLast(), 0));
 		assertThrows(IllegalArgumentException.class, () -> BoardLimits.tryDelay(project, chain.getLast(), 1000));
+	}
+
+	@Test
+	void oneDayDelayConsumesEightHoursOfTheAppliedProjectBuffer() throws Exception {
+		var service = new CriticalChainService();
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(true);
+		edt(() -> { service.apply(project, null, settings); return null; });
+		project.setStatusDate(MONDAY);
+		quiet();
+		List<String> plan = plan();
+
+		var trial = edt(() -> BoardLimits.tryDelay(project, chain.getLast(), 1));
+
+		// The buffer is half of the 24 h chain. The finish one day late uses 8 of its 12 h.
+		assertEquals(new BoardLimits.ProjectBuffer(12L * HOUR, 0L, 12L * HOUR), trial.buffer());
+		assertEquals(new BoardLimits.ProjectBuffer(12L * HOUR, 8L * HOUR, 4L * HOUR), trial.trialBuffer());
+		TaskBoard board = board();
+		// 8 / 12 = 66.7 %, shown as 67 %.
+		assertEquals(report("delayBuffer", UsabilityStrings.ccpmDuration(12L * HOUR),
+				UsabilityStrings.ccpmDuration(4L * HOUR), "0%", "67%"), edt(() -> board.delayReport(203L, 1)));
+		assertEquals(plan, plan());
+		assertFalse(project.needsSaving());
+		assertFalse(project.getUndoController().canUndo());
+	}
+
+	/** The whole report of a one day delay of the last step, with the given buffer line. */
+	private static String report(String bufferKey, Object... buffer) {
+		return TaskBoard.limitText("delayNothing") + "\n\n"
+				+ TaskBoard.limitText("delayCase", "Step 3", "1") + "\n"
+				+ TaskBoard.limitText("delayFinish", "2030-06-05", "2030-06-06", UsabilityStrings.ccpmDuration(8L * HOUR))
+				+ "\n" + TaskBoard.limitText(bufferKey, buffer);
 	}
 
 	@Test
