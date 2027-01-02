@@ -1,0 +1,67 @@
+name: QA only Team Planner identity supplement
+on:
+  push:
+    branches: ['qa/4299-supplement-6d7721cc']
+    paths: ['.github/workflows/qa-4299-supplement.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '6d7721cc0e4ffc3aec90ad4594e79ca5b9c480f4'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact head - three locale contracts, real fixtures and Canvas events
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '6d7721cc0e4ffc3aec90ad4594e79ca5b9c480f4'
+          git rev-parse HEAD^{tree}
+          cat >/tmp/locale.init.gradle <<'GRADLE'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                systemProperty "user.language", System.getProperty("qa.language")
+                systemProperty "user.country", System.getProperty("qa.country")
+              }
+            }
+          }
+          GRADLE
+          for pair in en:US ja:JP de:DE; do
+            lang=${pair%:*}; country=${pair#*:}
+            status=0
+            bash gradlew --init-script /tmp/locale.init.gradle -Dqa.language=$lang -Dqa.country=$country :microproject_core:test --tests '*TeamPlannerPlaceholderIdentityTest' --tests '*TeamPlannerServiceTest' --tests '*ResourceLevelingServiceTest' --tests '*SheetTextStylesTest' :microproject_exchange:test --tests '*MpoHistoricalFixtureTest.savedPlaceholderIdentityDoesNotEraseAmbiguousHistoricalRows' :microproject_ui:test --tests '*TeamPlannerCanvasTest' --tests '*ResourceGraphDataTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa-$lang.log 2>&1 || status=$?
+            tail -n 40 /tmp/qa-$lang.log
+            grep 'Gradle Test Executor' /tmp/qa-$lang.log | grep -- "-Duser.language=$lang" | grep -- "-Duser.country=$country" | head -n 3 || true
+            export QA_EXIT=$status QA_LANG=$lang QA_COUNTRY=$country
+            python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          lang=os.environ['QA_LANG']; country=os.environ['QA_COUNTRY']
+          log=pathlib.Path('/tmp/qa-'+lang+'.log').read_text()
+          assert '-Duser.language='+lang in log and '-Duser.country='+country in log, 'test JVM locale not established'
+          expected={'TeamPlannerPlaceholderIdentityTest','TeamPlannerServiceTest','ResourceLevelingServiceTest','SheetTextStylesTest','MpoHistoricalFixtureTest','TeamPlannerCanvasTest','ResourceGraphDataTest'}
+          paths=[]
+          for module in ('core','exchange','ui'):
+              paths.extend(pathlib.Path('modules/microproject_'+module+'/build/test-results/test').glob('TEST-*.xml'))
+          counts={}
+          for path in paths:
+              root=ET.parse(path).getroot()
+              name=root.attrib['name'].split('.')[-1]
+              counts[name]={k:int(root.attrib.get(k,0)) for k in ['tests','failures','errors','skipped']}
+              print(lang,name,counts[name])
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'), (fail.text or '')[:1000])
+          assert set(counts)==expected,(set(counts),expected)
+          assert counts['MpoHistoricalFixtureTest']['tests']==3
+          assert all(c['tests']>0 and not c['failures'] and not c['errors'] and not c['skipped'] for c in counts.values()), counts
+          assert int(os.environ['QA_EXIT'])==0
+          PY
+          done
