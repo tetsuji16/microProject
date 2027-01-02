@@ -24,8 +24,6 @@
 package com.microproject.model.task;
 
 import java.util.ArrayList;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +35,11 @@ import com.microproject.util.FilePathUtils;
 
 public class ExternalTaskManager {
 	private final List<Task> externalTasks = new ArrayList<>();
-	private final List<Resolution> resolutions = new ArrayList<>();
-	private final Deque<Integer> resolutionTransactions = new ArrayDeque<>();
-	private record Resolution(Task placeholder, int index, Runnable rollback) { }
+	private int retainedResolutions;
+
+	void retainResolution() { retainedResolutions++; }
+	void releaseResolution() { retainedResolutions--; }
+	int retainedResolutionCount() { return retainedResolutions; }
 	
 	public void add(Task task) {
 		externalTasks.add(task);
@@ -51,29 +51,39 @@ public class ExternalTaskManager {
 	 * names, so it cannot open a project automatically (reviewed for #1879).
 	 */
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
+		handleExternalTasks(project, opening, saving, null, null);
+	}
+
+	void handleExternalTasks(Project project, boolean opening, boolean saving,
+			ExternalTaskResolutionBatch batch, Project owner) {
 		Iterator<Task> i = externalTasks.iterator();
-		Portfolio portfolio = ProjectFactory.getInstance().getPortfolio();
 		while (i.hasNext()) {
 			Task externalTask = i.next();
-			
 			if (externalTask.getProjectId() == project.getUniqueId()
 					|| FilePathUtils.sameFileIdentity(externalTask.getExternalProjectFile(), project.getFileName())) {
 				Task realTask = project.findByUniqueId(externalTask.getUniqueId());
-				if (realTask == null) {
-					// The external task can refer to a task UID that was removed or
-					// remapped in the target project. Keep the unresolved placeholder;
-					// never dereference null during a project-open broadcast.
-					continue;
-				}
-				int index = externalTasks.indexOf(externalTask);
-				Runnable rollback = treatOpenedTask(externalTask,realTask,opening);
+				if (realTask == null) continue; // missing or remapped task: keep the unresolved placeholder
 				if (opening) {
-					if (!resolutionTransactions.isEmpty())
-						resolutions.add(new Resolution(externalTask, index, rollback));
+					var affected = batch == null ? null : batch.capture(owner, externalTask, realTask);
+					int index = 0;
+					while (externalTasks.get(index) != externalTask) index++;
+					Runnable inverse = DependencyService.getInstance().resolveExternalTaskAndRemovePlaceholder(externalTask, realTask, this,
+						batch == null ? null : restore -> batch.noteRestoreFailure(affected, restore));
+					// Retain the graph receipt before the next potentially fallible step changes a schedule or registration.
+					if (batch != null) batch.record(this, owner, externalTask, index, inverse, affected);
+					externalTask.setExternal(false);
+					realTask.invalidateSchedules();
+					realTask.markAllDependentTasksAsNeedingRecalculation(true);
 					i.remove();
-				}
+				} else externalTask.setExternal(true);
 			}
 		}
+	}
+
+	void restoreRegistration(Task placeholder, int index) {
+		placeholder.setExternal(true);
+		if (externalTasks.stream().noneMatch(task -> task == placeholder))
+			externalTasks.add(Math.min(index, externalTasks.size()), placeholder);
 	}
 
 	/** Captures close-relevant task references without resolving file identities. */
@@ -111,53 +121,5 @@ public class ExternalTaskManager {
 			placeholder.setExternal(true);
 		}
 	}
-
-	private Runnable treatOpenedTask(Task externalTask, Task realTask, boolean opening) {
-		if (opening) {
-			Runnable rollback = DependencyService.getInstance().resolveExternalTaskAndRemovePlaceholder(externalTask, realTask, this);
-			externalTask.setExternal(false);
-			realTask.invalidateSchedules();
-			realTask.markAllDependentTasksAsNeedingRecalculation(true);
-			return rollback;
-		} else {
-			externalTask.setExternal(true);
-			return () -> externalTask.setExternal(false);
-		}
-	}
-
-	int beginResolutionTransaction() {
-		int checkpoint = resolutions.size();
-		resolutionTransactions.push(checkpoint);
-		return checkpoint;
-	}
-	void commitResolutionTransaction(int checkpoint) {
-		finishResolutionTransaction(checkpoint);
-		if (resolutionTransactions.isEmpty()) resolutions.clear();
-	}
-	void rollbackResolutionTransaction(int checkpoint) {
-		finishResolutionTransaction(checkpoint);
-		Throwable failure = null;
-		for (int i = resolutions.size() - 1; i >= checkpoint; i--) {
-			Resolution resolution = resolutions.remove(i);
-			try { resolution.rollback().run(); }
-			catch (RuntimeException | Error rollbackFailure) {
-				if (failure == null) failure = rollbackFailure; else failure.addSuppressed(rollbackFailure);
-			}
-			try {
-				resolution.placeholder().setExternal(true);
-				externalTasks.add(Math.min(resolution.index(), externalTasks.size()), resolution.placeholder());
-			} catch (RuntimeException | Error restoreFailure) {
-				if (failure == null) failure = restoreFailure; else failure.addSuppressed(restoreFailure);
-			}
-		}
-		if (failure instanceof Error error) throw error;
-		if (failure instanceof RuntimeException runtime) throw runtime;
-	}
-	private void finishResolutionTransaction(int checkpoint) {
-		if (resolutionTransactions.isEmpty() || resolutionTransactions.peek() != checkpoint)
-			throw new IllegalStateException("External task resolution transactions must finish in LIFO order");
-		resolutionTransactions.pop();
-	}
-	int retainedResolutionCount() { return resolutions.size(); }
 
 }
