@@ -131,11 +131,9 @@ class UsageActualStartAdmissionTest {
 			assertThrows(RuntimeException.class, () -> model.validateValueAt(new Date(MON + 8 * HOUR), row, column));
 			var accepted = state(a);
 			assertReopens(project, resource.getName(), material, accepted);
-			if (units > 0) {
-				// Recorded undo values are not new user input. Exact Undo restoration is #4118.
-				undo.undo(); assertTrue(undo.canRedo());
-				undo.redo(); assertEquals(accepted, state(a));
-			}
+			undo.undo(); assertEquals(expected, state(a)); // #4118
+			assertTrue(undo.canRedo());
+			undo.redo(); assertEquals(accepted, state(a));
 		} finally { sheet.cleanUp(); cache.close(); reference.close(); project.dispose(); }
 	}
 

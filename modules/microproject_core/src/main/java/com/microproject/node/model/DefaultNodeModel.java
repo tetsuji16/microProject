@@ -1208,6 +1208,19 @@ public class DefaultNodeModel implements NodeModel {
 			entry.post(project, eventSource);
 			return;
 		}
+		// A date of an assignment also changes its delay, its progress and the dates of the task (#4118).
+		if (isUndo(actionType) && undoSupport != null && !FieldContext.isParseOnly(context)
+				&& ScheduleEdit.needsAssignmentSnapshot(field.getId())
+				&& node != null && node.getImpl() instanceof Assignment assignment
+				&& assignment.getTask() instanceof NormalTask task
+				&& task.getProject() != null && task.getProject().getTasks().contains(task)) {
+			Object oldValue = field.getValue(node, this, context);
+			var entry = ScheduleEdit.beginTaskEntry(task.getProject(), java.util.List.of(task));
+			field.setValue(node, this, eventSource, value, context);
+			postEdit(ModelFieldEdit.withStates(this, field, node, eventSource, value, oldValue, context,
+				entry.toEdit(task.getProject(), eventSource)));
+			return;
+		}
 		// Resource entry history is identity-owned by assignment edits and allocation snapshots.
 		// Replaying historical display text after a rename or ambiguous lookup is unsafe.
 		if (isUndo(actionType) && undoSupport != null && !FieldContext.isParseOnly(context)

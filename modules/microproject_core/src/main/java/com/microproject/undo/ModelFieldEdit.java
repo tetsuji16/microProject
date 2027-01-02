@@ -26,6 +26,7 @@ package com.microproject.undo;
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
+import javax.swing.undo.UndoableEdit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -114,6 +115,33 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 			: new LegacyRateFieldEdit(model, field, node, source, value, oldValue, context, repair);
 	}
 
+	/**
+	 * An entry that changes more than the value of its field. Undo and Redo bring back the states before and after it,
+	 * under the same ownership checks as any other field edit.
+	 */
+	public static ModelFieldEdit withStates(NodeModel model, Field field, Node node, Object source,
+			Object value, Object oldValue, FieldContext context, UndoableEdit states) {
+		return new StateFieldEdit(model, field, node, source, value, oldValue, context, states);
+	}
+
+	private static final class StateFieldEdit extends ModelFieldEdit {
+		private static final long serialVersionUID = 1L;
+		private final UndoableEdit states;
+
+		private StateFieldEdit(NodeModel model, Field field, Node node, Object source,
+				Object value, Object oldValue, FieldContext context, UndoableEdit states) {
+			super(model, field, node, source, value, oldValue, context);
+			this.states = java.util.Objects.requireNonNull(states);
+		}
+
+		@Override protected void replay(boolean undo) {
+			if (undo) states.undo();
+			else states.redo();
+			// The states carry the saved marks of their time, but the document can have been saved since.
+			if (node.getImpl() instanceof Assignment assignment) assignment.setDirty(true);
+		}
+	}
+
 	private static final class LegacyRateFieldEdit extends ModelFieldEdit implements EditSupport.ReplayPreflight {
 		private static final long serialVersionUID = 1L;
 		private final transient CostRate.LegacyRateRepair repair;
@@ -199,6 +227,9 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		
 		
 	}
+	protected void replay(boolean undo) throws FieldParseException {
+		model.setFieldValue(field,node,source,undo ? oldValue : value,context,NodeModel.EVENT);
+	}
 	public void redo() throws CannotRedoException {
 		if (!permitsResourceFieldReplay()) throw new CannotRedoException();
 		if (legacyRateRepair != null) {
@@ -214,7 +245,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		}
 		super.redo();
 		try {
-			model.setFieldValue(field,node,source,value,context,NodeModel.EVENT);
+			replay(false);
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to redo model field edit", e);
 			// The history must not move past a step that could not be applied (#3357).
@@ -238,7 +269,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		}
 		super.undo();
 		try {
-			model.setFieldValue(field,node,source,oldValue,context,NodeModel.EVENT);
+			replay(true);
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to undo model field edit", e);
 			// The history must not move past a step that could not be applied (#3357).

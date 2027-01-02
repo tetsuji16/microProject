@@ -149,7 +149,15 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		return fieldId != null && DERIVING_FIELD_IDS.contains(fieldId); // Set.of refuses null
 	}
 
-	/** Captures the tasks of an entry for which {@link #needsTaskSnapshot} holds, before it is made. */
+	/** The same for the dates of an assignment: they are offsets in the task and not values of their own (#4118). */
+	private static final java.util.Set<String> DERIVING_ASSIGNMENT_FIELD_IDS = java.util.Set.of("Field.start",
+		"Field.actualStart", "Field.actualFinish");
+
+	public static boolean needsAssignmentSnapshot(String fieldId) {
+		return fieldId != null && DERIVING_ASSIGNMENT_FIELD_IDS.contains(fieldId);
+	}
+
+	/** Captures the tasks of an entry that needs a snapshot, before it is made. */
 	public static TaskEntry beginTaskEntry(Project project, java.util.Collection<? extends Task> tasks) {
 		return new TaskEntry(ProjectTaskSnapshot.captureTasks(project, tasks), generations(tasks), List.copyOf(tasks));
 	}
@@ -164,6 +172,11 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	public record TaskEntry(ProjectTaskSnapshot before, Map<Task, Integer> calculationStates, List<Task> tasks) {
 		public void post(Project project, Object source) {
 			postProjectSnapshotEdit(project, before, calculationStates, generations(tasks), source, false, tasks);
+		}
+
+		/** The accepted entry as an edit for a history step that has an owner of its own. */
+		public javax.swing.undo.UndoableEdit toEdit(Project project, Object source) {
+			return new ProjectTaskSnapshotEdit(project, before, calculationStates, generations(tasks), source, false, tasks);
 		}
 	}
 
