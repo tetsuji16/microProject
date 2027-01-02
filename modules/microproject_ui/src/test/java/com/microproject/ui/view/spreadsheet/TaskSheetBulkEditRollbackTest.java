@@ -316,6 +316,35 @@ class TaskSheetBulkEditRollbackTest {
 		assertEquals(pasted, values(project));
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void localizedBooleanLabelsAndTrailingBlankKeepTheMultiCellPasteContract(boolean menuPaste) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, 0);
+		SpreadSheet sheet = createSheet(project, "localized-boolean", List.of("Field.id", "Field.name", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		undo.clear(); makeClean(project);
+		var before = values(project);
+		String yes = com.microproject.field.BooleanText.label("Field.complete", true);
+		String no = com.microproject.field.BooleanText.label("Field.complete", false);
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				int[] rows = {rowOf(sheet, tasks.get(1)), rowOf(sheet, tasks.get(2)), rowOf(sheet, tasks.get(3))};
+				select(sheet, rows, column(sheet, "Field.name"), column(sheet, "Field.complete"));
+				assertTrue(paste(sheet, "B2\t" + yes + "\nC2\t" + no + "\nD2\t", menuPaste));
+			});
+			assertEquals(List.of(), alerts.errors);
+		}
+		assertEquals(List.of("A", "B2", "C2", "D2"), tasks.stream().map(NormalTask::getName).toList());
+		assertEquals(List.of(1D, 1D, 0D, 0D), tasks.stream().map(NormalTask::getPercentComplete).toList());
+		var after = values(project);
+		undo.undo();
+		assertEquals(before, values(project));
+		assertFalse(undo.canUndo());
+		undo.redo();
+		assertEquals(after, values(project));
+	}
+
 	@Test
 	void theSheetRendersTheRestoredNameWhileTheRecoveryWarningIsOpen() throws Exception {
 		Project project = createSimpleProject(new DataFactoryUndoController());

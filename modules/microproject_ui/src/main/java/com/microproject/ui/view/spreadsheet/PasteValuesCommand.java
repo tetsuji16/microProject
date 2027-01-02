@@ -200,13 +200,24 @@ public final class PasteValuesCommand {
 				logFailure(target, e);
 				// Model validation wraps FieldParseException for the table API. Keep
 				// its localized reason, not a Java exception class name or internal failure.
-				if (refusal == null && e.getCause() instanceof com.microproject.field.FieldParseException reason)
-					refusal = reason;
+				if (refusal == null)
+					refusal = localizedFieldRefusal(e);
 				ok = false;
 			}
 		}
 		if (refusal != null) host.refused(refusal);
 		return ok;
+	}
+
+	/** Only a model field's own localized reason, never an internal wrapper/parse exception. */
+	static com.microproject.field.FieldParseException localizedFieldRefusal(Throwable failure) {
+		var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+		for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
+			if (cause instanceof com.microproject.field.FieldParseException reason && reason.getCause() == null
+					&& reason.getMessage() != null && !reason.getMessage().isBlank())
+				return reason;
+		}
+		return null;
 	}
 
 	private static boolean isActualFinish(Target target) {
