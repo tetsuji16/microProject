@@ -628,6 +628,30 @@ public final class TaskSchedule implements Cloneable {
 		return false;
 	}
 
+	/** An automatic, unstarted ASAP task with working time to schedule and no predecessor. */
+	private static boolean startsWithTheProject(Task task) {
+		return !task.isWbsParent() && !task.isExternal() && !task.isSubproject() && task.getActualStart() == 0L
+			&& task.getConstraintTypeKind() == ConstraintType.Kind.ASAP && task.getPredecessorList().isEmpty()
+			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration());
+	}
+
+	/**
+	 * A project may start outside working hours, but its tasks begin when somebody can first work (#4106). A start
+	 * inside the working time of the task stays, whatever the calendars of its resources.
+	 */
+	private long firstWorkingStart(long begin) {
+		long opening = task.getEffectiveWorkCalendar().add(begin, 0, false);
+		if (opening <= begin)
+			return begin;
+		if (!(task instanceof NormalTask normal) || !normal.hasRealAssignments())
+			return opening;
+		long first = Long.MAX_VALUE;
+		for (Association association : normal.getAssignments())
+			first = Math.min(first, ((com.microproject.model.assignment.Assignment) association)
+				.getEffectiveWorkCalendar().add(begin, 0, false));
+		return Math.max(begin, first);
+	}
+
 	private void calcStartAndFinish(CalculationContext context) {
 		if (isResolvedIntervalSource(context)) {
 			TaskSchedule resolved = task.getCurrentSchedule();
@@ -760,6 +784,8 @@ public final class TaskSchedule implements Cloneable {
 		if (context.forward && begin != 0 && task.getActualStart() == 0 && !task.getPredecessorList().isEmpty()
 			&& Duration.millis(task.getRawDuration()) > 0 && !Duration.isElapsed(task.getRawDuration()))
 			begin = task.getEffectiveWorkCalendar().add(begin, 0, useSooner);
+		else if (context.forward && begin > 0L && startsWithTheProject(task))
+			begin = firstWorkingStart(begin);
 		
 		long remainingBegin = begin;
 		

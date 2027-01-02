@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
 
@@ -50,11 +50,12 @@ class EarnedValueProjectValuesTest {
 	/** Three working days have elapsed at the status date: Monday, Tuesday and Wednesday. */
 	private static final long ELAPSED_HOURS = 3L * DAY / HOUR_MILLIS;
 	/**
-	 * Monday 2026-11-16 08:00 JST. A fixed week keeps the fixture independent of the run date;
+	 * Monday 2026-11-16 08:00 as the model stores it, read in GMT. A status date counts to the end of its day.
+	 * A fixed week keeps the fixture independent of the run date;
 	 * {@link Project#initialize} would otherwise derive the schedule from the current clock.
 	 */
 	private static final long START = LocalDateTime.of(2026, 11, 16, 8, 0)
-		.atZone(ZoneId.of("Asia/Tokyo")).toInstant().toEpochMilli();
+		.toInstant(ZoneOffset.UTC).toEpochMilli();
 
 	@Test
 	void statusDateOnlyRestrictsBudgetedWorkWithinTheScheduledRange() {
@@ -106,7 +107,7 @@ class EarnedValueProjectValuesTest {
 
 		// Three working days in, the plan has spent three days of the baseline, the resource has
 		// reported three days of work, and the efficiency (80 h baseline ÷ 160 h work) earns half.
-		project.setStatusDate(task.getStart() + 3L * CALENDAR_DAY);
+		project.setStatusDate(task.getStart() + 2L * CALENDAR_DAY);
 		double bcwsMid = task.getBcws(null);
 		double bcwpMid = task.getBcwp(null);
 		double acwpMid = task.getAcwp(null);
@@ -130,7 +131,7 @@ class EarnedValueProjectValuesTest {
 		assertEquals(0.25D, task.getSpi(null), 1.0e-9D, "the work doubled but the baseline did not");
 
 		// The indicators are derived state, so an MPO round trip must reproduce them exactly.
-		project.setStatusDate(task.getStart() + 3L * CALENDAR_DAY);
+		project.setStatusDate(task.getStart() + 2L * CALENDAR_DAY);
 		Project reloaded = saveAndReload(project);
 		NormalTask reloadedTask = taskNamed(reloaded, "EVM known values");
 		assertEquals(project.getStatusDate(), reloaded.getStatusDate(), "the status date survives the round trip");
@@ -161,7 +162,7 @@ class EarnedValueProjectValuesTest {
 		Assignment assignment = assign(task, 10L * DAY);
 		assignment.setActualWork(5L * DAY, null);
 		// A status date is set so the zeros below cannot come from a missing status date.
-		project.setStatusDate(task.getStart() + 3L * CALENDAR_DAY);
+		project.setStatusDate(task.getStart() + 2L * CALENDAR_DAY);
 
 		assertCost(0.0D, task.getBac(null), "a task without a baseline has no budget at completion");
 		assertCost(0.0D, task.getBcws(null), "nothing was scheduled without a baseline");

@@ -103,20 +103,15 @@ class TaskEntryPointParityTest {
 
 	/** Four tasks A, B, C and Hidden; the filter shows A, B, C and the name this test types. */
 	private static Fixture createFixture(View view, String sheetId, String typedName) {
-		return createFixture(view, sheetId, typedName, false);
+		return createFixture(view, sheetId, typedName, null);
 	}
 
-	private static Fixture createFixture(View view, String sheetId, String typedName, boolean alignYearlessReference) {
+	private static Fixture createFixture(View view, String sheetId, String typedName, java.time.LocalDateTime projectStart) {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("entry-parity", undo), undo);
 		project.initialize(false, false);
-		if (alignYearlessReference) {
-			// Only the yearless parity cases compare a no-reference entry point with
-			// paste's intentional preceding-row reference. Give their tasks the same
-			// civil year on a normal workday, without changing other fixtures.
-			long start = java.time.LocalDate.of(java.time.LocalDate.now().getYear(), 6, 1)
-				.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
-				.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		if (projectStart != null) {
+			long start = projectStart.toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
 			project.setStart(start);
 			project.setStartConstraint(start);
 		}
@@ -245,11 +240,21 @@ class TaskEntryPointParityTest {
 
 	/** Types the text into the task shown at view row 1 through one entry point; returns every task's stored values. */
 	private static Outcome enter(Entry entry, View view, String fieldId, String text) throws Exception {
+		return enter(entry, view, fieldId, text, null);
+	}
+
+	private static Outcome enter(Entry entry, View view, String fieldId, String text, java.time.LocalDateTime projectStart)
+			throws Exception {
 		var setup = new AtomicReference<Fixture>();
 		boolean alignYearlessReference = ("Field.start".equals(fieldId) || "Field.finish".equals(fieldId))
 			&& com.microproject.util.YearlessDateInputParser.needsReferenceDate(text);
-		run(() -> setup.set(createFixture(view, sheetFor(fieldId), fieldId.equals("Field.name") ? text : "", alignYearlessReference)));
+		// Only the yearless parity cases compare a no-reference entry point with
+		// paste's intentional preceding-row reference. Give their tasks the same
+		// civil year on a normal workday, without changing other fixtures.
+		var start = projectStart != null || !alignYearlessReference ? projectStart : firstMondayOfJune().atTime(8, 0);
+		run(() -> setup.set(createFixture(view, sheetFor(fieldId), fieldId.equals("Field.name") ? text : "", start)));
 		Fixture fixture = setup.get();
+		if (projectStart != null) run(fixture.project()::recalculate);
 		Field field = field(fieldId);
 		var failure = new AtomicReference<Throwable>();
 		var chosenIndex = new AtomicReference<Integer>();
@@ -300,6 +305,11 @@ class TaskEntryPointParityTest {
 		assertNull(failure.get(), () -> entry + " must not throw: " + failure.get());
 		return new Outcome(fixture.tasks().stream().map(TaskEntryPointParityTest::stored).toList(), chosenIndex.get(),
 			sourceIndex.get(), before.get());
+	}
+
+	private static java.time.LocalDate firstMondayOfJune() {
+		return java.time.LocalDate.of(java.time.LocalDate.now().getYear(), 6, 1)
+			.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
 	}
 
 	/** Reads every cell as the placeholder text, so the replace command has text to replace. */
@@ -394,5 +404,48 @@ class TaskEntryPointParityTest {
 				assertEquals(viaCell.tasks().get(i), via.tasks().get(i), entry + " must " + what);
 			}
 		}
+	}
+
+	/**
+	 * #4106: with a project that starts at midnight, the start of a task is 08:00 before the edit already, so every
+	 * entry point begins from the same date, and Undo and Redo restore it.
+	 */
+	@ParameterizedTest(name = "field={0}, text={1}")
+	@org.junit.jupiter.params.provider.CsvSource({"Field.percentComplete, 50", "Field.duration, 3d", "Field.remainingDuration, 2d",
+		"Field.name, Alpha"})
+	void everyEntryPointStartsAtTheWorkingTimeAfterANonworkingProjectStart(String fieldId, String text) throws Exception {
+		var midnight = firstMondayOfJune().atStartOfDay();
+		String start = "date:" + midnight.plusHours(8).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		List<Object> viaCell = null;
+		for (Entry entry : Entry.values()) {
+			Outcome via = enter(entry, View.PLAIN, fieldId, text, midnight);
+			assertEquals(start, via.chosenBefore().getFirst(), entry + ": before the edit");
+			List<Object> chosen = via.tasks().get(via.chosen());
+			assertEquals(start, chosen.getFirst(), entry + ": after the edit");
+			if (viaCell == null) viaCell = chosen;
+			assertEquals(viaCell, chosen, entry + " must store what the sheet cell stores");
+		}
+	}
+
+	@org.junit.jupiter.api.Test void undoAndRedoOfProgressKeepTheWorkingStartAfterANonworkingProjectStart() throws Exception {
+		run(() -> {
+			var midnight = firstMondayOfJune().atStartOfDay();
+			long start = midnight.plusHours(8).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+			Fixture f = createFixture(View.PLAIN, sheetFor("Field.percentComplete"), "", midnight);
+			f.project().recalculate();
+			NormalTask task = f.tasks().get(1);
+			List<Object> before = stored(task);
+			((SpreadSheetModel) f.sheet().getModel()).setValueAt("50", f.sheet().convertRowIndexToModel(viewRowOf(f, task)),
+				f.sheet().convertColumnIndexToModel(viewColumnOf(f, field("Field.percentComplete"))));
+			List<Object> after = stored(task);
+			assertNotEquals(before, after);
+			assertEquals(start, task.getActualStart());
+			f.project().getUndoController().undo();
+			assertEquals(before, stored(task));
+			assertEquals(start, task.getStart());
+			f.project().getUndoController().redo();
+			assertEquals(after, stored(task));
+			assertEquals(start, task.getActualStart());
+		});
 	}
 }

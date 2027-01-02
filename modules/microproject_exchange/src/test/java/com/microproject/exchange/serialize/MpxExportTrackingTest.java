@@ -104,8 +104,9 @@ class MpxExportTrackingTest {
 		ProjectFile source = new ProjectFile();
 		source.addDefaultBaseCalendar();
 		source.getProjectProperties().setMinutesPerDay(Integer.valueOf(480));
-		java.util.Date currentStart = java.util.Date.from(java.time.Instant.parse("2026-10-12T08:00:00Z"));
-		java.util.Date currentFinish = java.util.Date.from(java.time.Instant.parse("2026-10-13T17:00:00Z"));
+		// The file states 08:00 and 17:00 in every host time zone.
+		java.util.Date currentStart = mspdiDateAtModelTime("2026-10-12T08:00:00Z");
+		java.util.Date currentFinish = mspdiDateAtModelTime("2026-10-13T17:00:00Z");
 		org.mpxj.Task task = source.addTask();
 		task.setName("Baseline contract");
 		task.setUniqueID(1);
