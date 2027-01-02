@@ -153,11 +153,11 @@ public final class MenuRibbonCommandSource implements RibbonCommandSource {
 		CommandBinding binding = bindingsById.computeIfAbsent(commandId, ignored -> new CommandBinding(commandId));
 		Action command = UiButtonDiagnostics.unwrapAction(buttonAction);
 		// A transient popup may be created from a registered button that already
-		// carries this source's dispatcher.  Never install that dispatcher as its
-		// own legacy command: doing so makes the popup click recurse and appear to
-		// do nothing.
-		if (binding.isDispatchAction(buttonAction, command))
-			command = binding.command;
+		// carries this source's dispatcher, of this command or of another one that
+		// shares its Action.  Never install a dispatcher as the legacy command: two
+		// commands then forward to each other without end.
+		if (command instanceof CommandBinding.RibbonDispatchAction dispatcher)
+			command = dispatcher.command();
 		if (command == null) throw new IllegalStateException("Ribbon command has no Action: " + commandId);
 		binding.setCommand(command);
 		return binding.dispatchAction;
@@ -235,11 +235,6 @@ public final class MenuRibbonCommandSource implements RibbonCommandSource {
 			this.dispatchAction = UiButtonDiagnostics.wrapAction(commandId, new RibbonDispatchAction());
 		}
 
-		private boolean isDispatchAction(Action candidate, Action unwrappedCandidate) {
-			return candidate == dispatchAction
-				|| unwrappedCandidate == UiButtonDiagnostics.unwrapAction(dispatchAction);
-		}
-
 		private void setCommand(Action next) {
 			if (command == next) return;
 			if (command != null && enabledListener != null)
@@ -288,6 +283,7 @@ public final class MenuRibbonCommandSource implements RibbonCommandSource {
 
 		private final class RibbonDispatchAction extends AbstractAction {
 			private static final long serialVersionUID = 1L;
+			private Action command() { return command; }
 			@Override public void actionPerformed(ActionEvent event) {
 				dispatch(new RibbonCommandInvocation(commandId,
 					RibbonCommandInvocation.Origin.RIBBON_BUTTON, event == null ? null : event.getSource()));

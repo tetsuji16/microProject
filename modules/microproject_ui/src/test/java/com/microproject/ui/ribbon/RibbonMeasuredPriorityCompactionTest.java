@@ -11,11 +11,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Font;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
@@ -23,18 +29,23 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.formdev.flatlaf.FlatLightLaf;
 import com.formdev.flatlaf.util.UIScale;
+import com.microproject.ribbon.RibbonCommandSource;
 import com.microproject.ui.menu.ExtToolBarFactory;
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuRibbonCommandSource;
 import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.theme.ThemeManager;
 
 /** Measured task ribbon layout, not a substitute for physical gallery acceptance. */
 class RibbonMeasuredPriorityCompactionTest {
@@ -112,6 +123,90 @@ class RibbonMeasuredPriorityCompactionTest {
 					assertEquals(reservedHeight, ribbon.getPreferredSize().height,
 						() -> language + " selecting " + tab + " must keep the measured ribbon height" + describe(ribbon));
 				}
+			} finally {
+				try { UIManager.setLookAndFeel(previousLaf); }
+				catch (Exception failure) { throw new AssertionError("restore test look and feel", failure); }
+			}
+		});
+	}
+
+	/**
+	 * Issue #4166: with a font whose lines are higher than the standard large button, some tabs are taller than
+	 * the first one. The height must already be there before such a tab, or a contextual tab, is shown.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "en, Noto Sans JP, 13", "ja, Noto Sans JP, 13", "en, Dialog, 18", "ja, Dialog, 18", "en, Serif, 20", "ja, Serif, 20" })
+	void tabSwitchingKeepsTheRibbonHeightWithATallFontAtEveryWidth(String language, String family, int size) throws Exception {
+		boolean wasDark = ThemeManager.isDark();
+		ThemeManager.applyTheme(false);
+		var keys = List.of("defaultFont", "Label.font", "Button.font", "CheckBox.font", "RadioButton.font",
+			"ToggleButton.font", "ComboBox.font", "TextField.font", "Spinner.font");
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				keys.forEach(key -> UIManager.put(key, new FontUIResource(family, Font.PLAIN, size)));
+				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.forLanguageTag(language));
+				var buttons = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles);
+				var factory = new SwingRibbonFactory(new MenuRibbonCommandSource(buttons), bundles);
+				var moved = new ArrayList<String>();
+				for (int width : new int[] { 680, 1024, 1584, 2560 }) {
+					JPanel host = factory.createPanel(MenuManager.STANDARD_RIBBON, () -> { });
+					var ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+					ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+					resize(host, UIScale.scale(width));
+					int reservedHeight = ribbon.getPreferredSize().height;
+					ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
+					for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
+						if ("FileRibbonTask".equals(tab)) continue;
+						assertTrue(ribbon.selectTab(tab), language + " could not expose " + tab);
+						resize(host, UIScale.scale(width));
+						if (ribbon.getPreferredSize().height != reservedHeight)
+							moved.add(width + " " + tab + ": " + reservedHeight + " -> " + ribbon.getPreferredSize().height);
+					}
+					// Widening and narrowing again must lead to the height of a ribbon built at that width.
+					resize(host, UIScale.scale(width + 700));
+					resize(host, UIScale.scale(width));
+					if (ribbon.getPreferredSize().height != reservedHeight)
+						moved.add(width + " after resizing: " + reservedHeight + " -> " + ribbon.getPreferredSize().height);
+				}
+				assertEquals(List.of(), moved);
+			});
+		} finally {
+			SwingUtilities.invokeAndWait(() -> keys.forEach(key -> UIManager.put(key, null)));
+			ThemeManager.applyTheme(wasDark);
+		}
+	}
+
+	@Test
+	void reservingTheHeightOfEveryTabDoesNotBuildTheCommandsAgain() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var previousLaf = UIManager.getLookAndFeel();
+			try {
+				FlatLightLaf.setup();
+				var bundles = MenuDefinitionSupport.ribbonBundles(Locale.ENGLISH);
+				var commands = new MenuRibbonCommandSource(new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles));
+				var created = new AtomicInteger();
+				var counted = (RibbonCommandSource) Proxy.newProxyInstance(getClass().getClassLoader(),
+					new Class<?>[] { RibbonCommandSource.class }, (proxy, method, arguments) -> {
+						if (method.getName().equals("createButton")) created.incrementAndGet();
+						try { return method.invoke(commands, arguments); }
+						catch (InvocationTargetException failure) { throw failure.getCause(); }
+					});
+				JPanel host = new SwingRibbonFactory(counted, bundles).createPanel(MenuManager.STANDARD_RIBBON, () -> { });
+				var ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+				ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
+				int everyCommandOnce = created.getAndSet(0);
+				// Wide enough for every tab: the sizes measured while the tabs were created are enough.
+				resize(host, UIScale.scale(4000));
+				int oneTab = created.getAndSet(0);
+				assertTrue(oneTab > 0 && oneTab * 2 < everyCommandOnce, oneTab + " of " + everyCommandOnce);
+				resize(host, UIScale.scale(1024));
+				resize(host, UIScale.scale(1584));
+				created.set(0);
+				// Every presentation is measured now, so a further width builds the groups of the selected tab only,
+				// each at most once in one presentation.
+				resize(host, UIScale.scale(1500));
+				assertTrue(created.get() <= 3 * oneTab, created.get() + " for a tab of " + oneTab);
 			} finally {
 				try { UIManager.setLookAndFeel(previousLaf); }
 				catch (Exception failure) { throw new AssertionError("restore test look and feel", failure); }
