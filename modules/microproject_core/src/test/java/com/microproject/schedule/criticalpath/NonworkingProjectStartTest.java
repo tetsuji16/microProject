@@ -177,6 +177,7 @@ class NonworkingProjectStartTest {
             var elapsed = task(project, "Elapsed", Duration.setAsElapsedHours(HOUR));
             project.recalculate();
             assertEquals(SUNDAY, point.getStart());
+            assertEquals(com.microproject.datatype.TimeUnit.ELAPSED_HOURS, elapsed.getDurationDisplayUnit());
             assertEquals(SUNDAY, elapsed.getStart());
             // The independent elapsed-end assertion is a separate RED on the
             // unmodified master (#4316). This contract is only that working-start
