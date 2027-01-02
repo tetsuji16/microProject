@@ -798,8 +798,8 @@ public final class TaskSchedule implements Cloneable {
 	 * point or another task's calendar. Preserve hard authored upper limits.
 	 */
 	private long normalizeIndependentProjectStart(CalculationContext context, long begin) {
-		if (begin != context.boundary || task == context.sentinel || !(task instanceof NormalTask normal) || !task.isNormal()
-				|| task.isWbsParent() || task.isManuallyScheduled() || task.isInactiveTask()
+		if (begin != context.boundary || task == context.sentinel || !(task instanceof NormalTask normal)
+				|| task.isWbsParent() || task.isSummary() || task.isManuallyScheduled() || task.isInactiveTask()
 				|| task.isExternal() || task.isInSubproject() || task.isSubproject()
 				|| task.getPercentComplete() != 0D)
 			return begin;
