@@ -136,7 +136,24 @@ public class CellUtility {
 		// A nonempty plain label measures the font baseline without interpreting a typed draft as HTML.
 		reference.setText("0");
 		reference.setBorder(stableLayoutBorder(reference, FlatUiSupport.tableCellBorder()));
-		int desired = reference.getBaseline(editor.getWidth(), editor.getHeight());
+		alignNestedTextBaseline(editor, text, reference.getBaseline(editor.getWidth(), editor.getHeight()));
+	}
+
+	/** The Name renderer's label fills the same BoxLayout content area, after the outline icon.
+	 * The outer normal padding and outline geometry must not change for editing. */
+	static void alignNameEditorText(JComponent editor, JTextField text, javax.swing.JLabel reference) {
+		Insets insets = editor.getInsets();
+		int height = editor.getHeight() - insets.top - insets.bottom;
+		if (height <= 0 || text.getWidth() <= 0 || text.getHeight() <= 0) return;
+		reference.setFont(text.getFont());
+		reference.setText("0");
+		reference.setBorder(text.getBorder());
+		int baseline = reference.getBaseline(text.getWidth(), height);
+		if (baseline >= 0) alignNestedTextBaseline(editor, text, insets.top + baseline);
+	}
+
+	/** Only the nested text moves; the outer paint, horizontal location and sibling controls do not. */
+	private static void alignNestedTextBaseline(JComponent editor, JTextField text, int desired) {
 		int actual = text.getBaseline(text.getWidth(), text.getHeight());
 		if (desired < 0 || actual < 0) return;
 		Insets frame = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(editor);

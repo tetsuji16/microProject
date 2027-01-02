@@ -97,7 +97,7 @@ class CellTextPositionTest {
 							assertTrue(originalText != null && !originalText.isBlank(), "rendered date");
 							label.setBounds(0, 0, cell.width, cell.height);
 							layout(label);
-							Rectangle plain = dateTextInk(label, cell, 0, 0, cell.width - 2);
+							Rectangle plain = primaryTextInk(label, cell, 0, 0, cell.width - 2);
 							assertTrue(sheet.editCellAt(0, col), field);
 							try {
 								Component editor = sheet.getEditorComponent();
@@ -114,7 +114,7 @@ class CellTextPositionTest {
 								Rectangle textRect = SwingUtilities.convertRectangle(text.getParent(), text.getBounds(), date);
 								assertTrue(textRect.width > 0 && textRect.height > 0 && cell.width > textRect.getMaxX(),
 									"date text and calendar popup have separate visible regions");
-								Rectangle editing = dateTextInk(text, cell, textRect.x, textRect.y, (int)textRect.getMaxX());
+								Rectangle editing = primaryTextInk(text, cell, textRect.x, textRect.y, (int)textRect.getMaxX());
 								String description = field + " " + font.getFamily() + " " + font.getSize2D()
 									+ " row=" + height + " plain=" + plain + " editor=" + editing;
 								System.out.println("date-baseline " + description);
@@ -155,8 +155,8 @@ class CellTextPositionTest {
 	}
 
 	/** Paint the actual text child at its cell-relative location, excluding
-	 * the separate calendar popup (its pixels are not date text). */
-	private static Rectangle dateTextInk(Component text, Rectangle cell, int x, int y, int right) {
+	 * separate calendar popup or outline icon (neither is text). */
+	private static Rectangle primaryTextInk(Component text, Rectangle cell, int x, int y, int right) {
 		var image = new BufferedImage(cell.width, cell.height, BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
 		Color fg = text.getForeground(), bg = text.getBackground();
@@ -179,9 +179,78 @@ class CellTextPositionTest {
 					if (result == null) result = new Rectangle(px, py, 1, 1);
 					else result.add(new Rectangle(px, py, 1, 1));
 				}
-		assertTrue(result != null, "no actual primary date text was painted");
-		assertTrue(result.x + result.width < right, "date ink must not be clipped");
+		assertTrue(result != null, "no actual primary text was painted");
+		assertTrue(result.x + result.width < right, "primary text ink must not be clipped");
 		return result;
+	}
+
+
+	/** Actual name glyph and outline geometry when selecting or editing (#4164). */
+	@Test
+	void editingNameCellsKeepsTextAndOutlineStableAcrossFontsAndRowHeights() throws Exception {
+		withTaskSheet(sheet -> {
+			var originalFont = sheet.getFont();
+			var saved = new java.util.LinkedHashMap<String, Object>();
+			String[] fontKeys = {"defaultFont", "Label.font", "TextField.font", "FormattedTextField.font", "Table.font", "Button.font"};
+			for (String key : fontKeys) saved.put(key, javax.swing.UIManager.get(key));
+			int originalHeight = sheet.getRowHeight(0);
+			try {
+				var failures = new ArrayList<org.junit.jupiter.api.function.Executable>();
+				for (var face : dateRegressionFonts()) {
+					for (String key : fontKeys) javax.swing.UIManager.put(key, new javax.swing.plaf.FontUIResource(face));
+					SwingUtilities.updateComponentTreeUI(sheet);
+					sheet.setFont(face);
+					int baseHeight = Math.max(originalHeight, sheet.getFontMetrics(face).getHeight() + 2);
+					for (int height : new int[] {baseHeight, baseHeight + 1, baseHeight + 8, baseHeight}) {
+						sheet.setRowHeight(0,height);
+						int col = column(sheet,"Field.name");
+						sheet.getColumnModel().getColumn(col).setWidth(240);
+						Rectangle cell=sheet.getCellRect(0,col,false);
+						NameCellComponent renderer=(NameCellComponent)rendered(sheet,col,false);
+						renderer.setBounds(0,0,cell.width,cell.height);renderer.invalidate();layout(renderer);
+						var label=(javax.swing.JLabel)renderer.getTextComponent();
+						assertEquals("Alpha task",label.getText());
+						assertEquals(face.getFamily(),label.getFont().getFamily(),"renderer font");
+						assertEquals(face.getSize2D(),label.getFont().getSize2D(),"renderer font size");
+						Rectangle plain=primaryTextInk(label,cell,label.getX(),label.getY(),label.getX()+label.getWidth());
+						var renderedIcon=renderer.getIconLabel().getBounds();
+						int plainBaseline=label.getY()+label.getBaseline(label.getWidth(),label.getHeight());
+						var selected=(NameCellComponent)rendered(sheet,col,true);
+						selected.setBounds(0,0,cell.width,cell.height);selected.invalidate();layout(selected);
+						var selectedLabel=(javax.swing.JLabel)selected.getTextComponent();
+						Rectangle selectedInk=primaryTextInk(selectedLabel,cell,selectedLabel.getX(),selectedLabel.getY(),selectedLabel.getX()+selectedLabel.getWidth());
+						assertEquals(plain,selectedInk,"selecting name leaves glyph position");
+						assertEquals(renderedIcon,selected.getIconLabel().getBounds(),"selecting name leaves outline position");
+						assertTrue(sheet.editCellAt(0,col));
+						try {
+							var editor=(NameCellComponent)sheet.getEditorComponent();
+							editor.setBounds(0,0,cell.width,cell.height);editor.invalidate();layout(editor);
+							JTextField text=(JTextField)editor.getTextComponent();
+							text.select(0,0);text.getCaret().setVisible(false);
+							assertEquals("Alpha task",text.getText());
+							assertEquals(face.getFamily(),text.getFont().getFamily(),"editor font");
+							assertEquals(face.getSize2D(),text.getFont().getSize2D(),"editor font size");
+							Rectangle editing=primaryTextInk(text,cell,text.getX(),text.getY(),text.getX()+text.getWidth());
+							int editorBaseline=text.getY()+text.getBaseline(text.getWidth(),text.getHeight());
+							String desc=face.getFamily()+" "+face.getSize2D()+" row="+height+" plain="+plain+" editor="+editing+" baseline="+plainBaseline+"->"+editorBaseline+" icon="+renderedIcon+"->"+editor.getIconLabel().getBounds();
+							System.out.println("name-baseline "+desc);
+							Rectangle editorIcon=editor.getIconLabel().getBounds();
+							failures.add(()->org.junit.jupiter.api.Assertions.assertAll(desc,
+								()->assertEquals(plain.y,editing.y,"top edge"),
+								()->assertEquals(plainBaseline,editorBaseline,"baseline"),
+								()->assertEquals(plain.x,editing.x,1,"left edge"),
+								()->assertEquals(plain.x+plain.width,editing.x+editing.width,1,"right edge"),
+								()->assertEquals(renderedIcon,editorIcon,"outline position")));
+							assertEquals(height,sheet.getRowHeight(0),"editing keeps row height");
+						} finally {sheet.getCellEditor().cancelCellEditing();}
+						assertEquals("Alpha task",sheet.getValueAt(0,col),"cancel leaves source");
+					}
+				}
+				org.junit.jupiter.api.Assertions.assertAll("name glyph geometry",failures);
+			} finally {
+				saved.forEach(javax.swing.UIManager::put);SwingUtilities.updateComponentTreeUI(sheet);sheet.setFont(originalFont);sheet.setRowHeight(0,originalHeight);
+			}
+		});
 	}
 
 	private static void collapseSelection(Component component) {
