@@ -379,7 +379,7 @@ public final class ResourceLevelingService {
 							pendingBatches.add(pending);
 						}
 					}
-				});
+				}, Project.modelRestoreBoundary(projects));
 				// The one edit belongs to the history that was asked for. The batches are in reverse project
 				// order, and the group of another project's history would keep the edit out of this one.
 				Project.PendingEventBatch undoBatch = null;

@@ -484,11 +484,38 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	/** The document becomes read-only: it can be looked at and saved under another name, but not over its file. */
 	private void blockAfterFailedRollback(Throwable failure) {
 		if (!contentUncertain) {
-			announceUncertainContent();
 			lastGoodFile = getFileName();
+			contentUncertain = true;
+			announceUncertainContent();
 		}
-		contentUncertain = true;
 		logger.log(java.util.logging.Level.SEVERE, "A failed edit could not be taken back; the document is now read-only", failure);
+	}
+
+	/** A transaction that cannot restore its own snapshot must report its exact captured owners. */
+	public static Throwable reportFailedModelRestore(Collection<Project> owners, Throwable edit, Throwable restore) {
+		Throwable primary = CommandRollback.reportExternalRestoreFailure(edit, restore);
+		var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Project, Boolean>());
+		for (Project owner : owners) if (seen.add(owner)) {
+			try { owner.blockAfterFailedRollback(primary); }
+			catch (RuntimeException | Error diagnosticFailure) {
+				if (diagnosticFailure != primary) {
+					// A warning cannot displace the already recorded restore error.
+					com.microproject.transaction.RestorationFailure.attachDiagnostic(primary, diagnosticFailure);
+				}
+			}
+		}
+		return primary;
+	}
+
+	/** Share the failed-restore boundary with transactions whose snapshot is owned outside Project. */
+	public static com.microproject.transaction.ModelTransaction.RestoreBoundary modelRestoreBoundary(Collection<Project> owners) {
+		return new com.microproject.transaction.ModelTransaction.RestoreBoundary() {
+			@Override public Throwable failed(Throwable edit, Throwable restore) {
+				return reportFailedModelRestore(owners, edit, restore);
+			}
+			@Override public Error pendingFatal() { return CommandRollback.pendingFatalRestoreFailure(); }
+			@Override public Throwable pendingUnrepaired() { return CommandRollback.pendingUnrepairedRestoreFailure(); }
+		};
 	}
 
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
@@ -660,16 +687,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		try {
 			rollback.restoreSince(position);
 		} catch (RuntimeException | Error restoreFailure) {
-			Throwable primary = rollback.primaryFailure(failure, restoreFailure);
-			for (Project document : documents) document.blockAfterFailedRollback(primary);
+			reportFailedModelRestore(documents, failure, restoreFailure);
 		}
 		try {
 			if (rollback.isOutermost()) rollback.withdrawCommitted();
 		} catch (RuntimeException | Error withdrawalFailure) {
-			Throwable primary = rollback.primaryFailure(failure, withdrawalFailure);
 			// An incomplete withdrawal can leave an inconsistent Undo cursor. The
 			// affected command has no safe per-publication owner recovery contract.
-			for (Project document : documents) document.blockAfterFailedRollback(primary);
+			reportFailedModelRestore(documents, failure, withdrawalFailure);
 		} finally {
 			rollbackAtomicModelCommand(mutation, checkpoint, failure);
 		}
