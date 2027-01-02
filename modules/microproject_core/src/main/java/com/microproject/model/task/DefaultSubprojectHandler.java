@@ -114,9 +114,15 @@ public class DefaultSubprojectHandler implements SubprojectHandler {
 		if (dummyProject == null)
 			return;
 		detachLoadedTasks(previous, subprojectNode);
-		previous.setAllTasksInSubproject(false, dummyProject);
-		previous.setAllNodesInSubproject(false);
 		addSubproject(replacement, subprojectNode, false, true);
+	}
+
+	@Override
+	public void removeSubproject(Project subproject, Node subprojectNode) {
+		if (dummyProject != null) detachLoadedTasks(subproject, subprojectNode);
+		subproject.getReferringSubprojectTasks().remove(subprojectNode.getImpl());
+		subproject.setContainingSubprojectTask(null);
+		subproject.setOpenedAsSubproject(false);
 	}
 
 	/**
@@ -155,6 +161,8 @@ public class DefaultSubprojectHandler implements SubprojectHandler {
 		}
 		for (Node root : roots)
 			masterOutline.getHierarchy().move(root, (Node) childOutline.getRoot(), NodeModel.SILENT);
+		subproject.setAllTasksInSubproject(false, dummyProject);
+		subproject.setAllNodesInSubproject(false);
 	}
 
 	public boolean canInsertProject(long projectId) {

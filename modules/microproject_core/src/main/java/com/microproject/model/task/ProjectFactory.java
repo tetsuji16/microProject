@@ -132,9 +132,14 @@ public class ProjectFactory {
 		project.setInitialized(true);
 		//two following lines inverted to have a NodeModel with dataFactory set in DocumentFrame
 		((DefaultNodeModel)project.getTaskOutline()).setDataFactory(project);
-		if (!addProject(project,!opt.isSync(),opt.isVerify())) {
+		try {
+			if (!addProject(project,!opt.isSync(),opt.isVerify())) {
+				DocumentAdmission.discard(project);
+				return null; // The open project of this name stays; a second one would have no owner.
+			}
+		} catch (RuntimeException | Error failure) {
 			DocumentAdmission.discard(project);
-			return null; // The open project of this name stays; a second one would have no owner.
+			throw failure;
 		}
 		logger.fine("Project returned");
 		return project;
@@ -387,24 +392,25 @@ public class ProjectFactory {
 				boolean verifiedChooserMpo = !alreadyRegistered && project != null && verifiedStandaloneFile != null
 						&& opt.isExplicitFileChooserOpen() && FileHelper.isMpoFile(opt.getFileName())
 						&& LocalSession.MPO_PROJECT_IMPORTER.equals(opt.getImporter()) && opt.getResourceMapping() == null;
-				if (verifiedChooserMpo) {
-					Project candidate = project;
-					if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
-							|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
-								() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
-						if (portfolio.exactAttachedProjectNode(candidate) == null) {
-							// The load worker releases only this unpublished project's extracted artifacts.
-							getJob().addCompletionRunnable(() ->
-								discardUnpublishedOpen(candidate, LocalSession.MPO_PROJECT_IMPORTER));
+				try {
+					if (verifiedChooserMpo) {
+						Project candidate = project;
+						if (!verifiedStandaloneFile.equals(candidate.getOpenedFileIdentity())
+								|| !portfolio.addVerifiedChooserMpo(candidate, getJob(),
+									() -> canRegisterChooserMpo(candidate, opt, verifiedStandaloneFile))) {
+							discardAfterLoad(getJob(), candidate, opt.getImporter());
+							completion.accept(null);
+							return null;
 						}
+					}
+					if (!alreadyRegistered && !verifiedChooserMpo && project != null && !registerOpened(project, opt, completion)) {
+						discardUnpublishedOpen(project, opt.getImporter());
 						completion.accept(null);
 						return null;
 					}
-				}
-				if (!alreadyRegistered && !verifiedChooserMpo && project != null && !registerOpened(project, opt, completion)) {
-					discardUnpublishedOpen(project, opt.getImporter());
-					completion.accept(null);
-					return null;
+				} catch (RuntimeException | Error failure) {
+					discardAfterLoad(getJob(), project, opt.getImporter());
+					throw failure;
 				}
 				return finishProjectOpen(project, completion, loadedProject -> {
 					// A canonical local file can be recovered from the portfolio instead
@@ -591,6 +597,19 @@ public class ProjectFactory {
 			completion.accept(null);
 			throw failure;
 		}
+	}
+
+	/** The load worker releases what a project that did not become an open document has extracted. */
+	private void discardAfterLoad(Job load, Project candidate, String importer) {
+		if (!isOpen(candidate)) load.addCompletionRunnable(() -> discardUnpublishedOpen(candidate, importer));
+	}
+
+	private boolean isOpen(Project project) {
+		AtomicBoolean open = new AtomicBoolean();
+		portfolio.forProjects(candidate -> {
+			if (candidate == project) open.set(true);
+		});
+		return open.get();
 	}
 
 	private static void discardUnpublishedOpen(Project project, String importer) {
@@ -958,6 +977,10 @@ public class ProjectFactory {
 					subprojectTask.setLoadStatus(status);
 					logger.log(Level.WARNING, "Linked subproject could not be loaded (" + status + ")", e);
 					Alert.warn(subprojectLoadFailureMessage(status, e));
+					if (subproject != null && !isOpen(subproject)) {
+						discardUnpublishedOpen(subproject, opt.getImporter());
+						return null; // A request that joined this load cannot use it either.
+					}
 				}
 				return subproject;
 			}
@@ -1030,12 +1053,7 @@ public class ProjectFactory {
 		if (ownsLoadedModel) {
 			// A joined result may belong to a different request. Only dispose of
 			// extraction artifacts from this request's unpublished model.
-			AtomicBoolean registered = new AtomicBoolean();
-			portfolio.forProjects(project -> {
-				if (project == candidate)
-					registered.set(true);
-			});
-			if (!registered.get())
+			if (!isOpen(candidate))
 				discardUnpublishedOpen(candidate, importer);
 		}
 		if (matches)
@@ -1050,7 +1068,7 @@ public class ProjectFactory {
 		UiDispatch.invokeLater(() -> Alert.warn(Messages.format("Message.subprojectFileIdentityConflict", path)));
 	}
 
-	private void attachLoadedSubproject(Project parent, Node subprojectNode, boolean creating,
+	void attachLoadedSubproject(Project parent, Node subprojectNode, boolean creating,
 			Project subproject, boolean requestedReadOnly, LinkedFileRequest request) {
 		SubProj subprojectTask = (SubProj) subprojectNode.getImpl();
 		if (subprojectTask.getSubproject() == subproject && subprojectTask.isSubprojectOpen())
@@ -1066,8 +1084,17 @@ public class ProjectFactory {
 			subproject.setReadOnly(true);
 		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false, request);
 		// The master already shows the child, so the portfolio has to own it, also beside an open project of its name.
-		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null && !portfolio.addLinkedProject(subproject, parent))
-			addProject(subproject, false, false);
+		try {
+			if (portfolio.findByUniqueId(subproject.getUniqueId()) == null && !portfolio.addLinkedProject(subproject, parent))
+				addProject(subproject, false, false);
+		} catch (RuntimeException | Error failure) {
+			try {
+				detachUnopenedSubproject(parent, subprojectNode, subproject);
+			} catch (RuntimeException | Error rollbackFailure) {
+				failure.addSuppressed(rollbackFailure);
+			}
+			throw failure;
+		}
 		portfolio.handleExternalTasks(subproject, true, false);
 		subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
 		if (subproject.isReadOnly())
@@ -1085,6 +1112,17 @@ public class ProjectFactory {
 				subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
 			}
 			parent.fireUpdateEvent(this, subprojectTask);
+			return parent.isInitialized();
+		});
+	}
+
+	/** A child that did not become an open document leaves the master, which keeps the reference to its file. */
+	private void detachUnopenedSubproject(Project parent, Node subprojectNode, Project subproject) {
+		if (isOpen(subproject)) return;
+		parent.runModelMutation(markApplied -> {
+			markApplied.run();
+			parent.getSubprojectHandler().removeSubproject(subproject, subprojectNode);
+			parent.fireUpdateEvent(this, subprojectNode.getImpl());
 			return parent.isInitialized();
 		});
 	}

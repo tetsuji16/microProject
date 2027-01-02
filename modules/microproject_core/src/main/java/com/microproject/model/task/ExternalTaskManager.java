@@ -24,8 +24,6 @@
 package com.microproject.model.task;
 
 import java.util.ArrayList;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +35,7 @@ import com.microproject.util.FilePathUtils;
 
 public class ExternalTaskManager {
 	private final List<Task> externalTasks = new ArrayList<>();
-	private final List<Resolution> resolutions = new ArrayList<>();
-	private final Deque<Integer> resolutionTransactions = new ArrayDeque<>();
-	private record Resolution(Task placeholder, int index, Runnable rollback) { }
+	private Resolutions resolutions;
 	
 	public void add(Task task) {
 		externalTasks.add(task);
@@ -68,8 +64,8 @@ public class ExternalTaskManager {
 				int index = externalTasks.indexOf(externalTask);
 				Runnable rollback = treatOpenedTask(externalTask,realTask,opening);
 				if (opening) {
-					if (!resolutionTransactions.isEmpty())
-						resolutions.add(new Resolution(externalTask, index, rollback));
+					if (resolutions != null)
+						resolutions.made.add(new Resolution(this, externalTask, index, rollback));
 					i.remove();
 				}
 			}
@@ -125,39 +121,53 @@ public class ExternalTaskManager {
 		}
 	}
 
-	int beginResolutionTransaction() {
-		int checkpoint = resolutions.size();
-		resolutionTransactions.push(checkpoint);
-		return checkpoint;
-	}
-	void commitResolutionTransaction(int checkpoint) {
-		finishResolutionTransaction(checkpoint);
-		if (resolutionTransactions.isEmpty()) resolutions.clear();
-	}
-	void rollbackResolutionTransaction(int checkpoint) {
-		finishResolutionTransaction(checkpoint);
-		Throwable failure = null;
-		for (int i = resolutions.size() - 1; i >= checkpoint; i--) {
-			Resolution resolution = resolutions.remove(i);
-			try { resolution.rollback().run(); }
-			catch (RuntimeException | Error rollbackFailure) {
-				if (failure == null) failure = rollbackFailure; else failure.addSuppressed(rollbackFailure);
-			}
+	private record Resolution(ExternalTaskManager owner, Task placeholder, int index, Runnable rollback) {
+		void takeBack() {
 			try {
-				resolution.placeholder().setExternal(true);
-				externalTasks.add(Math.min(resolution.index(), externalTasks.size()), resolution.placeholder());
-			} catch (RuntimeException | Error restoreFailure) {
-				if (failure == null) failure = restoreFailure; else failure.addSuppressed(restoreFailure);
+				rollback.run();
+			} finally {
+				placeholder.setExternal(true);
+				owner.externalTasks.add(Math.min(index, owner.externalTasks.size()), placeholder);
 			}
 		}
-		if (failure instanceof Error error) throw error;
-		if (failure instanceof RuntimeException runtime) throw runtime;
 	}
-	private void finishResolutionTransaction(int checkpoint) {
-		if (resolutionTransactions.isEmpty() || resolutionTransactions.peek() != checkpoint)
-			throw new IllegalStateException("External task resolution transactions must finish in LIFO order");
-		resolutionTransactions.pop();
+
+	/**
+	 * Remembers which external links are resolved in several projects until it is closed. Two projects can link
+	 * to one task, and each resolution restores the whole link list of that task, so only the exact reverse
+	 * order over all projects takes them back.
+	 */
+	static final class Resolutions implements AutoCloseable {
+		private final List<Project> projects;
+		private final List<Resolution> made = new ArrayList<>();
+
+		Resolutions(List<Project> projects) {
+			this.projects = List.copyOf(projects);
+			for (Project project : this.projects) project.getExternalTaskManager().resolutions = this;
+		}
+
+		List<Project> changedProjects() {
+			return projects.stream().filter(project -> made.stream()
+				.anyMatch(resolution -> resolution.owner() == project.getExternalTaskManager())).toList();
+		}
+
+		void rollback() {
+			Throwable failure = null;
+			while (!made.isEmpty()) {
+				try { made.removeLast().takeBack(); }
+				catch (RuntimeException | Error current) {
+					if (failure == null) failure = current; else failure.addSuppressed(current);
+				}
+			}
+			if (failure instanceof Error error) throw error;
+			if (failure instanceof RuntimeException runtime) throw runtime;
+		}
+
+		@Override public void close() {
+			for (Project project : projects) project.getExternalTaskManager().resolutions = null;
+		}
 	}
-	int retainedResolutionCount() { return resolutions.size(); }
+
+	int retainedResolutionCount() { return resolutions == null ? 0 : resolutions.made.size(); }
 
 }

@@ -43,6 +43,8 @@ public interface SubprojectHandler {
 	 * the same linked project.
 	 */
 	void replaceSubproject(Project previous, Project replacement, Node subprojectNode);
+	/** Takes back {@link #addSubproject} for a child that is not opened after all. The placeholder stays. */
+	void removeSubproject(Project subproject, Node subprojectNode);
 	SubProj createSubProj(long subprojectUniqueId);
 	boolean canInsertProject(long projectId);
 	/** True when attaching the candidate below this master would close a reference cycle. */

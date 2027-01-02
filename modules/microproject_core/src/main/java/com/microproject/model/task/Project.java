@@ -3721,14 +3721,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	private transient ExternalTaskManager externalTaskManager = null;
-	private ExternalTaskManager getExternalTaskManager() {
+	ExternalTaskManager getExternalTaskManager() {
 		if (externalTaskManager == null)
 			externalTaskManager = new ExternalTaskManager();
 		return externalTaskManager;
 	}
-	int beginExternalTaskResolutionTransaction() { return getExternalTaskManager().beginResolutionTransaction(); }
-	void commitExternalTaskResolutionTransaction(int checkpoint) { getExternalTaskManager().commitResolutionTransaction(checkpoint); }
-	void rollbackExternalTaskResolutionTransaction(int checkpoint) { getExternalTaskManager().rollbackResolutionTransaction(checkpoint); }
 	int retainedExternalTaskResolutionCount() { return getExternalTaskManager().retainedResolutionCount(); }
 	public void addExternalTask(Task task) {
 		getExternalTaskManager().add(task);
