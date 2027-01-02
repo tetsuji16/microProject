@@ -58,6 +58,7 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.ProjectTaskSnapshot;
@@ -333,11 +334,13 @@ public class ProjectMergeService {
 	private Project loadMicrosoftProject(String fileName, InputStream in) throws Exception {
 		SessionImporter importer = requireImporter(LocalSession.MICROSOFT_PROJECT_IMPORTER);
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
-		ResourcePool resourcePool = ResourcePoolFactory.getInstance().createResourcePool("", undoController);
-		resourcePool.setLocal(true);
-		Project project = Project.createProject(resourcePool, undoController);
+		// The importer replaces this placeholder, so it is never accepted.
+		try (var _ = DocumentAdmission.begin()) {
+			ResourcePool resourcePool = ResourcePoolFactory.getInstance().createResourcePool("", undoController);
+			resourcePool.setLocal(true);
+			importer.setProject(Project.createProject(resourcePool, undoController));
+		}
 		importer.setFileName(fileName);
-		importer.setProject(project);
 		importer.setProjectFactory(ProjectFactory.getInstance());
 		return importer.loadProject(in);
 	}

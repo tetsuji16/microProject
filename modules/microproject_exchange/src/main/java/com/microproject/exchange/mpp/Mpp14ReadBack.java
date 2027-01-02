@@ -85,16 +85,18 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
+		var resourceIds = Mpp14ResourceIds.of(source);
 		for (var resource : source.getResources()) {
 			if (Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(resource.getUniqueID())) {
 				continue;
 			}
-			var actual = read.getResourceByUniqueID(resource.getUniqueID());
+			var actual = read.getResourceByUniqueID(resourceIds.get(resource.getUniqueID()));
 			if (actual == null || !Objects.equals(resource.getName(), actual.getName())) {
 				throw new IOException("MPP14 resource mismatch for " + resource.getUniqueID());
 			}
 			String key = "resource " + resource.getUniqueID();
 			check(key + " code", resource.getCode(), actual.getCode());
+			check(key + " calendar", calendarId(resource), calendarId(actual));
 			if (resource.getType() != null) {
 				var type = resource.getType() == org.mpxj.ResourceType.NON_LABOR
 					? org.mpxj.ResourceType.MATERIAL : resource.getType();
@@ -110,7 +112,7 @@ final class Mpp14ReadBack {
 		for (var assignment : source.getResourceAssignments()) {
 			var actual = read.getResourceAssignments().getByUniqueID(assignment.getUniqueID());
 			if (actual == null || !Objects.equals(assignment.getTaskUniqueID(), actual.getTaskUniqueID())
-				|| !Objects.equals(resourceId(assignment.getResourceUniqueID()), resourceId(actual.getResourceUniqueID()))) {
+				|| !Objects.equals(resourceId(resourceIds.get(assignment.getResourceUniqueID())), resourceId(actual.getResourceUniqueID()))) {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
 			}
 			String key = "assignment " + assignment.getUniqueID();
@@ -170,6 +172,10 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
+	}
+
+	private static Integer calendarId(org.mpxj.Resource resource) {
+		return resource.getCalendar() == null ? null : resource.getCalendar().getUniqueID();
 	}
 
 	private static int resourceId(Integer value) {

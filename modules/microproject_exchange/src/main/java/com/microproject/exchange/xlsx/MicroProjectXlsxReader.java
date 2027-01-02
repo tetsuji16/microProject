@@ -57,6 +57,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.Project;
 import com.microproject.persistence.data.DocumentData;
 import com.microproject.exchange.serialize.Serializer;
@@ -221,7 +222,8 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 				throw new MPXJException("Empty native XLSX payload");
 			}
 			byte[] serialized = Base64.getDecoder().decode(encoded.toString());
-			try (var objectIn = SafeObjectInput.create(new ByteArrayInputStream(serialized))) {
+			// An unusable payload falls back to the other sheets and must leave nothing behind.
+			try (var admission = DocumentAdmission.begin(); var objectIn = SafeObjectInput.create(new ByteArrayInputStream(serialized))) {
 				Object value = objectIn.readObject();
 				if (!(value instanceof DocumentData)) {
 					throw new MPXJException("Invalid native XLSX payload");
@@ -229,7 +231,7 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 				Project project = new Serializer().deserializeLocalDocument((DocumentData) value);
 				if (project == null)
 					throw new MPXJException("Invalid native XLSX payload");
-				return project;
+				return admission.accept(project);
 			}
 		} catch (Exception e) {
 			if (canonicalPayload) {

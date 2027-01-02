@@ -116,12 +116,15 @@ public class ProjectFactory {
 	}
 	private Project createProjectAsync(CreateOptions opt, CalendarOption.NewProjectDefaults defaults) {
 		DataFactoryUndoController undoController=new DataFactoryUndoController();
-		ResourcePool resourcePool=opt.getResourcePool();
-		if (resourcePool == null){
-			resourcePool = ResourcePoolFactory.getInstance().createResourcePool(opt.getName(),undoController);
-			resourcePool.setLocal(opt.isLocal());
+		Project project;
+		try (DocumentAdmission admission = DocumentAdmission.begin()) {
+			ResourcePool resourcePool=opt.getResourcePool();
+			if (resourcePool == null){
+				resourcePool = ResourcePoolFactory.getInstance().createResourcePool(opt.getName(),undoController);
+				resourcePool.setLocal(opt.isLocal());
+			}
+			project = admission.accept(Project.createProject(resourcePool, undoController, defaults));
 		}
-		Project project = Project.createProject(resourcePool, undoController, defaults);
 		undoController.setDataFactory(project);
 		project.setName(opt.getName());
 		if (opt.isLocal()) project.setMaster(true);
@@ -129,8 +132,10 @@ public class ProjectFactory {
 		project.setInitialized(true);
 		//two following lines inverted to have a NodeModel with dataFactory set in DocumentFrame
 		((DefaultNodeModel)project.getTaskOutline()).setDataFactory(project);
-		if (!addProject(project,!opt.isSync(),opt.isVerify()))
+		if (!addProject(project,!opt.isSync(),opt.isVerify())) {
+			DocumentAdmission.discard(project);
 			return null; // The open project of this name stays; a second one would have no owner.
+		}
 		logger.fine("Project returned");
 		return project;
 	}
@@ -589,6 +594,7 @@ public class ProjectFactory {
 	}
 
 	private static void discardUnpublishedOpen(Project project, String importer) {
+		DocumentAdmission.discard(project);
 		var artifacts = LocalSession.getPortRegistry().artifactLifecycle(importer);
 		if (artifacts == null) return;
 		try {

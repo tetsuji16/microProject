@@ -26,6 +26,7 @@ import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 
 class AnonymousCalendarTest {
 	@RegisterExtension
@@ -51,6 +52,7 @@ class AnonymousCalendarTest {
 		};
 		var project = importer.importProject(file.toString(), (v, l) -> {});
 		try {
+			assertTrue(ProjectFactory.createInstance().addProject(project, false, false));
 			project.recalculate();
 			assertNotNull(importer.anonymous);
 			assertNull(importer.anonymous.getName());
@@ -134,6 +136,7 @@ class AnonymousCalendarTest {
 		var project = new MspImporter().importProject(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
 			"xml", (v, l) -> {});
 		try {
+			assertTrue(ProjectFactory.createInstance().addProject(project, false, false));
 			assertNamedChoices();
 			if (name != null && !name.isBlank())
 				assertSame(((NormalTask) project.findByUniqueId(9)).getWorkCalendar(), CalendarService.findBaseCalendar(name));
