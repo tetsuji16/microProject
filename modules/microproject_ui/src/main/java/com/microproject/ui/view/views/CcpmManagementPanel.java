@@ -83,6 +83,8 @@ final class CcpmManagementPanel extends JPanel {
 		history.setText(label("history"));
 		hint.setText(label("hint"));
 		hint.setName("ccpm.management.hint");
+		// Lines the summary up with the first button of the toolbar below it.
+		summary.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 4, 0, 4));
 		add(summary, java.awt.BorderLayout.PAGE_START);
 		JButton estimate = new JButton(label("estimateAction"));
 		estimate.setName("ccpm.estimate");
@@ -106,10 +108,7 @@ final class CcpmManagementPanel extends JPanel {
 		actions.add(reset);
 		actions.add(new JLabel(label("filter")));
 		actions.add(filter);
-		var scroll = new javax.swing.JScrollPane(actions, javax.swing.JScrollPane.VERTICAL_SCROLLBAR_NEVER,
-			javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-		scroll.setBorder(null);
-		scroll.setMinimumSize(new java.awt.Dimension(0, actions.getPreferredSize().height));
+		var scroll = com.microproject.ui.util.ToolbarRow.wrap(actions);
 		add(scroll, java.awt.BorderLayout.CENTER);
 		guidance.add(hint);
 		add(guidance, java.awt.BorderLayout.PAGE_END);

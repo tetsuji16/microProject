@@ -43,6 +43,7 @@ import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.util.LocaleOrientation;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.ScheduleDateDisplay;
+import com.microproject.ui.util.ToolbarRow;
 
 /**
  * Non-modal comparison of a Critical Chain proposal above the task sheet. Nothing in it changes the document until
@@ -114,7 +115,7 @@ public final class CcpmLevelingPanel extends JPanel {
 		controls.add(changedOnly);
 		controls.add(shortening.toggle);
 		for (JButton button : List.of(settingsButton, again, apply, cancel)) controls.add(button);
-		JScrollPane controlScroll = oneRow(controls);
+		JScrollPane controlScroll = ToolbarRow.wrap(controls);
 
 		table.setName("ccpm.leveling.rows");
 		table.getAccessibleContext().setAccessibleName(text("title"));
@@ -152,26 +153,6 @@ public final class CcpmLevelingPanel extends JPanel {
 		});
 		LocaleOrientation.follow(this);
 		setVisible(false);
-	}
-
-	/** A row of controls that scrolls sideways when it does not fit, with room for the scroll bar below it. */
-	static JScrollPane oneRow(JPanel controls) {
-		JScrollPane row = new JScrollPane(controls, JScrollPane.VERTICAL_SCROLLBAR_NEVER,
-				JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
-			private static final long serialVersionUID = 1L;
-			@Override public Dimension getPreferredSize() {
-				Dimension size = super.getPreferredSize();
-				int width = getParent() == null ? 0 : getParent().getWidth();
-				if (width > 0 && width < controls.getPreferredSize().width)
-					size.height += getHorizontalScrollBar().getPreferredSize().height;
-				return size;
-			}
-			@Override public Dimension getMinimumSize() {
-				return new Dimension(0, getPreferredSize().height);
-			}
-		};
-		row.setBorder(null);
-		return row;
 	}
 
 	static String text(String key) {
