@@ -809,7 +809,7 @@ class SharedResourcePoolServiceTest {
 		second.setName("second sharer");
 		second.setFileName("C:/plans/second.mpo");
 		Project owner = newProject("owner", "C:/plans/owner.mpo");
-		for (Project project : List.of(first, second, owner)) {
+		for (Project project : java.util.List.of(first, second, owner)) {
 			project.initialize(false, false);
 			Resource resource = addResource(project, "Shared");
 			resource.setUniqueId(12311L);
