@@ -596,6 +596,53 @@ public final class CriticalChainService {
 		});
 	}
 
+	/** One task now and under a proposal. Direct: leveling moves it; otherwise it only follows a moved predecessor. */
+	public record Movement(Task task, long start, long finish, long proposedStart, long proposedFinish, boolean direct) {
+		public boolean moved() { return start != proposedStart || finish != proposedFinish; }
+	}
+
+	/**
+	 * The dates this exact proposal gives every leaf task, in outline order. The scheduler computes them in a trial
+	 * that is taken back, so links, constraints and calendars count as they will on apply. Throws when it is stale.
+	 */
+	public List<Movement> movements(Project project, Proposal proposal) {
+		Objects.requireNonNull(proposal);
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (project.isReadOnly()) throw new ReadOnlyPlanException();
+			if (proposal.consumed) throw new StaleProposalException();
+			assertProposalCurrent(project, proposal);
+			var plan = proposal.analysis.levelingPlan();
+			List<Task> leaves = proposalTasks(project).stream()
+				.filter(task -> !task.isSummary() && !task.isSubproject()).toList();
+			List<long[]> before = leaves.stream().map(task -> new long[] { task.getStart(), task.getEnd() }).toList();
+			List<long[]> after = !plan.hasChanges() ? before : com.microproject.model.task.ScheduleTrial.evaluate(project,
+				() -> plan.apply((EditSupport) null),
+				() -> leaves.stream().map(task -> new long[] { task.getStart(), task.getEnd() }).toList());
+			var direct = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+			direct.addAll(plan.affectedTasks());
+			List<Movement> movements = new ArrayList<>(leaves.size());
+			for (int index = 0; index < leaves.size(); index++) {
+				long[] now = before.get(index), then = after.get(index);
+				movements.add(new Movement(leaves.get(index), now[0], now[1], then[0], then[1], direct.contains(leaves.get(index))));
+			}
+			return List.copyOf(movements);
+		});
+	}
+
+	/** Whether the displayed proposal still describes the document; a proposal is applied at most once. */
+	public boolean isCurrent(Project project, Proposal proposal) {
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			try {
+				if (project.isReadOnly()) return false;
+				if (proposal.consumed) return false;
+				assertProposalCurrent(project, proposal);
+				return true;
+			} catch (StaleProposalException stale) {
+				return false;
+			}
+		});
+	}
+
 	public Analysis applyProposal(Project project, Proposal proposal) {
 		Objects.requireNonNull(proposal);
 		return coordinatedCommit(() -> {
@@ -605,25 +652,32 @@ public final class CriticalChainService {
 			// permit retrying the same token after inputs change back.
 			proposal.consumed = true;
 			if (project.isReadOnly()) throw new ReadOnlyPlanException();
-			assertUnambiguousTaskIds(project, proposal.scope);
-			if (project.getMutationState().revision() != proposal.revision || currentProjectFinish(project) != proposal.projectFinish
-				|| project.getEffectiveWorkCalendar() != proposal.projectCalendar
-				|| findBaseline(project) != proposal.baseline || !proposal.leaves.equals(leafInputs(project))
-				|| !proposal.members.equals(List.copyOf(project.getResourcePool().getResourceList())))
-				throw new StaleProposalException();
-			for (var entry : proposal.rules.entrySet())
-				if (entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey())) != null)
-					throw new StaleProposalException();
-			var shown = proposal.analysis.levelingPlan();
-			try { shown.assertCurrent(); }
-			catch (IllegalStateException stale) { throw new StaleProposalException(); }
-			// Revalidate the exact resource intervals/work totals and the displayed projection
-			// using the SAME leveling plan. Never replace it with an independently generated plan.
-			ResourceCapture current = captureResourceConstraints(project, proposal.scope);
-			if (!proposal.resources.sameInputs(current) || !analyze(project, shown, proposal.settings, current).equals(proposal.analysis))
-				throw new StaleProposalException();
-			return applyPlan(project, proposal.scope, proposal.settings, shown, current);
+			ResourceCapture current = assertProposalCurrent(project, proposal);
+			return applyPlan(project, proposal.scope, proposal.settings, proposal.analysis.levelingPlan(), current);
 		}, CommittedPlanNoticeException::new);
+	}
+
+	/** Checks every input of the displayed proposal and returns the resource capture that matches it. */
+	private ResourceCapture assertProposalCurrent(Project project, Proposal proposal) {
+		if (proposal.owner != project || !proposal.settings.isEnabled()) throw new StaleProposalException();
+		assertUnambiguousTaskIds(project, proposal.scope);
+		if (project.getMutationState().revision() != proposal.revision || currentProjectFinish(project) != proposal.projectFinish
+			|| project.getEffectiveWorkCalendar() != proposal.projectCalendar
+			|| findBaseline(project) != proposal.baseline || !proposal.leaves.equals(leafInputs(project))
+			|| !proposal.members.equals(List.copyOf(project.getResourcePool().getResourceList())))
+			throw new StaleProposalException();
+		for (var entry : proposal.rules.entrySet())
+			if (entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey())) != null)
+				throw new StaleProposalException();
+		var shown = proposal.analysis.levelingPlan();
+		try { shown.assertCurrent(); }
+		catch (IllegalStateException stale) { throw new StaleProposalException(); }
+		// Revalidate the exact resource intervals/work totals and the displayed projection
+		// using the SAME leveling plan. Never replace it with an independently generated plan.
+		ResourceCapture current = captureResourceConstraints(project, proposal.scope);
+		if (!proposal.resources.sameInputs(current) || !analyze(project, shown, proposal.settings, current).equals(proposal.analysis))
+			throw new StaleProposalException();
+		return current;
 	}
 
 	/** Applies the resource-constrained schedule and returns the resulting CCPM buffers. */
