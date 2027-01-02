@@ -1,0 +1,71 @@
+name: "QA #4258 full functional shard 1 of 4"
+on:
+  push:
+    branches: [qa/4258-full-functional-shard]
+permissions:
+  contents: read
+jobs:
+  functional-1-of-4:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7adddb22a25f6f4f13ec587ff1760909fad82eaa
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-disabled: true
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '7adddb22a25f6f4f13ec587ff1760909fad82eaa') { throw 'Unexpected exact checkout' }
+          git rev-parse HEAD
+          .\gradlew.bat installDist --console=plain
+      - name: Run the official full GUI functional shard 1 of 4, no targeted filter
+        id: functional
+        shell: pwsh
+        timeout-minutes: 95
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -Part functional -Shard 1 -ShardCount 4
+      - name: Check the exact target in actual shard XML, even if another test failed
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Host "Full functional shard outcome: ${{ steps.functional.outcome }}"
+          @'
+          import pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path('modules/microproject_ui/build/test-results/guiTest')
+          files = sorted(root.glob('TEST-*.xml'))
+          assert files, 'No actual full GUI XML'
+          wanted = 'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest'
+          method = 'robotViewChangesKeepTheChosenDividerForEveryLowerPaneAndDocument'
+          allcases = [(f,c) for f in files for c in ET.parse(f).getroot().findall('testcase')]
+          targets = [(f,c) for f,c in allcases if c.get('classname')==wanted and c.get('name','').startswith(method)]
+          print('Executed full shard report: classes=', len(files), 'cases=', len(allcases))
+          print('Other failed cases:', [(c.get('classname'),c.get('name')) for f,c in allcases if c.find('failure') is not None or c.find('error') is not None])
+          print('Other skipped cases:', sum(c.find('skipped') is not None for f,c in allcases))
+          assert len(files) > 1 and len(allcases) > 40, 'Not an actual unfiltered full shard'
+          assert len(targets)==1, 'Exact target not uniquely reported by full shard'
+          f,c=targets[0]
+          assert all(c.find(k) is None for k in ('skipped','failure','error')), 'Target did not pass'
+          print('TARGET PASSED', f, c.attrib)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Full shard target evidence failed' }
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: full-functional-shard-4258-evidence
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
