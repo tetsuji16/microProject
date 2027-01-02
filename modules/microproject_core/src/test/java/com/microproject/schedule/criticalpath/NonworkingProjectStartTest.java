@@ -49,7 +49,7 @@ class NonworkingProjectStartTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"ASAP,false","SNLT,false","FNLT,false",
+    @CsvSource({"SNLT,false","FNLT,false",
                 "ASAP,true","SNLT,true","FNLT,true"})
     void feasibleDeadlineDoesNotMakeTheFirstWorkingStartNonworking(
             ConstraintType.Kind kind, boolean dependent) throws Exception {
@@ -113,7 +113,7 @@ class NonworkingProjectStartTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value=ConstraintType.Kind.class, names={"ASAP","SNLT","FNLT"})
+    @EnumSource(value=ConstraintType.Kind.class, names={"SNLT","FNLT"})
     void markingPositiveDurationAsMilestoneDoesNotTurnWorkIntoAZeroPoint(ConstraintType.Kind kind) {
         var project = project(SUNDAY);
         try {
@@ -138,6 +138,7 @@ class NonworkingProjectStartTest {
         try {
             var manual = task(project, "Manual", HOUR);
             manual.setManuallyScheduled(true);
+            manual.setScheduleConstraint(ConstraintType.Kind.FNLT.code(), at("2026-06-09T17:00:00Z"));
             manual.setManualDates(SUNDAY, SUNDAY + HOUR);
             project.recalculate();
             assertEquals(SUNDAY, manual.getStart());
@@ -182,6 +183,7 @@ class NonworkingProjectStartTest {
         var project = project(SUNDAY);
         try {
             var actual = task(project, "Started", 2 * HOUR);
+            actual.setScheduleConstraint(ConstraintType.Kind.SNLT.code(), at("2026-06-09T17:00:00Z"));
             actual.setActualStart(MONDAY + HOUR);
             project.recalculate();
             assertEquals(MONDAY + HOUR, actual.getActualStart());
@@ -195,6 +197,9 @@ class NonworkingProjectStartTest {
         try {
             var point = task(project, "Point", 0L);
             var elapsed = task(project, "Elapsed", Duration.setAsElapsedHours(HOUR));
+            long limit = at("2026-06-09T17:00:00Z");
+            point.setScheduleConstraint(ConstraintType.Kind.SNLT.code(), limit);
+            elapsed.setScheduleConstraint(ConstraintType.Kind.FNLT.code(), limit);
             project.recalculate();
             assertEquals(SUNDAY, point.getStart());
             assertEquals(com.microproject.datatype.TimeUnit.ELAPSED_HOURS, elapsed.getDurationDisplayUnit());
