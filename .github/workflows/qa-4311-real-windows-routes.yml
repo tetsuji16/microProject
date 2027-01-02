@@ -1,0 +1,98 @@
+name: "QA #4311 real recovery, close and Team Planner routes"
+on:
+  push:
+    branches: [qa/4311-real-windows-routes]
+permissions:
+  contents: read
+jobs:
+  exact-windows-routes:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0c6b979d97410e655fd07195e19daf83f9fba98b
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-disabled: true
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '0c6b979d97410e655fd07195e19daf83f9fba98b') { throw 'Unexpected exact checkout' }
+          git rev-parse HEAD
+          .\gradlew.bat installDist --console=plain
+      - name: Verify physical route 1
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/route-1"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          # The existing harness deletes old XML before the actual Gradle invocation.
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.robotSaveShowsMpoRecoveryCopyAfterLockFailure' -Locale ja -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Verify physical route 2
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/route-2"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          # The existing harness deletes old XML before the actual Gradle invocation.
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.quittingWithThreeDocumentsAsksAboutThePaneOnce' -Locale ja -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Verify physical route 3
+        if: always()
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $dest = "evidence/route-3"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          # The existing harness deletes old XML before the actual Gradle invocation.
+          try {
+            .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.teamPlannerTimescaleCommandsChangeItsOwnScaleOnly' -Locale ja -Scale 1.0
+          } finally {
+            Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+          }
+      - name: Assert actual exact GUI XML, no skipped methods
+        if: always()
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, xml.etree.ElementTree as ET
+          tests=["com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.robotSaveShowsMpoRecoveryCopyAfterLockFailure","com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.quittingWithThreeDocumentsAsksAboutThePaneOnce","com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.teamPlannerTimescaleCommandsChangeItsOwnScaleOnly"]
+          for i, target in enumerate(tests, 1):
+              cls, method = target.rsplit('.', 1)
+              dest = pathlib.Path(f'evidence/route-{i}')
+              xmls = list(dest.glob('TEST-*.xml'))
+              cases = [(p,c) for p in xmls for c in ET.parse(p).getroot().findall('testcase')]
+              matches = [(p,c) for p,c in cases if c.get('classname')==cls and c.get('name','').startswith(method)]
+              assert len(cases)==len(matches)==1, (i,[c.attrib for p,c in cases])
+              p,c=matches[0]
+              assert all(c.find(k) is None for k in ('failure','error','skipped')), (i,c.attrib)
+              print('PASS',i,p,c.attrib)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Exact route XML evidence failed' }
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: exact-windows-gantt-lifetime-routes
+          if-no-files-found: error
+          path: |
+            evidence/
+            modules/microproject_ui/build/reports/guiTest-artifacts
