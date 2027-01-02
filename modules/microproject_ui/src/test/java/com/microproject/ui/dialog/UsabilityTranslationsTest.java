@@ -119,7 +119,8 @@ class UsabilityTranslationsTest {
 
 		var base = read("");
 		var bundle = read("_" + (tag.equals("zh-CN") ? "zh" : tag.replace('-', '_')));
-		for (String key : List.of("ccpm.retractPrompt", "ccpm.planReadOnly", "leveling.clear.confirm",
+		for (String key : List.of("ccpm.retractPrompt", "ccpm.planReadOnly",
+				"ccpm.navigation.history", "ccpm.navigation.stale", "leveling.clear.confirm",
 				"recovery.prompt", "recovery.discard.confirm", "ribbonTransfer.confirmOverwrite")) {
 			String text = UsabilityText.text(key, null, locale);
 			assertEquals(bundle.getString(key), text, key);
