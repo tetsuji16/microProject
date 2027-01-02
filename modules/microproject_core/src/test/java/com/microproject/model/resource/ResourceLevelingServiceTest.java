@@ -147,6 +147,19 @@ class ResourceLevelingServiceTest {
 		assertTrue(resource.getAssignments().contains(closedBooking));
 		assertFalse(closedProject.isDirty());
 		assertEquals(closedRevision, closedProject.getMutationState().revision());
+		resource.setMaximumUnits(0D);
+		var all = service.preview(liveProject, List.of(resource), wholeTaskOptions());
+		assertEquals(Set.of(closedTask,liveTask,secondLiveTask),all.unresolved().stream()
+			.map(ResourceLevelingService.Conflict::task).collect(Collectors.toSet()));
+		assertFalse(all.hasChanges());
+		var mine = service.previewSelectedTasks(liveProject,List.of(resource),wholeTaskOptions(),List.of(liveTask));
+		assertEquals(List.of(new ResourceLevelingService.Conflict(resource,liveTask,
+			ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY)),mine.unresolved());
+		assertFalse(mine.hasChanges());
+		assertEquals(bookingStart, closedBooking.getStart());
+		assertEquals(bookingEnd, closedBooking.getEnd());
+		assertFalse(closedProject.isDirty());
+		assertEquals(closedRevision, closedProject.getMutationState().revision());
 	}
 
 	@Test
@@ -1928,6 +1941,77 @@ class ResourceLevelingServiceTest {
 			if (day.getDayOfWeek().getValue() < 6) expected.add(day);
 		assertEquals(expected, tasks.stream().map(task -> java.time.Instant.ofEpochMilli(task.getStart())
 			.atZone(java.time.ZoneOffset.UTC).toLocalDate()).sorted().toList());
+	}
+
+	@Test
+	void zeroCapacityReportsPositiveWorkWithoutMovingItOrFlaggingUnrelatedTasks() {
+		var f = fixture();
+		var real = task(f.project, "Work that cannot fit", 1L);
+		var unassigned = task(f.project, "No assignment", 1L);
+		var completed = task(f.project, "Done", 1L);
+		var milestone = task(f.project, "No work", 0L);
+		var as = AssignmentService.getInstance();
+		var needed = as.newAssignment(real, f.resource, 1D, 0L, this);
+		as.newAssignment(completed, f.resource, 1D, 0L, this);
+		as.newAssignment(milestone, f.resource, 1D, 0L, this);
+		completed.setPercentComplete(1D);
+		f.resource.setMaximumUnits(0D);
+		f.project.recalculate();
+		var service = new ResourceLevelingService();
+		var options = wholeTaskOptions();
+		long start = real.getStart(), finish = real.getEnd(), work = needed.getWork(null);
+		long rev = f.project.getMutationState().revision();
+		assertTrue(work > 0L);
+		assertEquals(0L, milestone.getRemainingWork()); assertEquals(0L, completed.getRemainingWork());
+		var plan = service.preview(f.project, List.of(f.resource), options);
+		assertFalse(plan.isComplete()); assertFalse(plan.hasChanges());
+		assertEquals(List.of(new ResourceLevelingService.Conflict(f.resource, real,
+			ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY)), plan.unresolved());
+		assertEquals(start, real.getStart()); assertEquals(finish, real.getEnd());
+		assertEquals(work, needed.getWork(null)); assertEquals(rev, f.project.getMutationState().revision());
+		assertTrue(service.previewSelectedTasks(f.project,List.of(f.resource),options,List.of(unassigned)).isComplete());
+		var future = new ResourceLevelingService.Options(options.order(),false,false,
+			finish,Long.MAX_VALUE,false,options.sensitivity(),false,false);
+		assertTrue(service.preview(f.project,List.of(f.resource),future).isComplete());
+		var slice = new ResourceLevelingService.Options(options.order(),false,false,
+			start,start + 3_600_000L,false,options.sensitivity(),false,false);
+		assertFalse(service.preview(f.project,List.of(f.resource),slice).isComplete(),
+			"the first planned working hour remains infeasible");
+		f.resource.setBookingTypeKind(BookingType.Kind.PROPOSED);
+		assertTrue(service.preview(f.project,List.of(f.resource),options).isComplete());
+		f.resource.setBookingTypeKind(BookingType.Kind.COMMITTED);
+		f.resource.setResourceType(ResourceType.Kind.MATERIAL.code());
+		assertTrue(service.preview(f.project,List.of(f.resource),options).isComplete());
+	}
+
+	@Test
+	void aScalarIsNotAnEmptyDayAndAnActualPrefixIsNotRemainingDemand() {
+		var f=fixture(); var project=f.project();
+		var task=task(project,"Partly complete",2L);
+		var a=AssignmentService.getInstance().newAssignment(task,f.resource(),1D,0L,this);
+		project.recalculate();
+		long start=a.getStart(), oneHour=3_600_000L, work=a.getWork(null);
+		task.setPercentComplete(.5D);
+		f.resource().setMaximumUnits(0D);
+		var service=new ResourceLevelingService();
+		var firstHour=new ResourceLevelingService.Options(ResourceLevelingService.Order.STANDARD,false,false,
+			start,start+oneHour,false,ResourceLevelingService.Sensitivity.HOUR,false,false);
+		assertEquals(0L,a.knownRemainingWorkIn(start,start+oneHour).orElseThrow());
+		assertTrue(service.preview(project,List.of(f.resource()),firstHour).isComplete(),"actual hours must not be flagged");
+		a.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(work,work/2,work/2,0));
+		assertTrue(a.knownRemainingWorkIn(start,start+oneHour).isEmpty());
+		var expected=new ResourceLevelingService.Conflict(f.resource(),task,
+			ResourceLevelingService.ConflictReason.UNKNOWN_REMAINING_DISTRIBUTION);
+		assertEquals(List.of(expected),service.preview(project,List.of(f.resource()),firstHour).unresolved());
+		assertEquals(work/2,a.knownRemainingWorkIn(a.getStart(),a.getEnd()).orElseThrow());
+		assertEquals(ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY,
+			service.preview(project,List.of(f.resource()),wholeTaskOptions()).unresolved().getFirst().reason());
+		a.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(work,null,null,0));
+		assertTrue(a.knownRemainingWorkIn(a.getStart(),a.getEnd()).isEmpty(),"source omits actual and remaining");
+		assertEquals(List.of(expected),service.preview(project,List.of(f.resource()),wholeTaskOptions()).unresolved());
+		a.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(work,work,0L,0));
+		assertEquals(0L,a.knownRemainingWorkIn(start,start+oneHour).orElseThrow());
+		assertTrue(service.preview(project,List.of(f.resource()),firstHour).isComplete());
 	}
 
 	private Fixture fixture() {

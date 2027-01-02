@@ -149,6 +149,7 @@ public final class ResourceLevelingService {
 	public enum ConflictReason {
 		PREVIEW_BOUND_EXCEEDED,
 		NO_LATER_CAPACITY,
+		UNKNOWN_REMAINING_DISTRIBUTION,
 		INSUFFICIENT_SLACK,
 		STILL_OVERALLOCATED,
 		PRIORITY_1000,
@@ -1075,7 +1076,20 @@ public final class ResourceLevelingService {
 			return false;
 		}
 		DatedResourceCapacity capacity = new DatedResourceCapacity(resource);
-		if (capacity.maximumPossibleUnits() <= 0D) return false;
+		// There is no future placement to search. This is an empty plan, not a successful
+		// resolution, if selected assignments still need work within the requested window.
+		if (capacity.maximumPossibleUnits() <= 0D) {
+			for (Object value : resource.getAssignments()) {
+				if (!(value instanceof Assignment a) || !eligible(a.getTask(), a, options)
+						|| selectedTasks != null && !selectedTasks.contains(a.getTask())) continue;
+				var work = a.knownRemainingWorkIn(options.rangeStart(), options.rangeEnd());
+				if (work.isEmpty())
+					unresolved.add(new Conflict(resource, a.getTask(), ConflictReason.UNKNOWN_REMAINING_DISTRIBUTION));
+				else if (work.getAsLong() > 0L)
+					unresolved.add(new Conflict(resource, a.getTask(), ConflictReason.NO_LATER_CAPACITY));
+			}
+			return false;
+		}
 		scratch.reset(resource.getAssignments().size(), capacity);
 		List<Assignment> assignments = scratch.assignments;
 		for (Object value : resource.getAssignments()) {

@@ -1988,6 +1988,20 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return actualCost(FieldContext.start(null), FieldContext.end(null), true);
 	}
 
+	/** Imported scalar totals cannot locate positive remaining effort within a narrower window. */
+	public java.util.OptionalLong knownRemainingWorkIn(long start, long end) {
+		long from = Math.max(start, getStart()), to = Math.min(end, getEnd());
+		if (to <= from) return java.util.OptionalLong.of(0L);
+		var totals = recordedTotals();
+		if (totals == null) return java.util.OptionalLong.of(remainingWork(from, to));
+		boolean amountKnown = totals.remainingWork() != null || (totals.work() != null && totals.actualWork() != null);
+		if (Long.valueOf(0L).equals(totals.work())) return java.util.OptionalLong.of(0L);
+		if (!amountKnown) return java.util.OptionalLong.empty();
+		long remaining = totals.remainingWorkMillis();
+		return remaining == 0L || (from == getStart() && to == getEnd())
+			? java.util.OptionalLong.of(remaining) : java.util.OptionalLong.empty();
+	}
+
 	public long remainingWork(long start, long end) {
 		ImportedAggregateWork aggregate = recordedTotals();
 		if (aggregate != null)
