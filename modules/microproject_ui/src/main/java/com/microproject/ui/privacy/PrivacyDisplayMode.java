@@ -56,8 +56,13 @@ public final class PrivacyDisplayMode {
 	/** The mask follows the displayed document, including tasks from a different project. */
 	public static String taskName(Project viewed, Task task) {
 		if (task == null) return null;
+		return taskName(viewed, task.getUniqueId(), task.getName());
+	}
+
+	/** Projects an immutable row in the same viewed-document mask as its live counterpart. */
+	public static String taskName(Project viewed, long id, String original) {
 		State state = state(viewed);
-		return state == null ? task.getName() : state.taskNames.getOrDefault(task.getUniqueId(), "Task " + task.getUniqueId());
+		return state == null ? original : state.taskNames.getOrDefault(id, "Task " + id);
 	}
 
 	public static String projectName(Project project) {
@@ -67,8 +72,13 @@ public final class PrivacyDisplayMode {
 
 	public static String resourceName(Project project, Resource resource) {
 		if (resource == null) return null;
+		return resourceName(project, resource.getUniqueId(), resource.getName());
+	}
+
+	/** Projects an immutable row in the same viewed-document mask as its live counterpart. */
+	public static String resourceName(Project project, long id, String original) {
 		State state = state(project);
-		return state == null ? resource.getName() : state.resourceNames.getOrDefault(resource.getUniqueId(), "Resource " + resource.getUniqueId());
+		return state == null ? original : state.resourceNames.getOrDefault(id, "Resource " + id);
 	}
 
 	/** Resolves a resource in any currently open document without changing its name. */
