@@ -973,12 +973,20 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		long old = getActualFinish();
 		if (actualFinish == old)
 			return;
+		// A finished task has no remaining duration and its stop holds the old finish, so setEnd alone would
+		// clamp a correction or leave the task partly complete. Reopen it first.
+		boolean reopen = old != 0L && actualFinish > 0L && !isWbsParent() && !isZeroDuration();
+		long started = reopen ? getActualStart() : 0L;
+		if (reopen)
+			setPercentComplete(0.0);
 		setEnd(actualFinish);
 		// A manually scheduled task keeps a finish of its own, which would otherwise replace the recorded one
 		// at the next calculation and leave the assignments on another date (#3357).
 		if (actualFinish != 0L && isManuallyScheduled() && !isWbsParent())
 			manualFinish = Math.max(manualStart, getEnd());
 		setPercentComplete(1.0);
+		if (reopen && started != 0L && started <= actualFinish && getActualStart() != started)
+			setActualStart(started);
 	}
 	public boolean isZeroDuration() {
 		return Duration.millis(getRawDuration()) == 0;
