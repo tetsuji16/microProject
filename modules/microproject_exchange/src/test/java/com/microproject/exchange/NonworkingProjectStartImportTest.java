@@ -79,12 +79,16 @@ class NonworkingProjectStartImportTest {
         assertEquals(Instant.parse("2026-06-05T17:30:00Z").toEpochMilli(), task.getStart());
         assertEquals(task.getStart(), task.getEnd());
         assertEquals(0L, task.getDurationMillis());
+        assertEquals(0L, task.getActualWork(null));
+        assertEquals(0L, task.getWork(null));
         Path repaired = folder.resolve("repaired-"+fixture+".mpo");
         save(task.getProject(), repaired);
         NormalTask reopened = (NormalTask) load(repaired).findByUniqueId(101L);
         assertEquals(task.getStart(), reopened.getStart());
         assertEquals(task.getEnd(), reopened.getEnd());
         assertEquals(0L, reopened.getDurationMillis());
+        assertEquals(0L, reopened.getActualWork(null));
+        assertEquals(0L, reopened.getWork(null));
         assertArrayEquals(before, Files.readAllBytes(old));
     }
 
@@ -111,7 +115,9 @@ class NonworkingProjectStartImportTest {
         byte[] xml = ("""
             <Project xmlns="http://schemas.microsoft.com/project"><Tasks><Task><UID>101</UID>
             <Start>2026-06-05T17:30:00</Start><Finish>2026-06-05T17:00:00</Finish>%s%s
-            </Task></Tasks></Project>
+            </Task></Tasks><Assignments><Assignment><UID>1</UID><TaskUID>101</TaskUID>
+            <ResourceUID>-65535</ResourceUID><Start>2026-06-05T17:30:00</Start><Finish>2026-06-05T17:00:00</Finish>
+            </Assignment></Assignments></Project>
             """.formatted("missing".equals(duration) ? "" : "<Duration>"+duration+"</Duration>",
                  historical ? "<ActualWork>PT1H0M0S</ActualWork>" : ""))
             .getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -136,6 +142,130 @@ class NonworkingProjectStartImportTest {
         assertEquals(otherStart, ordinary.getStart());
         assertEquals(otherFinish, ordinary.getEnd());
         assertEquals(3_600_000L, ordinary.getDurationMillis());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false","true"})
+    void importedAggregateOnZeroDurationKeepsActualsAndWork(boolean completed) throws Exception {
+        long start = Instant.parse("2026-06-05T17:30:00Z").toEpochMilli();
+        var undo = new DataFactoryUndoController();
+        var pool = ResourcePool.createRourcePool("aggregate", undo);
+        var project = Project.createProject(pool, undo);
+        project.initialize(false, false);
+        project.setStart(start);
+        project.setStartConstraint(start);
+        var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        task.setUniqueId(101L);
+        task.setName("Aggregate");
+        task.setDuration(0L);
+        var row = AssignmentService.getInstance().newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+        task.setDuration(0L);
+        project.recalculate();
+        assertEquals(0L, row.getDurationMillis());
+        var recorded = new com.microproject.model.assignment.Assignment.ImportedAggregateWork(
+            3_600_000L, completed ? 3_600_000L : 0L, completed ? 0L : 3_600_000L, 0,
+            completed ? start : null, completed ? start : null);
+        row.restoreImportedAggregateWork(recorded);
+        assertEquals(recorded, row.getImportedAggregateWork());
+        assertEquals(3_600_000L, row.getWork(null));
+        assertEquals(completed ? 3_600_000L : 0L, row.getActualWork(null));
+        project.recalculate();
+        assertEquals(recorded, row.getImportedAggregateWork());
+        assertEquals(start, task.getStart());
+        assertEquals(start, task.getEnd());
+        // This one-row aggregate shape is not the admitted native 11-row legacy format.
+        // A refusal must be lossless instead of inventing a distribution or discarding actuals.
+        var bytes = new java.io.ByteArrayOutputStream();
+        assertThrows(java.io.IOException.class, () -> new MpoFileImporter().saveProject(project, bytes));
+        assertEquals(0, bytes.size());
+        assertEquals(recorded, row.getImportedAggregateWork());
+        assertEquals(3_600_000L, row.getWork(null));
+        assertEquals(completed ? 3_600_000L : 0L, row.getActualWork(null));
+        assertEquals(completed ? start : 0L, row.getActualStart());
+        assertEquals(completed ? start : 0L, row.getActualFinish());
+    }
+
+    @org.junit.jupiter.api.Test
+    void dependentAndReverseZeroOffsetsUseTheirChosenAnchor() throws Exception {
+        long start = Instant.parse("2026-06-05T17:30:00Z").toEpochMilli();
+        long next = Instant.parse("2026-06-08T09:00:00Z").toEpochMilli();
+        var undo = new DataFactoryUndoController();
+        var project = Project.createProject(ResourcePool.createRourcePool("offset", undo), undo);
+        project.initialize(false, false);
+        project.setStart(start);
+        project.setStartConstraint(start);
+        var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        task.setName("Zero");
+        task.setDuration(0L);
+        project.recalculate();
+        assertEquals(next, task.calcOffsetFrom(start, next, true, true, true));
+        assertEquals(-start, task.calcOffsetFrom(-start, -next, true, true, true));
+        assertEquals(-start, task.calcOffsetFrom(-start, -next, false, false, false));
+        var predecessor = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        predecessor.setName("Work");
+        predecessor.setDuration(3_600_000L);
+        com.microproject.model.dependency.DependencyService.getInstance().newDependency(predecessor, task,
+            com.microproject.model.dependency.DependencyType.Kind.FS, 0L, project);
+        project.recalculate();
+        assertEquals(predecessor.getEnd(), task.getStart());
+        assertEquals(task.getStart(), task.getEnd());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3600000","28800000"})
+    void delayedAssignmentRemainsAZeroPoint(long delay) throws Exception {
+        long start = Instant.parse("2026-06-05T17:30:00Z").toEpochMilli();
+        var undo = new DataFactoryUndoController();
+        var pool = ResourcePool.createRourcePool("delay", undo);
+        var project = Project.createProject(pool, undo);
+        project.initialize(false, false);
+        project.setStart(start);
+        project.setStartConstraint(start);
+        var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        task.setDuration(0L);
+        var row = AssignmentService.getInstance().newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+        task.setDuration(0L);
+        row.setDelay(delay);
+        project.recalculate();
+        assertEquals(0L, row.getDurationMillis());
+        assertEquals(row.getStart(), row.getEnd());
+        assertEquals(0L, row.getWork(null));
+        assertEquals(row.getEnd(), task.getEnd());
+        assertTrue(task.getStart() <= task.getEnd());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"duplicateRawUid","duplicateSidecarUid","sidecarActualFinish","assignmentWork","assignmentActual","missingAssignment","assignmentTimephased","sidecarUnassignedWork"})
+    void malformedOrHistoricalZeroProjectionIsNotRepaired(String variant) throws Exception {
+        long start = Instant.parse("2026-06-05T17:30:00Z").toEpochMilli();
+        long finish = Instant.parse("2026-06-05T17:00:00Z").toEpochMilli();
+        var undo = new DataFactoryUndoController();
+        var project = Project.createProject(ResourcePool.createRourcePool("malformed", undo), undo);
+        project.initialize(false, false);
+        project.setStart(start);
+        project.setStartConstraint(start);
+        var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        task.setUniqueId(101L);
+        task.setDuration(0L);
+        project.recalculate();
+        String taskXml = "<Task><UID>101</UID><Start>2026-06-05T17:30:00</Start><Finish>2026-06-05T17:00:00</Finish><Duration>PT0H0M0S</Duration></Task>";
+        String assignment = "<Assignment><UID>1</UID><TaskUID>101</TaskUID><ResourceUID>-65535</ResourceUID>"
+            + "<Start>2026-06-05T17:30:00</Start><Finish>2026-06-05T17:00:00</Finish>"
+            + ("assignmentWork".equals(variant) ? "<Work>PT1H0M0S</Work>" : "")
+            + ("assignmentActual".equals(variant) ? "<ActualFinish>2026-06-05T17:30:00</ActualFinish>" : "")
+            + ("assignmentTimephased".equals(variant) ? "<TimephasedData/>" : "") + "</Assignment>";
+        String xml = "<Project xmlns='http://schemas.microsoft.com/project'><Tasks>" + taskXml
+            + ("duplicateRawUid".equals(variant) ? taskXml.replace("PT0H0M0S","PT1H0M0S") : "") + "</Tasks>"
+            + ("missingAssignment".equals(variant) ? "" : "<Assignments>"+assignment+"</Assignments>") + "</Project>";
+        String row = """
+            {"taskUid":101,"constraintType":0,"constraintDate":0,"start":%d,"finish":%d,"actualStart":0%s}
+            """.formatted(start, finish, "sidecarActualFinish".equals(variant) ? ",\"actualFinish\":"+start
+                : "sidecarUnassignedWork".equals(variant) ? ",\"unassignedWork\":3600000" : "");
+        String sidecar = "{\"version\":1,\"tasks\":["+row+("duplicateSidecarUid".equals(variant)? ","+row : "")+"]}";
+        assertThrows(java.io.IOException.class, () -> MpoTaskSchedulesJson.restoreTaskSchedules(project,
+            sidecar.getBytes(java.nio.charset.StandardCharsets.UTF_8), xml.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertEquals(start, task.getStart());
+        assertEquals(start, task.getEnd());
     }
 
     private static void save(Project project, Path file) throws Exception {

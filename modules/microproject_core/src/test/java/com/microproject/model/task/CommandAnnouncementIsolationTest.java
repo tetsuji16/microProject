@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -130,7 +131,7 @@ class CommandAnnouncementIsolationTest {
 	@Test
 	void aFatalRestoreFailureProtectsBothDocumentsEvenWhenOlderCapturesCannotRun() {
 		var fatal = new OutOfMemoryError("simulated restore failure");
-		var failure = assertThrows(IllegalStateException.class, () -> failing.project().runModelCommand(outer -> {
+		var failure = assertThrows(OutOfMemoryError.class, () -> failing.project().runModelCommand(outer -> {
 			outer.run();
 			failing.rename(failing.first(), "Outer");
 			healthy.rename(healthy.first(), "Inner");
@@ -138,7 +139,8 @@ class CommandAnnouncementIsolationTest {
 			throw new IllegalStateException("edit failed");
 		}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
 
-		assertEquals(fatal, failure.getSuppressed()[0]);
+		assertSame(fatal, failure); // #4177: not the failure of the edit, which a caller takes for a refusal
+		assertEquals("edit failed", failure.getSuppressed()[0].getMessage());
 		assertEquals("Outer", failing.first().getName());
 		assertEquals("Inner", healthy.first().getName());
 		assertTrue(failing.project().isContentUncertain());

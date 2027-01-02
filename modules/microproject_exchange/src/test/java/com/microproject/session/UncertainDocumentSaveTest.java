@@ -44,11 +44,12 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
+import com.microproject.util.UiDispatch;
 
 /** #410: when even the way back from a failed edit fails, the file keeps the last good state. */
 class UncertainDocumentSaveTest {
 	@TempDir Path folder;
-	private final List<Object> shown = new ArrayList<>();
+	private final List<Object> shown = java.util.Collections.synchronizedList(new ArrayList<>());
 	private final boolean clientSide = Environment.isClientSide();
 
 	@BeforeEach
@@ -240,20 +241,136 @@ class UncertainDocumentSaveTest {
 		failWithoutAWayBack(project);
 		assertTrue(save(project, folder.resolve("copy.mpo"), true));
 
-		Files.createDirectory(folder.resolve("sub"));
-		List<Path> spellings = new ArrayList<>(List.of(file, folder.resolve("sub/../copied.mpo"),
-			Files.createLink(folder.resolve("hard.mpo"), file)));
-		Path upper = folder.resolve("COPIED.MPO");
-		if (Files.exists(upper)) spellings.add(upper); // a file system that ignores case
-		try {
-			spellings.add(Files.createSymbolicLink(folder.resolve("symbolic.mpo"), file));
-		} catch (java.io.IOException | UnsupportedOperationException notAllowed) {
-			// Windows without the right to create symbolic links
-		}
-		for (Path spelling : spellings) {
+		for (Path spelling : spellings(file, "copied")) {
 			assertFalse(save(project, spelling, true), spelling.toString());
 			assertArrayEquals(good, Files.readAllBytes(file), spelling.toString());
 		}
+	}
+
+	/** #4176: a rescue copy moves a document away from its file, and no other document may take that file then. */
+	@ParameterizedTest
+	@CsvSource({ "java.lang.OutOfMemoryError,false", "java.lang.InternalError,false", "java.lang.ThreadDeath,false",
+		"java.lang.OutOfMemoryError,true", "java.lang.InternalError,true", "java.lang.ThreadDeath,true" })
+	void noDocumentReplacesTheLastGoodFileOfAnotherOneAfterBothWereRescued(Class<? extends Error> kind, boolean caughtInside)
+			throws Exception {
+		withItsOwnFactory(factory -> {
+			Project a = savedAndOpen(factory, "a"), b = savedAndOpen(factory, "b"), healthy = savedAndOpen(factory, "healthy");
+			Path fileA = Path.of(a.getFileName()), fileB = Path.of(b.getFileName());
+			byte[] goodA = Files.readAllBytes(fileA), goodB = Files.readAllBytes(fileB);
+			failFatally(a, b, kind.getConstructor().newInstance(), caughtInside);
+			assertTrue(a.isContentUncertain() && b.isContentUncertain() && a.isReadOnly() && b.isReadOnly());
+
+			// Before the rescue the files are the current ones of two open documents.
+			assertRefused(a, fileB, inAnotherWindow(fileB), fileB, goodB);
+			assertRefused(b, fileA, inAnotherWindow(fileA), fileA, goodA);
+			for (Project project : List.of(a, b)) {
+				assertFalse(save(project, Path.of(project.getFileName()), false));
+				SaveOptions snapshot = options(folder.resolve("snapshot.mpo"), true);
+				snapshot.setRecoverySnapshot(true);
+				assertNull(factory.getSaveProjectJob(project, snapshot));
+			}
+			assertTrue(save(a, folder.resolve("rescued-a.mpo"), true));
+			assertTrue(save(b, folder.resolve("rescued-b.mpo"), true));
+
+			assertEquals(List.of("Half done"), taskNames(folder.resolve("rescued-a.mpo")));
+			assertEquals(List.of("Half done"), taskNames(folder.resolve("rescued-b.mpo")));
+
+			for (Path spelling : spellings(fileB, "b")) {
+				assertRefused(a, spelling, uncertain(b), fileB, goodB);
+				assertRefused(healthy, spelling, uncertain(b), fileB, goodB);
+				assertRefused(b, spelling, uncertain(b), fileB, goodB);
+			}
+			for (Path spelling : spellings(fileA, "a")) {
+				assertRefused(b, spelling, uncertain(a), fileA, goodA);
+				assertRefused(healthy, spelling, uncertain(a), fileA, goodA);
+				assertRefused(a, spelling, uncertain(a), fileA, goodA);
+			}
+			assertRefused(a, folder.resolve("rescued-b.mpo"), inAnotherWindow(folder.resolve("rescued-b.mpo")), fileB, goodB);
+
+			// Every other file stays available to all three.
+			assertTrue(save(a, folder.resolve("second-copy-a.mpo"), true));
+			assertTrue(save(b, folder.resolve("second-copy-b.mpo"), true));
+			assertTrue(save(healthy, Path.of(healthy.getFileName()), false));
+			assertTrue(save(healthy, folder.resolve("healthy-copy.mpo"), true));
+			assertTrue(save(healthy, folder.resolve("healthy.mpo"), true), "a healthy document frees the file it left");
+			assertArrayEquals(goodA, Files.readAllBytes(fileA));
+			assertArrayEquals(goodB, Files.readAllBytes(fileB));
+			assertEquals(List.of("Task of a"), taskNames(fileA));
+			assertEquals(List.of("Task of b"), taskNames(fileB));
+		});
+	}
+
+	@Test
+	void aSaveThatWasAcceptedEarlierStillLeavesTheLastGoodFileOfAnotherDocument() throws Exception {
+		withItsOwnFactory(factory -> {
+			Project a = savedAndOpen(factory, "a"), b = projectWithTask("b");
+			factory.addProject(b, false, false);
+			Path target = folder.resolve("shared-choice.mpo");
+			SaveOptions options = options(target, true);
+			var accepted = factory.getSaveProjectJob(a, options); // nobody uses the file yet
+			assertNotNull(accepted);
+
+			assertTrue(save(b, target, true));
+			byte[] good = Files.readAllBytes(target);
+			failWithoutAWayBack(b);
+			assertTrue(save(b, folder.resolve("rescued.mpo"), true));
+			showEarlierMessages();
+			shown.clear();
+			CountDownLatch completed = new CountDownLatch(1);
+			accepted.addCompletionRunnable(completed::countDown);
+			accepted.execute();
+
+			assertTrue(completed.await(20, TimeUnit.SECONDS));
+			showEarlierMessages();
+			assertArrayEquals(good, Files.readAllBytes(target));
+			assertEquals(List.of(uncertain(b)), shown);
+			assertEquals(folder.resolve("a.mpo").toString(), a.getFileName());
+		});
+	}
+
+	/** The way to go on from the last good state: open the file again and work in it. */
+	@Test
+	void aHealthyDocumentOpenedFromTheLastGoodFileSavesToItAndOthersStillDoNot() throws Exception {
+		withItsOwnFactory(factory -> {
+			Project damaged = savedAndOpen(factory, "plan"), other = savedAndOpen(factory, "other");
+			Path file = Path.of(damaged.getFileName());
+			failWithoutAWayBack(damaged);
+			assertTrue(save(damaged, folder.resolve("rescued.mpo"), true));
+			Project reopened = new ProjectMergeService().loadExternalProjectResult(file.toString()).getProject();
+			reopened.setFileName(file.toString());
+			factory.addProject(reopened, false, false);
+
+			reopened.getTasks().getFirst().setName("Went on");
+			assertTrue(save(reopened, file, false));
+			assertTrue(save(reopened, file, true));
+			assertEquals(List.of("Went on"), taskNames(file));
+			byte[] good = Files.readAllBytes(file);
+			assertRefused(other, file, inAnotherWindow(file), file, good);
+			assertRefused(damaged, file, uncertain(damaged), file, good);
+
+			// A hard link is the same content under a name of its own, so it does not stand for the file.
+			Path link = Files.createLink(folder.resolve("link.mpo"), file);
+			reopened.setFileName(link.toString());
+			assertRefused(reopened, file, uncertain(damaged), file, good);
+		});
+	}
+
+	@Test
+	void theProtectionEndsWithTheDocumentThatCouldNotBeRestoredAndNeverStartsForAHealthyOne() throws Exception {
+		withItsOwnFactory(factory -> {
+			Project damaged = savedAndOpen(factory, "damaged"), moved = savedAndOpen(factory, "moved");
+			Project other = savedAndOpen(factory, "other");
+			Path damagedFile = Path.of(damaged.getFileName()), movedFile = Path.of(moved.getFileName());
+			byte[] good = Files.readAllBytes(damagedFile);
+			assertTrue(save(moved, folder.resolve("moved-away.mpo"), true));
+			assertTrue(save(other, movedFile, true));
+
+			failWithoutAWayBack(damaged);
+			assertTrue(save(damaged, folder.resolve("rescued.mpo"), true));
+			assertRefused(other, damagedFile, uncertain(damaged), damagedFile, good);
+			close(factory, damaged);
+			assertTrue(save(other, damagedFile, true), "a file that no open document needs can be replaced");
+		});
 	}
 
 	@Test
@@ -278,6 +395,103 @@ class UncertainDocumentSaveTest {
 		SaveOptions later = options(folder.resolve("later.mpo"), true);
 		later.setRecoverySnapshot(true);
 		assertNull(ProjectFactory.getInstance().getSaveProjectJob(project, later));
+	}
+
+	private interface FactoryUse { void accept(ProjectFactory factory) throws Exception; }
+
+	private static void withItsOwnFactory(FactoryUse use) throws Exception {
+		SessionFactory sessions = SessionFactory.getInstance();
+		LocalSession session = sessions.getLocalSession();
+		JobQueue previousQueue = sessions.getJobQueue(), previousSessionQueue = session.getJobQueue();
+		sessions.setJobQueue(new JobQueue("uncertain", false));
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previous = ProjectFactory.getInstance();
+		ProjectFactory factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			use.accept(factory);
+		} finally {
+			singleton.set(null, previous);
+			sessions.setJobQueue(previousQueue);
+			session.setJobQueue(previousSessionQueue);
+		}
+	}
+
+	private Project savedAndOpen(ProjectFactory factory, String name) throws Exception {
+		Project project = projectWithTask(name);
+		assertTrue(save(project, folder.resolve(name + ".mpo"), false));
+		factory.addProject(project, false, false);
+		return project;
+	}
+
+	/** One edit changes both documents, and the way back of B is cut off before it restores anything. */
+	private static void failFatally(Project a, Project b, Error fatal, boolean caughtInside) {
+		assertSame(fatal, assertThrows(Throwable.class, () -> a.runModelMutation(outer -> {
+			outer.run();
+			a.getTasks().getFirst().setName("Half done");
+			try {
+				b.runModelMutation(inner -> {
+					inner.run();
+					b.getTasks().getFirst().setName("Half done");
+					b.beforeRestore(() -> { throw fatal; });
+					throw new IllegalStateException("the edit failed");
+				});
+			} catch (Throwable failure) {
+				if (!caughtInside) throw failure;
+			}
+			return true;
+		})));
+		assertEquals("Half done", a.getTasks().getFirst().getName());
+		assertEquals("Half done", b.getTasks().getFirst().getName());
+	}
+
+	private static void close(ProjectFactory factory, Project project) throws Exception {
+		var job = factory.getRemoveProjectJob(project, false, false, false);
+		CountDownLatch completed = new CountDownLatch(1);
+		job.addCompletionRunnable(completed::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(job);
+		assertTrue(completed.await(20, TimeUnit.SECONDS), "the document did not close");
+		assertNull(job.getFailureException());
+	}
+
+	private void assertRefused(Project project, Path target, String message, Path original, byte[] good) throws Exception {
+		showEarlierMessages();
+		shown.clear();
+		String before = project.getFileName();
+		assertFalse(save(project, target, true), project.getName() + " -> " + target);
+		showEarlierMessages();
+		assertEquals(List.of(message), shown, project.getName() + " -> " + target);
+		assertArrayEquals(good, Files.readAllBytes(original), project.getName() + " -> " + target);
+		assertEquals(before, project.getFileName());
+	}
+
+	/** A refusal from outside the event thread is shown on it. */
+	private static void showEarlierMessages() throws Exception {
+		CountDownLatch done = new CountDownLatch(1);
+		UiDispatch.invokeLater(done::countDown);
+		assertTrue(done.await(20, TimeUnit.SECONDS));
+	}
+
+	private static String uncertain(Project project) { return Messages.format("Message.contentUncertain", project.getName()); }
+
+	private static String inAnotherWindow(Path file) {
+		return Messages.format("Message.saveTargetOpenInAnotherWindow", file.getFileName().toString());
+	}
+
+	/** The names under which the file can be chosen: as it is, through a folder, a link, and another case. */
+	private List<Path> spellings(Path file, String name) throws java.io.IOException {
+		Files.createDirectories(folder.resolve("sub"));
+		List<Path> spellings = new ArrayList<>(List.of(file, folder.resolve("sub/../" + name + ".mpo"),
+			Files.createLink(folder.resolve("hard-" + name + ".mpo"), file)));
+		Path upper = folder.resolve(name.toUpperCase(java.util.Locale.ROOT) + ".MPO");
+		if (Files.exists(upper)) spellings.add(upper); // a file system that ignores case
+		try {
+			spellings.add(Files.createSymbolicLink(folder.resolve("symbolic-" + name + ".mpo"), file));
+		} catch (java.io.IOException | UnsupportedOperationException notAllowed) {
+			// Windows without the right to create symbolic links
+		}
+		return spellings;
 	}
 
 	private static Project projectWithTask(String name) {

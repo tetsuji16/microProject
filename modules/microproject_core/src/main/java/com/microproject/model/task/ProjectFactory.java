@@ -1231,29 +1231,48 @@ public class ProjectFactory {
 	}
 
 	/**
-	 * Returns another open document, linked subprojects included, whose file is
-	 * {@code target}. Writing there would replace that document's file while its
-	 * window keeps its own edits and binding.
+	 * Returns another open document, linked subprojects included, that needs the file at
+	 * {@code target}. Writing to its current file would replace that file while its window keeps its
+	 * own edits and binding. The file with the last good state of a document that could not be restored
+	 * stays needed after that document was saved under another name, until the document is closed (#4176).
 	 */
 	public Project findOtherOpenDocumentAt(Project saving, String target) {
 		if (target == null || target.isBlank()) return null;
-		String targetKey = LocalProjectFileAdmission.canonicalPathKey(target);
 		while (true) {
 			List<OpenProjectPath> snapshot = openProjectPathSnapshot();
-			List<OpenProjectPathKey> keyed = snapshot.stream()
-				.filter(open -> open.fileName() != null && !open.fileName().isBlank())
-				.map(open -> new OpenProjectPathKey(open.project(), open.fileName(),
-					LocalProjectFileAdmission.canonicalPathKey(open.fileName())))
-				.toList();
-			Project owner = keyed.stream().filter(open -> open.project() != saving && targetKey.equals(open.key()))
-				.map(OpenProjectPathKey::project).findFirst().orElse(null);
+			Project owner = ownerOf(keyed(snapshot), saving, target);
 			if (ProjectMutationState.coordinated(() -> matchesOpenProjectPathSnapshot(snapshot)))
 				return owner;
 		}
 	}
 
-	private record OpenProjectPath(Project project, String fileName) { }
-	private record OpenProjectPathKey(Project project, String fileName, String key) { }
+	/** Resolves links, so it runs before any project lock is taken. */
+	private static Project ownerOf(List<OpenProjectPathKey> openPaths, Project saving, String target) {
+		String targetKey = LocalProjectFileAdmission.canonicalPathKey(target);
+		for (OpenProjectPathKey open : openPaths)
+			if (open.project() != saving && targetKey.equals(open.key())) return open.project();
+		// A healthy document that was opened from the last good file goes on working in its own file.
+		if (!saving.isContentUncertain() && targetKey.equals(pathKey(saving.getFileName()))) return null;
+		for (OpenProjectPathKey open : openPaths)
+			if (open.project() != saving && Project.sameFile(target, open.lastGoodFile())) return open.project();
+		return null;
+	}
+
+	private static String pathKey(String fileName) {
+		return fileName == null || fileName.isBlank() ? null : LocalProjectFileAdmission.canonicalPathKey(fileName);
+	}
+
+	private static List<OpenProjectPathKey> keyed(List<OpenProjectPath> snapshot) {
+		return snapshot.stream().map(open ->
+			new OpenProjectPathKey(open.project(), pathKey(open.fileName()), open.lastGoodFile())).toList();
+	}
+
+	private record OpenProjectPath(Project project, String fileName, String lastGoodFile) {
+		static OpenProjectPath of(Project project) {
+			return new OpenProjectPath(project, project.getFileName(), project.getLastGoodFile());
+		}
+	}
+	private record OpenProjectPathKey(Project project, String key, String lastGoodFile) { }
 
 	private List<OpenProjectPath> openProjectPathSnapshot() {
 		return ProjectMutationState.coordinated(() -> {
@@ -1262,19 +1281,22 @@ public class ProjectFactory {
 			// revalidation must count document owners by identity, not count tree nodes.
 			Set<Project> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 			portfolio.forProjects(open -> {
-				if (seen.add(open)) snapshot.add(new OpenProjectPath(open, open.getFileName()));
+				if (seen.add(open)) snapshot.add(OpenProjectPath.of(open));
 			});
 			return snapshot;
 		});
 	}
 
 	private boolean matchesOpenProjectPathSnapshot(List<OpenProjectPath> snapshot) {
-		IdentityHashMap<Project, String> current = new IdentityHashMap<>();
-		portfolio.forProjects(open -> current.put(open, open.getFileName()));
+		IdentityHashMap<Project, OpenProjectPath> current = new IdentityHashMap<>();
+		portfolio.forProjects(open -> current.put(open, OpenProjectPath.of(open)));
 		if (current.size() != snapshot.size()) return false;
-		for (OpenProjectPath open : snapshot)
-			if (!current.containsKey(open.project()) || !java.util.Objects.equals(current.get(open.project()), open.fileName()))
+		for (OpenProjectPath open : snapshot) {
+			OpenProjectPath now = current.get(open.project());
+			if (now == null || !java.util.Objects.equals(now.fileName(), open.fileName())
+					|| !java.util.Objects.equals(now.lastGoodFile(), open.lastGoodFile()))
 				return false;
+		}
 		return true;
 	}
 
@@ -1288,19 +1310,10 @@ public class ProjectFactory {
 		LocalProjectFileAdmission.PreparedWritePaths prepared = localProjectFileAdmission.prepareWriteTargets(targets);
 		while (true) {
 			List<OpenProjectPath> snapshot = openProjectPathSnapshot();
-			List<OpenProjectPathKey> keyed = snapshot.stream()
-				.filter(open -> open.fileName() != null && !open.fileName().isBlank())
-				.map(open -> new OpenProjectPathKey(open.project(), open.fileName(),
-					LocalProjectFileAdmission.canonicalPathKey(open.fileName())))
-				.toList();
+			SavePathReservation denied = deniedByAnOpenDocument(keyed(snapshot), targets);
 			SavePathReservation result = ProjectMutationState.coordinated(() -> {
 				if (!matchesOpenProjectPathSnapshot(snapshot)) return null;
-				for (LocalProjectFileAdmission.PreparedTarget target : prepared.targets()) {
-					Project owner = keyed.stream().filter(open -> open.project() != target.owner()
-						&& target.key().equals(open.key())).map(OpenProjectPathKey::project).findFirst().orElse(null);
-					if (owner != null)
-						return new SavePathReservation(null, owner, target.key());
-				}
+				if (denied != null) return denied;
 			LocalProjectFileAdmission.WriteAttempt write = localProjectFileAdmission.tryReserveWrites(prepared);
 			return new SavePathReservation(write.lease(), null, write.blockedPath());
 			});
@@ -1308,10 +1321,29 @@ public class ProjectFactory {
 		}
 	}
 
+	private static SavePathReservation deniedByAnOpenDocument(List<OpenProjectPathKey> openPaths,
+			List<LocalProjectFileAdmission.SaveTarget> targets) {
+		for (LocalProjectFileAdmission.SaveTarget target : targets) {
+			Project owner = ownerOf(openPaths, target.owner(), target.fileName());
+			if (owner != null)
+				return new SavePathReservation(null, owner, LocalProjectFileAdmission.canonicalPathKey(target.fileName()));
+		}
+		return null;
+	}
+
 	public void warnSaveTargetAdmissionConflict(SavePathReservation conflict) {
 		if (conflict == null || conflict.acquired()) return;
-		String path = conflict.blockingOwner() == null ? conflict.blockedPath() : conflict.blockingOwner().getFileName();
-		String message = Messages.format("Message.saveTargetOpenInAnotherWindow", FilePathUtils.fileName(path));
+		warnSaveTargetIsNeeded(conflict.blockingOwner(), conflict.blockedPath());
+	}
+
+	/** Without an owner, another save or open is using the file. */
+	private static void warnSaveTargetIsNeeded(Project owner, String target) {
+		String current = owner == null ? target : owner.getFileName();
+		// After a rescue the window shows the copy; the file is kept for the state it holds.
+		boolean keptForItsState = owner != null && owner.isContentUncertain()
+			&& !LocalProjectFileAdmission.canonicalPathKey(target).equals(pathKey(current));
+		String message = keptForItsState ? Messages.format("Message.contentUncertain", owner.getName())
+			: Messages.format("Message.saveTargetOpenInAnotherWindow", FilePathUtils.fileName(current));
 		Runnable warning = () -> Alert.warn(message);
 		if (UiDispatch.isDispatchThread()) warning.run();
 		else UiDispatch.invokeLater(warning);
@@ -1321,14 +1353,11 @@ public class ProjectFactory {
 		public boolean acquired() { return lease != null; }
 	}
 
-	/** Stops a user save before any write when its target is another open document's file. */
+	/** Stops a user save before any write when another open document needs the file at its target. */
 	public boolean warnIfSaveTargetsAnotherOpenDocument(Project saving, String target) {
 		Project owner = findOtherOpenDocumentAt(saving, target);
 		if (owner == null) return false;
-		String message = Messages.format("Message.saveTargetOpenInAnotherWindow", FilePathUtils.fileName(owner.getFileName()));
-		Runnable warning = () -> Alert.warn(message);
-		if (UiDispatch.isDispatchThread()) warning.run();
-		else UiDispatch.invokeLater(warning);
+		warnSaveTargetIsNeeded(owner, target);
 		return true;
 	}
 

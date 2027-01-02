@@ -734,6 +734,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** Where this assignment starts, after its own delay, when its task starts at the given date. */
 	public long computeStart(long startDate, long dependencyDate) {
+		return computeStart(startDate, dependencyDate, true);
+	}
+
+	private long computeStart(long startDate, long dependencyDate, boolean useSooner) {
 		long delay = this.calcTotalDelay();
 		long s = startDate;
 		if (getPercentComplete() == 0) { // if no completion, use task dependency date if needed
@@ -741,7 +745,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 				s = dependencyDate;
 		}
 		if (delay > 0)
-			s = getEffectiveWorkCalendar().add(s,delay,true);
+			s = getEffectiveWorkCalendar().add(s,delay,useSooner);
 		return s;
 	}
 
@@ -749,12 +753,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	public long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner) {
 		long start;
+		boolean instantaneous = detail.getDuration() == 0L;
 		if (ahead)
-			start = computeStart(startDate,dependencyDate);
+			start = computeStart(startDate, dependencyDate, !instantaneous || startDate < 0L);
 		else
 			start = startDate;
-		// A zero-length assignment without a delay occupies one instant, even outside working time.
-		if (detail.getDuration() == 0L && calcTotalDelay() == 0L) return start;
+		// Keep the assignment's chosen instant, including a delay that lands at a work boundary.
+		// Going backward still has to subtract a nonzero delay.
+		if (instantaneous && (ahead || calcTotalDelay() == 0L)) return start;
 		// A forward remaining-pass finish includes the actual prefix as well as the
 		// remaining work. Use the assignment's stored span once, as getEnd() does.
 		// The two progress-reporting durations are rounded independently to seconds;
