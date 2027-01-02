@@ -1,0 +1,95 @@
+name: Verify recovered paste selection and refusal
+on:
+  push:
+    branches: ['qa/4309-4310-recovery-6347d07']
+permissions:
+  contents: read
+jobs:
+  focused-red-green:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BASE_SHA: 6347d07df1e0b21315e1ad604c6f448dd3e52962
+      ORIGINAL_BASE_SHA: 85c32eccbf21e468bddd65a886acbe8fa996de39
+      WIP_SHA: 2fc1deb1e4001b8ccecf88842d564d8e3480943a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.BASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git fetch --no-tags origin "$WIP_SHA"
+          test "$(git rev-parse "$WIP_SHA^")" = "$ORIGINAL_BASE_SHA"
+          mkdir -p qa-results/red qa-results/green
+          git rev-parse HEAD > qa-results/base-sha
+          git rev-parse "$WIP_SHA" > qa-results/wip-sha
+          test_paths=(
+            modules/microproject_ui/src/test/java/com/microproject/ui/frame/RibbonButtonBehaviorTest.java
+            modules/microproject_ui/src/test/java/com/microproject/ui/view/spreadsheet/TaskSheetBulkEditRollbackTest.java
+          )
+          product_paths=(
+            modules/microproject_ui/src/main/java/com/microproject/ui/frame/TaskCommandRouter.java
+            modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/PasteValuesCommand.java
+            modules/microproject_ui/src/main/java/com/microproject/ui/view/spreadsheet/SheetCellResolver.java
+          )
+          for p in "${test_paths[@]}" "${product_paths[@]}"; do
+            test "$(git rev-parse "$BASE_SHA:$p")" = "$(git rev-parse "$ORIGINAL_BASE_SHA:$p")"
+          done
+          for p in "${test_paths[@]}"; do git show "$WIP_SHA:$p" > "$p"; done
+          set +e
+          bash gradlew --no-daemon --max-workers=2 :microproject_ui:test --tests '*RibbonButtonBehaviorTest.normalPasteUsesActualUsageAssignmentSelectionNotTheTaskOnlyResolver' --tests '*TaskSheetBulkEditRollbackTest.aPreflightDateRefusalReportsTheModelReasonBeforeAnyWrite' -PtestTimeZone=UTC > qa-results/red/gradle.log 2>&1
+          red_status=$?
+          set -e
+          cat qa-results/red/gradle.log | tail -40
+          test "$red_status" -ne 0
+          cp modules/microproject_ui/build/test-results/test/TEST-*.xml qa-results/red/
+          python - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          red=list(pathlib.Path('qa-results/red').glob('TEST-*.xml'))
+          assert len(red)==2,red
+          route=next(p for p in red if 'RibbonButtonBehaviorTest' in p.name)
+          validation=next(p for p in red if 'TaskSheetBulkEditRollbackTest' in p.name)
+          for p,count,need in [(route,1,'REJECTED'),(validation,2,'Invalid Date')]:
+              suite=E.parse(p).getroot()
+              assert tuple(int(suite.attrib[k]) for k in ('tests','failures','errors','skipped'))==(count,count,0,0),suite.attrib
+              for failure in suite.findall('testcase/failure'):
+                  assert need in failure.attrib['message'],failure.attrib
+              print(p.name,suite.attrib)
+          PY
+          for p in "${product_paths[@]}"; do git show "$WIP_SHA:$p" > "$p"; done
+          for p in "${test_paths[@]}" "${product_paths[@]}"; do
+            test "$(git hash-object "$p")" = "$(git rev-parse "$WIP_SHA:$p")"
+          done
+          git diff --check
+          git diff --name-only > qa-results/changed-paths
+          test "$(wc -l < qa-results/changed-paths)" -eq 5
+          bash gradlew --no-daemon --max-workers=2 :microproject_ui:test --tests '*RibbonButtonBehaviorTest' --tests '*TaskSheetBulkEditRollbackTest' --tests '*PasteActualPairTest' --tests '*UsageActualStartAdmissionTest' --tests '*MicrosoftShortcutsRootPaneTest' -PtestTimeZone=UTC > qa-results/green/gradle.log 2>&1
+          cp modules/microproject_ui/build/test-results/test/TEST-*.xml qa-results/green/
+          python - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          files=list(pathlib.Path('qa-results/green').glob('TEST-*.xml'))
+          assert len(files)==5,files
+          count=0
+          for p in files:
+              s=E.parse(p).getroot()
+              assert all(int(s.attrib[k])==0 for k in ('failures','errors','skipped')),s.attrib
+              count+=int(s.attrib['tests'])
+              print(p.name,s.attrib)
+          assert count>=147,count
+          print('GREEN',count)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: recovered-paste-red-green
+          path: qa-results
