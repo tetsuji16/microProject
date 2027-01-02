@@ -301,6 +301,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (project != null) {
 			project.removeScheduleListener(this);
 		}
+		// Stops its timer, which would otherwise keep the closed document alive.
+		if (ccpmComparison != null) ccpmComparison.cancel();
 		cleanupContentViews();
 		super.cleanUp();
 		spreadSheet=null;
