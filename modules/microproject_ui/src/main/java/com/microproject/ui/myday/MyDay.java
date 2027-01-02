@@ -7,16 +7,23 @@ package com.microproject.ui.myday;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.function.Supplier;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
@@ -27,6 +34,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 
 import com.microproject.i18n.Messages;
@@ -80,12 +88,16 @@ public final class MyDay extends JPanel {
 	private transient long assigneeId;
 	private transient LocalDate selectedDate;
 	private transient CriticalChainDailyWorkService.Snapshot snapshot;
+	private transient CriticalChainManagementSnapshot management;
+	private transient JList<String> openTarget;
 
 	private final transient JComboBox<Resource> assigneeCombo;
 	private final transient JLabel dateLabel = new JLabel();
 	private final transient JTabbedPane tabs = new JTabbedPane();
 	private final transient JButton undoButton = new JButton(Messages.getString("MyDay.undo"));
 	private final transient JButton redoButton = new JButton(Messages.getString("MyDay.redo"));
+	private final transient List<JButton> editButtons = new ArrayList<>();
+	private final transient Map<JList<String>, Supplier<List<Task>>> openRoutes = new IdentityHashMap<>();
 
 	private final transient DefaultListModel<String> overdueModel = new DefaultListModel<>();
 	private final transient DefaultListModel<String> dueTodayModel = new DefaultListModel<>();
@@ -170,28 +182,37 @@ public final class MyDay extends JPanel {
 	}
 
 	private JComponent createHomeTab() {
-		JPanel panel = new JPanel(new java.awt.GridLayout(2, 2, 6, 6));
+		JPanel panel = new JPanel(new BorderLayout(0, 6));
 		panel.setName("myDayHome");
-		panel.add(listSection("MyDay.overdue", overdueList));
-		panel.add(listSection("MyDay.dueToday", dueTodayList));
-		panel.add(listSection("MyDay.recommended", recommendedList));
-		panel.add(listSection("MyDay.consumption", consumptionList));
+		JPanel lists = new JPanel(new java.awt.GridLayout(2, 2, 6, 6));
+		lists.add(listSection("MyDay.overdue", overdueList, this::overdueTasks));
+		lists.add(listSection("MyDay.dueToday", dueTodayList, this::dueTodayTasks));
+		lists.add(listSection("MyDay.recommended", recommendedList, this::recommendedTasks));
+		lists.add(listSection("MyDay.consumption", consumptionList, () -> consumptionOrder(DEFAULT_WIP_LIMIT)));
+		panel.add(lists, BorderLayout.CENTER);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		JButton open = new JButton(Messages.getString("MyDay.openTask"));
+		open.setName("myDayOpenFromHome");
+		open.addActionListener(e -> openSelected(openTarget));
+		buttons.add(open);
+		panel.add(buttons, BorderLayout.SOUTH);
 		return panel;
 	}
 
 	private JComponent createMyTasksTab() {
 		JPanel panel = new JPanel(new BorderLayout(0, 6));
 		panel.setName("myDayMyTasks");
-		panel.add(listSection("MyDay.myTasks", myTasksList), BorderLayout.CENTER);
+		panel.add(listSection("MyDay.myTasks", myTasksList, this::myTasks), BorderLayout.CENTER);
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
 		JButton add = new JButton(Messages.getString("MyDay.addToToday"));
 		add.setName("myDayAddToToday");
 		add.addActionListener(e -> addSelectedToToday());
 		JButton open = new JButton(Messages.getString("MyDay.openTask"));
 		open.setName("myDayOpenFromTasks");
-		open.addActionListener(e -> openSelected(myTasksList, myTasks()));
+		open.addActionListener(e -> openSelected(myTasksList));
 		buttons.add(add);
 		buttons.add(open);
+		editButtons.add(add);
 		panel.add(buttons, BorderLayout.SOUTH);
 		return panel;
 	}
@@ -199,7 +220,7 @@ public final class MyDay extends JPanel {
 	private JComponent createTodayTab() {
 		JPanel panel = new JPanel(new BorderLayout(0, 6));
 		panel.setName("myDayTodayTab");
-		panel.add(listSection("MyDay.todayList", todayList), BorderLayout.CENTER);
+		panel.add(listSection("MyDay.todayList", todayList, this::todayTasks), BorderLayout.CENTER);
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
 		JButton up = new JButton(Messages.getString("MyDay.moveUp"));
 		up.setName("myDayMoveUp");
@@ -212,21 +233,38 @@ public final class MyDay extends JPanel {
 		remove.addActionListener(e -> removeSelectedToday());
 		JButton open = new JButton(Messages.getString("MyDay.openTask"));
 		open.setName("myDayOpenFromToday");
-		open.addActionListener(e -> openSelected(todayList, todayTasks()));
+		open.addActionListener(e -> openSelected(todayList));
 		buttons.add(up);
 		buttons.add(down);
 		buttons.add(remove);
 		buttons.add(open);
+		editButtons.add(up);
+		editButtons.add(down);
+		editButtons.add(remove);
 		panel.add(buttons, BorderLayout.SOUTH);
 		return panel;
 	}
 
-	private JComponent listSection(String titleKey, JList<String> list) {
+	private JComponent listSection(String titleKey, JList<String> list, Supplier<List<Task>> tasks) {
 		JPanel panel = new JPanel(new BorderLayout(0, 4));
 		JLabel title = new JLabel(Messages.getString(titleKey));
 		panel.add(title, BorderLayout.NORTH);
 		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		list.setName("myDayList-" + titleKey);
+		openRoutes.put(list, tasks);
+		list.addMouseListener(new MouseAdapter() {
+			@Override public void mouseClicked(MouseEvent event) {
+				if (event.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(event)) openSelected(list);
+			}
+		});
+		list.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "myDayOpen");
+		list.getActionMap().put("myDayOpen", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { openSelected(list); }
+		});
+		list.addListSelectionListener(event -> {
+			if (!event.getValueIsAdjusting() && list.getSelectedIndex() >= 0) openTarget = list;
+		});
 		JScrollPane scroll = new JScrollPane(list);
 		scroll.setPreferredSize(new Dimension(380, 200));
 		panel.add(scroll, BorderLayout.CENTER);
@@ -491,6 +529,7 @@ public final class MyDay extends JPanel {
 			dateLabel.setText(selectedDate == null ? "" : DateTimeFormatter.ISO_LOCAL_DATE.format(selectedDate));
 			undoButton.setEnabled(canUndo());
 			redoButton.setEnabled(canRedo());
+			for (JButton button : editButtons) button.setEnabled(!project.isReadOnly());
 			Resource selected = null;
 			for (int i = 0; i < assigneeCombo.getItemCount(); i++) {
 				Resource item = assigneeCombo.getItemAt(i);
@@ -574,9 +613,13 @@ public final class MyDay extends JPanel {
 		removeFromToday(tasks.get(index).getUniqueId());
 	}
 
-	private void openSelected(JList<String> list, List<Task> tasks) {
+	private void openSelected(JList<String> list) {
+		if (list == null) return;
+		Supplier<List<Task>> tasks = openRoutes.get(list);
 		int index = list.getSelectedIndex();
-		if (index >= 0 && index < tasks.size()) openTask(tasks.get(index).getUniqueId());
+		if (tasks == null || index < 0) return;
+		List<Task> rows = tasks.get();
+		if (index < rows.size()) openTask(rows.get(index).getUniqueId());
 	}
 
 	// ----- helpers -----
@@ -588,8 +631,12 @@ public final class MyDay extends JPanel {
 
 	private CriticalChainDailyWorkService.Snapshot captureSnapshot() {
 		try {
-			return CriticalChainDailyWorkService.capture(project);
+			CriticalChainManagementSnapshot captured = CriticalChainManagementSnapshot.current(project);
+			if (captured == null) captured = CriticalChainManagementSnapshot.capture(project, new CriticalChainService());
+			management = captured;
+			return CriticalChainDailyWorkService.capture(project, captured);
 		} catch (IllegalArgumentException | IllegalStateException unavailable) {
+			management = null;
 			long asOf = project.isStatusDateSet() ? project.getStatusDate() : project.context().today();
 			LocalDate day = Instant.ofEpochMilli(asOf).atZone(ZoneOffset.UTC).toLocalDate();
 			return new CriticalChainDailyWorkService.Snapshot(day, List.of());
@@ -597,6 +644,7 @@ public final class MyDay extends JPanel {
 	}
 
 	private CriticalChainManagementSnapshot managementSnapshot() {
+		if (management != null) return management;
 		CriticalChainManagementSnapshot current = CriticalChainManagementSnapshot.current(project);
 		if (current != null) return current;
 		try {

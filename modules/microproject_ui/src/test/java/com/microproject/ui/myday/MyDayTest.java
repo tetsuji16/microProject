@@ -9,6 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.event.ActionEvent;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -18,6 +22,8 @@ import java.util.ResourceBundle;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.swing.JButton;
+import javax.swing.JList;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -272,6 +278,64 @@ class MyDayTest {
 		edt(() -> { myDay.openTask(102L); return null; });
 		assertEquals(List.of(102L), openedTasks);
 		assertEquals(planBefore, plan(), "My Day must not change task dates, duration or progress");
+	}
+
+	@Test
+	void buttonsAndEveryHomeListDriveTheSameActionsAsTheApi() throws Exception {
+		List<Long> openedTasks = new ArrayList<>();
+		MyDay myDay = edt(() -> new MyDay(project, taskId -> openedTasks.add(Long.valueOf(taskId))));
+		edt(() -> myDay.selectAssignee(201L));
+		JList<?> myTasksList = edt(() -> component(myDay, "myDayList-MyDay.myTasks", JList.class));
+		JList<?> todayList = edt(() -> component(myDay, "myDayList-MyDay.todayList", JList.class));
+		JList<?> overdueList = edt(() -> component(myDay, "myDayList-MyDay.overdue", JList.class));
+		JList<?> recommendedList = edt(() -> component(myDay, "myDayList-MyDay.recommended", JList.class));
+		assertNotNull(myTasksList);
+		assertNotNull(todayList);
+		assertNotNull(overdueList);
+		assertNotNull(recommendedList);
+
+		// Buttons on My Tasks and Today's schedule change the manual list.
+		edt(() -> { myTasksList.setSelectedIndex(0); component(myDay, "myDayAddToToday", JButton.class).doClick(); });
+		edt(() -> { myTasksList.setSelectedIndex(1); component(myDay, "myDayAddToToday", JButton.class).doClick(); });
+		assertEquals(List.of("遅れ設計", "本日レビュー"), names(myDay.todayTasks()));
+		edt(() -> { todayList.setSelectedIndex(1); component(myDay, "myDayMoveUp", JButton.class).doClick(); });
+		assertEquals(List.of("本日レビュー", "遅れ設計"), names(myDay.todayTasks()));
+		assertEquals(0, todayList.getSelectedIndex(), "the moved row stays selected");
+		edt(() -> component(myDay, "myDayOpenFromToday", JButton.class).doClick());
+		edt(() -> { todayList.setSelectedIndex(1); component(myDay, "myDayMoveDown", JButton.class).doClick(); });
+		assertEquals(List.of("本日レビュー", "遅れ設計"), names(myDay.todayTasks()), "the last row cannot move down");
+		edt(() -> { todayList.setSelectedIndex(0); component(myDay, "myDayRemove", JButton.class).doClick(); });
+		assertEquals(List.of("遅れ設計"), names(myDay.todayTasks()));
+
+		// Every Home list opens its selected row: button, double click and Enter.
+		edt(() -> { overdueList.setSelectedIndex(0); component(myDay, "myDayOpenFromHome", JButton.class).doClick(); });
+		edt(() -> { recommendedList.setSelectedIndex(1); component(myDay, "myDayOpenFromHome", JButton.class).doClick(); });
+		edt(() -> overdueList.dispatchEvent(new MouseEvent(overdueList, MouseEvent.MOUSE_CLICKED, 0L, 0, 5, 5,
+				2, false, MouseEvent.BUTTON1)));
+		edt(() -> { recommendedList.setSelectedIndex(0); recommendedList.getActionMap().get("myDayOpen")
+				.actionPerformed(new ActionEvent(recommendedList, ActionEvent.ACTION_PERFORMED, "myDayOpen")); });
+		assertEquals(List.of(102L, 101L, 102L, 101L, 101L), openedTasks);
+
+		// Read-only work disables the edit buttons and blocks changes from them.
+		edt(() -> { project.setReadOnly(true); myDay.refresh(); });
+		assertFalse(edt(() -> component(myDay, "myDayAddToToday", JButton.class).isEnabled()));
+		assertFalse(edt(() -> component(myDay, "myDayMoveUp", JButton.class).isEnabled()));
+		assertFalse(edt(() -> component(myDay, "myDayMoveDown", JButton.class).isEnabled()));
+		assertFalse(edt(() -> component(myDay, "myDayRemove", JButton.class).isEnabled()));
+		edt(() -> { myTasksList.setSelectedIndex(0); component(myDay, "myDayAddToToday", JButton.class).doClick(); });
+		assertEquals(List.of("遅れ設計"), names(myDay.todayTasks()), "read-only work keeps the manual list");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T extends Component> T component(Container root, String name, Class<T> type) {
+		for (Component child : root.getComponents()) {
+			if (name.equals(child.getName()) && type.isInstance(child)) return (T) child;
+			if (child instanceof Container container) {
+				T found = component(container, name, type);
+				if (found != null) return found;
+			}
+		}
+		return null;
 	}
 
 	private static List<String> names(List<Task> tasks) {
