@@ -797,6 +797,62 @@ class SharedResourcePoolServiceTest {
 		}
 	}
 
+	/** A fatal second share cannot silently roll back older shares or self-suppress in close. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { true, false })
+	void previousResolutionIsProtectedWhenLaterShareHasFatalRestore(boolean explicitRollback) {
+		Error fatal = new InternalError("second share restore failed");
+		var undo = new DataFactoryUndoController();
+		Project first = newProject("first sharer", "C:/plans/first.mpo");
+		var source = new RestoreFaultPool("second source", undo);
+		Project second = Project.createProject(source, undo);
+		second.setName("second sharer");
+		second.setFileName("C:/plans/second.mpo");
+		Project owner = newProject("owner", "C:/plans/owner.mpo");
+		for (Project project : List.of(first, second, owner)) {
+			project.initialize(false, false);
+			Resource resource = addResource(project, "Shared");
+			resource.setUniqueId(12311L);
+			NormalTask task = new NormalTask(project);
+			project.connectTask(task);
+			AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this, false);
+		}
+		var service = SharedResourcePoolService.getInstance();
+		var pool = owner.getResourcePool();
+		try {
+			Error escaped = assertThrows(Error.class, () -> {
+				try (var scope = service.beginResolutionTransaction()) {
+					service.share(first, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+					assertSame(pool, first.getResourcePool());
+					SharedResourcePoolService.failAfterFirstRewireForTest(() -> {
+						source.failRestore = fatal;
+						throw new IllegalStateException("second relink");
+					});
+					if (explicitRollback) {
+						assertSame(fatal, assertThrows(Error.class, () ->
+							service.share(second, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE)));
+						scope.rollback();
+					} else {
+						service.share(second, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+					}
+				}
+			});
+			assertSame(fatal, escaped);
+			assertEquals(1, source.restoreCalls);
+			assertSame(pool, first.getResourcePool(), "do not start another model restore after fatal");
+			assertTrue(first.isContentUncertain());
+			assertTrue(second.isContentUncertain());
+			assertTrue(owner.isContentUncertain());
+			assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+		} finally {
+			SharedResourcePoolService.failAfterFirstRewireForTest(null);
+			source.failRestore = null;
+			first.dispose();
+			second.dispose();
+			owner.dispose();
+		}
+	}
+
 	private static Project newProject(String name, String fileName) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
