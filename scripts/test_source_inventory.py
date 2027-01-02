@@ -45,7 +45,7 @@ DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
 METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
 
 
-def contracts(searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
+def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
     # java_views masks comments and strings without moving source offsets.
     cases = []
     previous = 0
@@ -59,7 +59,7 @@ def contracts(searchable: str, source_set: str, stem: str) -> list[dict[str, obj
             gates.append("smoke")
         cases.append({
             "method": method.group(1),
-            "line": searchable.count("\n", 0, method.start()) + 1,
+            "line": source.count("\n", 0, method.start(1)) + 1,
             "gates": gates,
         })
         previous = method.end()
@@ -83,7 +83,7 @@ def test_sources(repo: Path) -> list[dict[str, object]]:
                     "classification": "test" if annotations else (
                         "diagnostic" if path.stem in DIAGNOSTICS else "support"
                     ),
-                    "contracts": contracts(searchable, source_set, path.stem),
+                    "contracts": contracts(text, searchable, source_set, path.stem),
                     "class_names": classes,
                     "junit_annotations": len(annotations),
                 }
