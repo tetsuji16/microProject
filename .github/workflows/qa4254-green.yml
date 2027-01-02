@@ -1,0 +1,85 @@
+name: '4254 exact task calendar GREEN'
+on:
+  push:
+    branches: ['qa/4254-green-949e5bb1']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '949e5bb1fa7b5691f5b225b7f919e0341fbe89d7'
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Verify issue-defined MPP14 suite and exact focused locale controls
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = '949e5bb1fa7b5691f5b225b7f919e0341fbe89d7'
+          git rev-parse HEAD | tee "$out/source.txt"
+          git diff --exit-code
+          java -version 2>&1 | tee "$out/jdk.txt"
+          cat > "$RUNNER_TEMP/qa4254.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language', System.getProperty('qa.language'))
+                t.systemProperty('user.country', System.getProperty('qa.country'))
+                t.systemProperty('qa.expectedLocale', System.getProperty('qa.language'))
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          for lang in en ja de; do
+            case "$lang" in en) country=US; zone=UTC; filter='*Mpp14*';; ja) country=JP; zone=Asia/Tokyo; filter='*Mpp14TaskCalendarTest';; de) country=DE; zone=Europe/Berlin; filter='*Mpp14TaskCalendarTest';; esac
+            set +e
+            bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4254.gradle" -Dqa.language="$lang" -Dqa.country="$country" -PtestTimeZone="$zone" :microproject_exchange:test --tests "$filter" --console=plain > "$out/$lang.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$out/$lang.exit"
+            tail -40 "$out/$lang.log"
+            mkdir -p "$out/$lang"
+            cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/$lang/" || true
+          done
+          python - "$out" <<'PY'
+          import sys,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1]); errors=[]
+          for lang in ['en','ja','de']:
+              rows=[ET.parse(p).getroot() for p in (out/lang).glob('TEST-*.xml')]
+              counts={k:sum(int(r.attrib[k]) for r in rows) for k in ('tests','failures','errors','skipped')}
+              print(lang,counts)
+              for x in rows:
+                  print(lang,x.attrib['name'],x.attrib['tests'],x.attrib['failures'],x.attrib['errors'],x.attrib['skipped'])
+                  for t in x.findall('testcase'):
+                      f=t.find('failure')
+                      if f is not None: print('FAILURE',t.attrib['name'],f.attrib.get('message'))
+              if (out/f'{lang}.exit').read_text().strip()!='0' or any(counts[k] for k in ('failures','errors','skipped')): errors.append(lang+' failed/skip')
+              q=[x for x in rows if x.attrib['name'].endswith('.Mpp14TaskCalendarTest')]
+              if len(q)!=1 or int(q[0].attrib['tests'])!=13: errors.append(lang+' focused count')
+              zones={'en':'UTC','ja':'Asia/Tokyo','de':'Europe/Berlin'}
+              if len(q)==1 and f'QA4254 locale={lang} testTimeZone={zones[lang]}' not in q[0].findtext('system-out',''): errors.append(lang+' actual locale/timezone missing')
+              if lang=='en' and (len(rows)<10 or counts['tests']<=13): errors.append('full MPP14 suite missing')
+              if lang!='en' and counts['tests']!=13: errors.append(lang+' narrow count')
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4254-green-949e5bb1-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
