@@ -1088,8 +1088,7 @@ public final class ResourceLevelingService {
 		Map<Assignment, List<AssignmentSplit>> assignmentSplits, List<Conflict> unresolved,
 		LevelingScratch scratch) {
 		// The shared unassigned placeholder has no capacity to level against (#4251).
-		// A real resource with the same name is still leveled with its own capacity.
-		if (resource == null || resource == ResourceImpl.getUnassignedInstance() || !resource.isLabor()
+		if (resource == null || TeamPlannerService.isUnassignedPlaceholder(resource) || !resource.isLabor()
 				|| (!options.includeProposedResources()
 				&& resource.getBookingTypeKind() == BookingType.Kind.PROPOSED)) {
 			return false;

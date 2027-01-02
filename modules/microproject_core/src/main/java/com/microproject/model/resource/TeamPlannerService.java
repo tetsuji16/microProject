@@ -329,8 +329,7 @@ public final class TeamPlannerService {
 
 	static boolean isOverallocated(Resource resource, Assignment candidate) {
 		// The shared unassigned placeholder row has no capacity: its work never overloads anything (#4251).
-		// A real resource with the same name is still checked against its own capacity.
-		if (resource == null || resource == ResourceImpl.getUnassignedInstance() || !resource.isLabor()
+		if (resource == null || isUnassignedPlaceholder(resource) || !resource.isLabor()
 				|| candidate != null && candidate.getTask().isInactiveTask())
 			return false;
 		long from = candidate == null ? Long.MIN_VALUE : candidate.getStart();
@@ -416,12 +415,11 @@ public final class TeamPlannerService {
 	}
 
 	/**
-	 * Whether a pool resource is only the saved copy of the unassigned placeholder, which earlier versions wrote
-	 * into the resource list. It stands for the same work as the unassigned row.
+	 * Whether the resource is the shared unassigned placeholder row. A real resource with the same name,
+	 * even with no assignments, is not that placeholder and keeps its own row and capacity (#4251).
 	 */
 	public static boolean isUnassignedPlaceholder(Resource resource) {
-		return resource == ResourceImpl.getUnassignedInstance() || resource.getAssignments().isEmpty()
-			&& Messages.getString("Text.Unassigned").equals(resource.getName());
+		return resource == ResourceImpl.getUnassignedInstance();
 	}
 
 	public static String displayName(Resource resource) {

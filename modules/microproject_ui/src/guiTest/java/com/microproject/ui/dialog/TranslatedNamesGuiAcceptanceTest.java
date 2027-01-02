@@ -62,7 +62,7 @@ import com.microproject.undo.DataFactoryUndoController;
 /** Names shown by the Team Planner and the report view follow the display language (#3113). */
 class TranslatedNamesGuiAcceptanceTest {
 	@Test
-	void teamPlannerHasOneUnassignedRowAndATranslatedTooltip() throws Exception {
+	void teamPlannerKeepsTheSameNameRealResourceRowAndTranslatesTheTooltip() throws Exception {
 		Project project = showProject("Design", "Build", "Review");
 		var pool = project.getResourcePool();
 		pool.newResourceInstance().setName(Messages.getString("Text.Unassigned"));
@@ -80,7 +80,7 @@ class TranslatedNamesGuiAcceptanceTest {
 		var canvas = showing(dialog, TeamPlannerDialogBox.TeamPlannerCanvas.class).get(0);
 		String unassigned = Messages.getString("Text.Unassigned");
 		SwingUtilities.invokeAndWait(() -> {
-			assertEquals(List.of(unassigned, "Tester"), canvas.rows().stream().map(TeamPlannerService::displayName).toList());
+			assertEquals(List.of(unassigned, unassigned, "Tester"), canvas.rows().stream().map(TeamPlannerService::displayName).toList());
 			Point bar = bar(canvas, "Review");
 			String tip = canvas.getToolTipText(moved(canvas, bar));
 			assertTrue(tip.contains(UsabilityStrings.text("team.tip.project") + " Dialogs"), tip);

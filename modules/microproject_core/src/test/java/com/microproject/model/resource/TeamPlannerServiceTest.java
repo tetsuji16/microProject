@@ -1073,6 +1073,9 @@ class TeamPlannerServiceTest {
 		sameName.setName(Messages.getString("Text.Unassigned"));
 		sameName.setMaximumUnits(0.5D);
 		assertTrue(sameName.getAssignments().isEmpty(), "fixture: the proposed assignment is not registered on the real resource yet");
+		assertFalse(TeamPlannerService.isUnassignedPlaceholder(sameName),
+			"an empty real resource with the same name is not the shared placeholder");
+		assertTrue(TeamPlannerService.isUnassignedPlaceholder(ResourceImpl.getUnassignedInstance()));
 		assertTrue(TeamPlannerService.isOverallocated(sameName, candidate),
 			"the real resource's own capacity still counts for an unregistered proposed assignment");
 		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance(), candidate),
