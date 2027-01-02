@@ -212,7 +212,12 @@ final class MpoTaskSchedulesJson {
 				}
 			}
 		}
-		for (PendingCalendarBase pending : calendarState.pendingBases) DocumentCalendars.restore(project, pending.calendar());
+		// The project and the tasks still hold what the project XML gave them, so each pair names one calendar.
+		if (projectCalendar != null) DocumentCalendars.restore(project, project.getWorkCalendar(), projectCalendar);
+		for (TaskScheduleSnapshot snapshot : snapshots)
+			if (snapshot.calendar() != null)
+				DocumentCalendars.restore(project, snapshot.task().getWorkCalendar(), snapshot.calendar());
+		for (PendingCalendarBase pending : calendarState.pendingBases) DocumentCalendars.restoreBase(project, pending.calendar());
 		if (projectCalendar != null) project.setWorkCalendar(projectCalendar);
 		for (TaskScheduleSnapshot snapshot : snapshots) {
 			if (snapshot.hasCalendar()) snapshot.task().setWorkCalendar(snapshot.calendar());

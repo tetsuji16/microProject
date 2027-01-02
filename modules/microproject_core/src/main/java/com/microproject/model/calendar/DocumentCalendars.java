@@ -49,6 +49,8 @@ public final class DocumentCalendars {
 	private final List<WorkingCalendar> declared = new ArrayList<>();
 	/** The named base calendars among them, each represented by the object that the document's tasks use. */
 	private final List<WorkingCalendar> offered = new ArrayList<>();
+	/** The exact objects of a saved document among the declared ones. */
+	private final List<WorkingCalendar> restored = new ArrayList<>();
 
 	private DocumentCalendars() {
 	}
@@ -67,19 +69,40 @@ public final class DocumentCalendars {
 	 * Records the exact object that a saved document restores for a calendar its file also {@linkplain #declare
 	 * declares}. From then on the document offers that object, so that a newly chosen calendar is the one which the
 	 * other tasks already use and not a second definition with the same identity.
+	 *
+	 * @param read the calendar that the project or task got from the file's own definition and that {@code calendar}
+	 *        replaces there. Only this pair tells calendars of an equal name apart, because the definition is stored
+	 *        under a UID of its own.
 	 */
-	public static void restore(Project document, WorkingCalendar calendar) {
+	public static void restore(Project document, WorkCalendar read, WorkingCalendar calendar) {
 		DocumentCalendars own = document.getOrCreateTransientDocumentState(DocumentCalendars.class, DocumentCalendars::new);
 		synchronized (own) {
+			int place = own.offered.indexOf(read);
+			if (place >= 0 && Objects.equals(read.getName(), calendar.getName())) own.replace(place, calendar);
 			addIdentity(own.declared, calendar);
-			List<WorkingCalendar> namesakes = own.offered.stream()
-				.filter(offered -> Objects.equals(offered.getName(), calendar.getName())).toList();
-			for (WorkingCalendar namesake : namesakes)
-				if (namesakes.size() == 1 || namesake.getUniqueId() == calendar.getUniqueId()) {
-					own.offered.set(own.offered.indexOf(namesake), calendar);
-					return;
-				}
+			addIdentity(own.restored, calendar);
 		}
+	}
+
+	/**
+	 * Records an exact object that only other restored calendars are based on. Call this after the pairs are known: it
+	 * takes the place of the one calendar of its name that is left, and of none when several are left.
+	 */
+	public static void restoreBase(Project document, WorkingCalendar calendar) {
+		DocumentCalendars own = document.getOrCreateTransientDocumentState(DocumentCalendars.class, DocumentCalendars::new);
+		synchronized (own) {
+			if (containsIdentity(own.restored, calendar)) return;
+			List<WorkingCalendar> left = own.offered.stream().filter(offered -> !containsIdentity(own.restored, offered)
+				&& Objects.equals(offered.getName(), calendar.getName())).toList();
+			if (left.size() == 1) own.replace(own.offered.indexOf(left.get(0)), calendar);
+			addIdentity(own.declared, calendar);
+			addIdentity(own.restored, calendar);
+		}
+	}
+
+	private void replace(int place, WorkingCalendar calendar) {
+		if (containsIdentity(offered, calendar)) offered.remove(place);
+		else offered.set(place, calendar);
 	}
 
 	/**

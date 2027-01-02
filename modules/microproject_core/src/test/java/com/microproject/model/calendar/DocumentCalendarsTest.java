@@ -132,19 +132,23 @@ class DocumentCalendarsTest {
 		Project project = project(pool());
 		WorkingCalendar flat = declared(project, name, 7), other = declared(project, name + " 2", 8);
 		WorkingCalendar exact = calendar(name, 7);
-		DocumentCalendars.restore(project, exact);
+		DocumentCalendars.restore(project, flat, exact);
+		DocumentCalendars.restore(project, flat, exact); // once for every task that uses it
 		assertEquals(List.of(exact), DocumentCalendars.named(project, name));
 		assertFalse(DocumentCalendars.offers(project, flat));
 		assertTrue(DocumentCalendars.owns(project, flat));
 		assertTrue(DocumentCalendars.owns(project, exact));
 		assertTrue(DocumentCalendars.offers(project, other));
 
-		// Among several of one name the UID decides; without a counterpart nothing is added to the list.
-		WorkingCalendar second = declared(project, name, 9);
-		WorkingCalendar exactSecond = calendar(name, 9), stranger = calendar(name, 10);
-		DocumentCalendars.restore(project, exactSecond);
-		DocumentCalendars.restore(project, stranger);
-		assertEquals(List.of(exact, exactSecond), DocumentCalendars.named(project, name));
+		// Among several of one name the calendar that the user of the exact one held decides, not its UID.
+		WorkingCalendar second = declared(project, name, 9), third = declared(project, name, 10);
+		WorkingCalendar exactSecond = calendar(name, 10), base = calendar(name, 9), stranger = calendar(name, 11);
+		DocumentCalendars.restore(project, second, exactSecond);
+		assertEquals(List.of(exact, exactSecond, third), DocumentCalendars.named(project, name));
+		// A base has no such user: it takes the only place left, and none when there is no or more than one place.
+		for (WorkingCalendar restored : List.of(exact, exactSecond, base, stranger))
+			DocumentCalendars.restoreBase(project, restored);
+		assertEquals(List.of(exact, exactSecond, base), DocumentCalendars.named(project, name));
 		assertFalse(DocumentCalendars.offers(project, second));
 		assertTrue(DocumentCalendars.owns(project, stranger));
 	}

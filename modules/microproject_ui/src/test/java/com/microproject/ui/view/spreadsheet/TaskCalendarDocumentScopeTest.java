@@ -47,6 +47,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
@@ -55,6 +56,7 @@ import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
 import com.microproject.i18n.Messages;
 import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -218,6 +220,47 @@ class TaskCalendarDocumentScopeTest {
 		Project again = reopen(reopened);
 		assertSame(user(again).getTaskCalendar(), task(again).getTaskCalendar());
 		assertDates(task(again), 14);
+	}
+
+	/**
+	 * The saved definitions of calendars of one name get UIDs of their own, here those of 2 and 3 become 3 and 4.
+	 * The reopened document must still offer the two that its tasks use, each with its own days.
+	 */
+	@Test
+	void reopenedDocumentOffersEachCalendarOfOneNameThatItsTasksUse() throws Exception {
+		String name = "Double saved 4114";
+		Project edited = open(2, new FileCalendar(1, "Plan", 0), new FileCalendar(2, name, 0), new FileCalendar(3, name, TUESDAY));
+		NormalTask user = edited.createScriptedTask();
+		user.setName("User");
+		user.setTaskCalendar(DocumentCalendars.named(edited, name).get(1));
+		assertOffersTheCalendarsInUse(reopen(edited), name);
+		assertOffersTheCalendarsInUse(reopen(reopen(edited)), name);
+	}
+
+	/** As above, with the private copy that a task pasted from another document brings. */
+	@ParameterizedTest
+	@ValueSource(ints = { -1, 2 })
+	void reopenedDocumentKeepsItsOwnCalendarApartFromAPastedNamesake(int ownUse) throws Exception {
+		String name = "Pasted saved 4114 " + ownUse;
+		Project donor = open(2, new FileCalendar(1, "Plan", 0), new FileCalendar(2, name, 0));
+		Project edited = ownUse < 0 ? open(-1, new FileCalendar(1, name, TUESDAY))
+			: open(ownUse, new FileCalendar(1, "Plan", 0), new FileCalendar(2, name, TUESDAY));
+		WorkingCalendar source = (WorkingCalendar) task(donor).getTaskCalendar();
+		NormalTask user = edited.createScriptedTask();
+		user.setName("User");
+		user.setTaskCalendar(WorkingCalendar.copyTaskCalendarDefinitions(List.of(source), edited).get(source));
+		Project reopened = reopen(edited);
+		assertFalse(works((WorkingCalendar) task(reopened).getWorkCalendar(), 13));
+		assertTrue(works((WorkingCalendar) user(reopened).getTaskCalendar(), 13));
+		assertOffersTheCalendarsInUse(reopened, name);
+	}
+
+	private static void assertOffersTheCalendarsInUse(Project project, String name) {
+		var used = List.of((WorkingCalendar) task(project).getWorkCalendar(), (WorkingCalendar) user(project).getTaskCalendar());
+		var offered = DocumentCalendars.choices(project).stream().filter(calendar -> name.equals(calendar.getName())).toList();
+		assertEquals(2, offered.size());
+		for (WorkingCalendar calendar : used) assertTrue(DocumentCalendars.offers(project, calendar), "UID " + calendar.getUniqueId());
+		assertNotSame(used.get(0), used.get(1));
 	}
 
 	/** By name, because a saved task does not always keep the UID that this session gave it. */
