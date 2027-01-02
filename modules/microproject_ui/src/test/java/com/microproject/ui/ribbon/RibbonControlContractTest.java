@@ -259,6 +259,27 @@ class RibbonControlContractTest {
 	}
 
 	@Test
+	void menusInACollapsedGroupLeadBackToTheGroupButtonInTheWindow() {
+		JButton button = countingButton(new AtomicInteger());
+		RibbonControlPopups.install(button, specification(RibbonControlKind.MENU), commandSource(), key -> null);
+		JPopupMenu popup = assertInstanceOf(JPopupMenu.class, button.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+		java.awt.Component item = popup.getComponent(0);
+		popup.setInvoker(button);
+		assertTrue(DocumentFocusReturn.menuAnchor(item) == button, "a menu of the full ribbon belongs to its own button");
+
+		JMenu nested = RibbonControlPopups.createNestedMenu(button);
+		JPopupMenu group = new JPopupMenu();
+		JButton groupButton = new JButton("Font");
+		group.setInvoker(groupButton);
+		group.add(nested);
+
+		assertTrue(DocumentFocusReturn.menuAnchor(popup) == groupButton, "the closing submenu must find the window of its group");
+		assertTrue(DocumentFocusReturn.menuAnchor(item) == groupButton, "the chosen item must find the window of its group");
+		assertTrue(java.util.Arrays.stream(((javax.swing.JMenuItem) item).getActionListeners())
+			.anyMatch(DocumentFocusReturn.ChoiceListener.class::isInstance), "choosing the item must return the focus");
+	}
+
+	@Test
 	void collapsedSplitButtonKeepsPrimaryActionAndUsesItsExistingPopupForTheArrowSubmenu() {
 		AtomicInteger invoked = new AtomicInteger();
 		JButton button = countingButton(invoked);

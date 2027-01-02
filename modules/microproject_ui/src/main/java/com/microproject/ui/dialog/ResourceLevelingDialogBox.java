@@ -88,6 +88,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final JLabel inputSummary;
 	private final WrappingRow status = new WrappingRow();
 	private final JTextArea scopeNote = wrappingText();
+	private final JButton clear = new JButton(UsabilityStrings.text("leveling.clear"));
 	private final JButton apply = new JButton(UsabilityStrings.text("leveling.apply"));
 	private final CriticalChainGraphPanel criticalChainGraph;
 	private final CriticalChainBufferChartPanel criticalChainBufferChart;
@@ -301,7 +302,6 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			preview();
 		});
 		apply.addActionListener(event -> apply());
-		JButton clear = new JButton(UsabilityStrings.text("leveling.clear"));
 		clear.addActionListener(event -> clear());
 		JButton close = new JButton(UsabilityStrings.text("common.close"));
 		getRootPane().setDefaultButton(close); // Enter presses the primary command (Windows/Office dialog rule)
@@ -438,6 +438,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void preview() {
+		clear.setEnabled(!project.isReadOnly());
 		if (inputSummary != null) inputSummary.setText(projectInputsText(project, criticalChainService.findBaseline(project)));
 		Integer percent = typedBufferPercent();
 		if (percent == null) {
@@ -461,7 +462,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		workingSettings.setLevelManuallyScheduledTasks(includeManual.isSelected());
 		CriticalChainService.Analysis analysis;
 		try {
-			analysis = criticalChainService.preview(project, selected, workingSettings);
+			analysis = session.preview(selected, workingSettings);
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
 			return;
@@ -479,6 +480,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		// remain available when leveling finds no date changes; otherwise a
 		// conflict-free project can never produce the baseline used by the
 		// buffer graph/status view.
+		if (project.isReadOnly()) { showReadOnlyGuidance(); return; }
 		apply.setEnabled(ccpm.isSelected() || currentPlan.hasChanges());
 		status.setText(MessageFormat.format(UsabilityStrings.text("leveling.status"),
 			currentPlan.changes().size() + currentPlan.assignmentChanges().size(),
@@ -531,7 +533,14 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		status.setText(UsabilityStrings.text("ccpm.addTaskBeforeApply"));
 	}
 
+	private void showReadOnlyGuidance() {
+		apply.setEnabled(false);
+		clear.setEnabled(false);
+		status.setText(UsabilityStrings.text("ccpm.planReadOnly"));
+	}
+
 	private void apply() {
+		if (project.isReadOnly()) { showReadOnlyGuidance(); return; }
 		session.result.hideResult();
 		if (!bufferPercent.getValue().equals(typedBufferPercent())) {
 			invalidatePreview();
@@ -546,7 +555,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		int conflicts = currentPlan.unresolved().size();
 		try {
-			if (!session.apply(currentPlan, ccpm.isSelected(), resourceScope(resources.getSelectedValuesList()), workingSettings,
+			if (!session.apply(currentPlan, ccpm.isSelected(),
 					() -> PopupDialogSupport.showConfirmDialog(this,
 						MessageFormat.format(UsabilityStrings.text("leveling.partial"), conflicts),
 						UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
@@ -554,6 +563,13 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				return;
 		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
 			showDuplicateTaskIdentityWarning();
+			return;
+		} catch (CriticalChainService.StaleProposalException stale) {
+			invalidatePreview();
+			status.setText(UsabilityStrings.text("ccpm.previewRequired"));
+			return;
+		} catch (CriticalChainService.ReadOnlyPlanException readOnly) {
+			showReadOnlyGuidance();
 			return;
 		}
 		// The scope saved now holds only existing resources.
@@ -581,7 +597,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void clear() {
-		if (!session.clear(this)) return;
+		if (project.isReadOnly()) { showReadOnlyGuidance(); return; }
+		if (!session.clear(this)) {
+			if (project.isReadOnly()) showReadOnlyGuidance();
+			return;
+		}
 		ccpm.setSelected(false);
 		workingSettings.setEnabled(false);
 		preview();
@@ -673,16 +693,25 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			this.service = service;
 		}
 
+		private CriticalChainService.Proposal proposal;
+		CriticalChainService.Analysis preview(List<Resource> scope, CriticalChainService.Settings settings) {
+			proposal = null;
+			if (!settings.isEnabled()) return service.preview(project, scope, settings);
+			proposal = service.prepareProposal(project, scope, settings);
+			return proposal.analysis();
+		}
+
 		/**
 		 * Applies the previewed leveling plan, or the Critical Chain plan, and reports what it did.
 		 * Returns false, changing nothing, when the user declines to apply only part of the plan.
 		 */
-		boolean apply(ResourceLevelingService.Plan previewed, boolean criticalChain, List<Resource> scope,
-				CriticalChainService.Settings settings, java.util.function.BooleanSupplier confirmPartial) {
+		boolean apply(ResourceLevelingService.Plan previewed, boolean criticalChain, java.util.function.BooleanSupplier confirmPartial) {
 			result.hideResult();
 			if (!previewed.isComplete() && !confirmPartial.getAsBoolean()) return false;
 			if (criticalChain) {
-				CriticalChainService.Analysis analysis = service.apply(project, scope, settings);
+				if (proposal == null || proposal.analysis().levelingPlan() != previewed)
+					throw new IllegalStateException("The displayed CCPM proposal is no longer available");
+				CriticalChainService.Analysis analysis = service.applyProposal(project, proposal);
 				result.showResult(resultText(analysis.levelingPlan(), analysis.projectBufferMillis(), true));
 			} else {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
@@ -700,8 +729,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 		/** Clears the Critical Chain plan and leveling delays once the user confirms. */
 		boolean clear(java.awt.Component parent) {
-			if (!clearConfirmation.test(parent)) return false;
-			service.clear(project);
+			if (project.isReadOnly() || !clearConfirmation.test(parent) || !service.clearWithReport(project).cleared()) return false;
 			result.hideResult();
 			return true;
 		}

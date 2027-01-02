@@ -2331,6 +2331,21 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate == null ? detail.getActualStart() : aggregate.actualStart() == null ? 0L : aggregate.actualStart();
 	}
+	/**
+	 * Whether an authored instant survives the assignment's working-time offset representation.
+	 * A file import or a historical receipt has its own validation; neither is a sheet edit.
+	 */
+	public boolean canEnterActualStart(long instant) {
+		if (instant == getActualStart()) return true;
+		long origin = detail.getTaskStart();
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		if (instant < origin || calendar.adjustInsideCalendar(instant, false) != instant) return false;
+		// setStart only replaces the delay for dates strictly after the task start.
+		if (instant == origin) return calcTotalDelay() == 0L;
+		long offset = calendar.compare(instant, origin, false);
+		return offset > 0L && calendar.add(origin, offset, false) == instant;
+	}
+
 	public void setActualStart(long actualStart) {
 		requireKnownWorkDistribution();
 		newDetail().setActualStart(actualStart);

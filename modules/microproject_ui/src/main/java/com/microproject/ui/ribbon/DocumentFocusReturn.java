@@ -29,6 +29,8 @@ import java.awt.EventQueue;
 import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.AWTEventListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import javax.swing.AbstractButton;
+import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
 import javax.swing.MenuSelectionManager;
@@ -85,6 +88,20 @@ public final class DocumentFocusReturn {
 				&& button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) == null;
 			if (!opensMenuOnly) commandChosen(button);
 		});
+	}
+
+	/** Watches an item of a ribbon menu, whether that menu opens from the ribbon or from a collapsed group. */
+	static void watchChoice(JMenuItem item) {
+		install();
+		item.addActionListener(new ChoiceListener());
+	}
+
+	/** Runs before the command of the item, because Swing notifies the listener that was added last first. */
+	static final class ChoiceListener implements ActionListener {
+		@Override
+		public void actionPerformed(ActionEvent event) {
+			if (event.getSource() instanceof Component item) commandChosen(item);
+		}
 	}
 
 	/** Called when {@code source}, a button of the ribbon or of one of its menus, is about to run its command. */
@@ -180,12 +197,15 @@ public final class DocumentFocusReturn {
 		return completion::finish;
 	}
 
-	/** Called while the menu of {@code trigger} closes. */
-	static void menuClosing(AbstractButton trigger) {
+	/**
+	 * Called while {@code popup}, the menu of {@code trigger}, closes. In a collapsed group the trigger is not on the
+	 * screen, because a submenu stands in for it, so the window is found through the invoker of the popup.
+	 */
+	static void menuClosing(AbstractButton trigger, JPopupMenu popup) {
 		AWTEvent current = EventQueue.getCurrentEvent();
 		if (!(current instanceof MouseEvent mouse) || mouse.getID() != MouseEvent.MOUSE_RELEASED
 				|| mouse.getComponent() == trigger) return;
-		returnFocusLater(trigger);
+		returnFocusLater(popup.getInvoker() == null ? trigger : popup);
 	}
 
 	/** The command may still have to run; it may move the focus itself or open a dialog. */
@@ -305,11 +325,17 @@ public final class DocumentFocusReturn {
 
 	/** The window of the ribbon, also for a trigger that is itself inside a ribbon menu. */
 	private static Window owningWindow(Component trigger) {
-		Component component = trigger;
+		Component anchor = menuAnchor(trigger);
+		return anchor == null ? null : SwingUtilities.getWindowAncestor(anchor);
+	}
+
+	/** The component outside every menu from which the menus around {@code source} were opened. */
+	static Component menuAnchor(Component source) {
+		Component component = source;
 		while (component != null) {
 			JPopupMenu menu = component instanceof JPopupMenu self ? self
 				: (JPopupMenu) SwingUtilities.getAncestorOfClass(JPopupMenu.class, component);
-			if (menu == null) return SwingUtilities.getWindowAncestor(component);
+			if (menu == null) return component;
 			component = menu.getInvoker();
 		}
 		return null;

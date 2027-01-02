@@ -14,7 +14,9 @@ import java.util.Map;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePeriodUtilization;
 import com.microproject.model.resource.ResourcePeriodUtilization.Usage;
+import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.util.ScheduleDateDisplay;
+import com.microproject.ui.view.chart.ResourceGraphSettings.GraphType;
 
 /** Visible, on-demand cells only; invalidated when the document/format is reloaded. */
 final class TeamPlannerHeatmap {
@@ -43,8 +45,22 @@ final class TeamPlannerHeatmap {
 		return percent;
 	}
 	static String describe(String resourceLabel, long start, long end, Usage u) {
-		return UsabilityStrings.text("team.util.label") + ": " + resourceLabel + " · " + ScheduleDateDisplay.dateTime(start) + " – " + ScheduleDateDisplay.dateTime(end)
+		String heading = UsabilityStrings.text("team.util.label") + ": " + resourceLabel + " · " + ScheduleDateDisplay.dateTime(start) + " – " + ScheduleDateDisplay.dateTime(end)
 			+ " · " + value(u) + " · " + state(u);
+		// An imported scalar without a daily distribution has no defensible work or spare-hours figure.
+		if (u.state() == ResourcePeriodUtilization.State.UNKNOWN) return heading;
+		boolean over = u.workMillis() > u.capacityMillis();
+		return heading + " · " + amount(GraphType.WORK, u.workMillis())
+			+ " · " + amount(GraphType.WORK_AVAILABILITY, u.capacityMillis())
+			+ " · " + amount(over ? GraphType.OVERALLOCATION : GraphType.REMAINING_AVAILABILITY,
+				Math.abs(u.workMillis() - u.capacityMillis()));
+	}
+
+	private static String amount(GraphType type, long milliseconds) {
+		String duration = milliseconds == 0
+			? NumberFormat.getIntegerInstance().format(0) + UsabilityStrings.text("ccpm.summary.hour")
+			: UsabilityStrings.ccpmDuration(milliseconds);
+		return MenuManager.getMenuString(type.messageKey()) + ": " + duration;
 	}
 	static void paint(Graphics2D g, Usage u, int x, int y, int width, int height) {
 		Color bg = switch(u.state()) {
