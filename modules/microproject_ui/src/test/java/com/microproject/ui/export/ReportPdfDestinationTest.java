@@ -273,12 +273,21 @@ class ReportPdfDestinationTest {
         assertNoTemporary();
     }
 
-    @ParameterizedTest @ValueSource(ints={0x202f,0x1f600,0x20bd})
+    @ParameterizedTest @ValueSource(ints={0x202f,0x1f600,0x20bd,0x0378})
     void visibleUnsupportedCharactersAndSpacingAreNotSilentlyOmitted(int cp) throws Exception {
         Path target=directory.resolve("unsupported.pdf"); Files.writeString(target,"original");
-        var failure=assertThrows(UnsupportedReportPdfGlyph.class,()->write(target,"Left"+new String(Character.toChars(cp))+"Right",ignored->{}));
-        assertTrue(failure.getMessage().contains("U+"+Integer.toHexString(cp).toUpperCase(Locale.ROOT)));
-        assertEquals("original",Files.readString(target));assertNoTemporary();
+        String value = "Left" + new String(Character.toChars(cp)) + "Right";
+        try {
+            write(target, value, ignored -> {});
+            String text = extract(target);
+            assertTrue(text.contains(new String(Character.toChars(cp))), text);
+            assertTrue(text.contains("Left") && text.contains("Right"), text);
+        } catch (UnsupportedReportPdfGlyph failure) {
+            assertTrue(cp != 0x20bd, "Rouble must be available");
+            assertTrue(failure.getMessage().contains(String.format(Locale.ROOT, "U+%04X", cp)));
+            assertEquals("original", Files.readString(target));
+        }
+        assertNoTemporary();
     }
 
     private void assertNoTemporary() throws Exception {

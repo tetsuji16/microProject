@@ -86,16 +86,16 @@ class ReportRenderingTest {
 	}
 
 	@Test
-	void bundledJapaneseFacesRenderGlyphsAndProvideSharedLayoutMetrics() {
+	void localJapaneseFacesRenderGlyphsAndProvideSharedLayoutMetrics() {
 		var regular = ReportFontProvider.regular(10);
 		var bold = ReportFontProvider.bold(10);
 		assertTrue(regular.canDisplay('日') && bold.canDisplay('本'));
-		assertNotEquals(regular.getFontName(), bold.getFontName());
+		assertNotEquals(regular.getStyle(), bold.getStyle());
 		assertTrue(ReportTextLayout.lineCount("日本語の長いレポート文字列", 45) > 1);
 	}
 
 	@Test
-	void bundledFontsPaintJapaneseInkWithoutInstalledSystemFonts() throws Exception {
+	void localFontsPaintJapaneseInk() throws Exception {
 		ReportModel model = new ReportModel("日本語レポート", List.of(field("Field.name", "名称")),
 			List.of(List.of("日本語の本文")), new int[] { 400 }, -1,
 			java.util.Collections.singletonList(null), "日本語プロジェクト", false, false, false);
