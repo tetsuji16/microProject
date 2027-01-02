@@ -2,7 +2,7 @@
 """Inventory Java test sources and catch stale file paths in TEST_PLAN.md.
 
 This is a conservative audit aid: it classifies source files by visible JUnit
-annotations and validates repository-relative file paths documented inline.
+and jqwik annotations and validates repository-relative file paths documented inline.
 It does not infer that an assertion is meaningful or that a GUI route passed.
 """
 
@@ -18,6 +18,10 @@ from pathlib import Path
 TEST_ANNOTATION = re.compile(
     r"@\s*(?:(?:org\.junit\.jupiter\.api\.)?(?:Test|RepeatedTest|TestFactory|TestTemplate)"
     r"|(?:org\.junit\.jupiter\.params\.)?ParameterizedTest)\b"
+)
+# jqwik's test annotations. TEST_ANNOTATION stays Jupiter only: focused_ribbon_gui_tests.py counts with it.
+JQWIK_ANNOTATION = re.compile(
+    r"@\s*(?P<package>net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*)?(?P<name>Property|Example)\b(?!\s*\.)"
 )
 CLASS_DECLARATION = re.compile(r"\b(?:class|record|enum)\s+(\w+)")
 JUNIT_DYNAMIC_TYPE = r"org\s*\.\s*junit\s*\.\s*jupiter\s*\.\s*api\s*\.\s*DynamicTest"
@@ -45,11 +49,33 @@ DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
 METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
 
 
+def jqwik_names(searchable: str) -> set[str]:
+    """Return the simple annotation names that mean jqwik's own in this file."""
+    return {
+        name for name in ("Property", "Example")
+        if not re.search(rf"@\s*interface\s+{name}\b", searchable)
+        and (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
+             or re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
+             and not re.search(rf"\bimport\s+[\w.\s]+\.\s*{name}\s*;", searchable))
+    }
+
+
+def test_annotations(searchable: str) -> list[re.Match[str]]:
+    """Return the Jupiter and jqwik test annotations in source order."""
+    names = jqwik_names(searchable)
+    return sorted(
+        [*TEST_ANNOTATION.finditer(searchable),
+         *(match for match in JQWIK_ANNOTATION.finditer(searchable)
+           if match["package"] or match["name"] in names)],
+        key=re.Match.start,
+    )
+
+
 def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
     # java_views masks comments and strings without moving source offsets.
     cases = []
     previous = 0
-    for annotation in TEST_ANNOTATION.finditer(searchable):
+    for annotation in test_annotations(searchable):
         method = METHOD.search(searchable, annotation.end())
         if not method:
             continue
@@ -73,7 +99,7 @@ def test_sources(repo: Path) -> list[dict[str, object]]:
         for path in sorted(modules.glob(f"*/src/{source_set}/java/**/*.java")):
             text = path.read_text(encoding="utf-8")
             searchable, comment_free = java_views(text)
-            annotations = TEST_ANNOTATION.findall(searchable)
+            annotations = test_annotations(searchable)
             classes = CLASS_DECLARATION.findall(searchable)
             rows.append(
                 {

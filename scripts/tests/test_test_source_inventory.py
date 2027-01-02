@@ -108,6 +108,51 @@ class TestSourceInventoryTest(unittest.TestCase):
 				[("test", 2), ("support", 0)],
 			)
 
+	def test_counts_jqwik_properties_but_not_lookalikes(self):
+		cases = {
+			"Imported": ("import net.jqwik.api.ForAll; import net.jqwik.api.Property; class Imported {\n"
+				"// @Property void comment() {}\n"
+				"@Property(tries = 300, seed = \"4145\")\nvoid holds(@ForAll int x, @ForAll(\"texts\") String s) {}\n"
+				"@org.junit.jupiter.api.Test void single() {} }", [("holds", 4), ("single", 5)]),
+			"Wildcard": ("import net.jqwik.api.*; class Wildcard { @Example void example() {} }", [("example", 1)]),
+			"Qualified": ("class Qualified { @net.jqwik.api.Property boolean named() { return true; } }", [("named", 1)]),
+			"Unimported": ("class Unimported { @Property void custom() {} @other.Example void other() {} }", []),
+			"OtherImport": ("import net.jqwik.api.*; import other.Property; class OtherImport { @Property void custom() {} }", []),
+			"Declared": ("import net.jqwik.api.*; class Declared { @interface Property {} @Property void custom() {} }", []),
+			"Arguments": ("import net.jqwik.api.*; class Arguments { @Provide int values(@ForAll int x) { return x; } }", []),
+			"Commented": ("/* import net.jqwik.api.Property; */ class Commented { @Property void custom() {} }", []),
+		}
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/contracts/src/test/java"
+			source.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			for name, (text, _) in cases.items():
+				(source / f"{name}.java").write_text(text, encoding="utf-8")
+			report = inventory.build_inventory(root)
+			rows = {Path(row["path"]).stem: row for row in report["sources"]}
+			for name, (_, expected) in cases.items():
+				with self.subTest(name):
+					row = rows[name]
+					self.assertEqual("test" if expected else "support", row["classification"])
+					self.assertEqual("contracts", row["module"])
+					self.assertEqual(expected, [(c["method"], c["line"]) for c in row["contracts"]])
+					self.assertTrue(all(c["gates"] == ["test"] for c in row["contracts"]))
+			self.assertEqual([], report["missing_or_ambiguous_contracts"])
+
+	def test_ribbon_selector_count_stays_jupiter_only(self):
+		self.assertEqual([], inventory.TEST_ANNOTATION.findall(
+			"import net.jqwik.api.*; @Property void a() {} @net.jqwik.api.Example void b() {}"))
+
+	def test_repository_jqwik_property_is_an_executed_contract(self):
+		row = next(row for row in inventory.test_sources(REPO_ROOT)
+			if row["path"].endswith("/com/microproject/contracts/ValuePropertyTest.java"))
+		self.assertEqual(("microproject_contracts", "test"), (row["module"], row["classification"]))
+		method = "movingPreservesSizeAndCommutesWithFormatting"
+		self.assertEqual([(method, ["test"])], [(c["method"], c["gates"]) for c in row["contracts"]])
+		lines = (REPO_ROOT / row["path"]).read_text(encoding="utf-8").splitlines()
+		self.assertIn(f"void {method}(", lines[row["contracts"][0]["line"] - 1])
+
 	def test_check_rejects_duplicate_names_across_static_and_qualified_factory_calls(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
