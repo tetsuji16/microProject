@@ -1,0 +1,55 @@
+name: QA 4164 actual name glyph baseline
+on:
+  push:
+    branches: ['qa/4164-name-cell-baseline']
+permissions:
+  contents: read
+jobs:
+  geometry:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fa086119d548014a7d6ac1241f4481da53c8b81b
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Exact QA-only fonts
+        run: |
+          set -eux
+          d="$RUNNER_TEMP/date-fonts"
+          mkdir -p "$d" "$RUNNER_TEMP/date-evidence"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/tetsuji16/microProject/7fcf84c3b8e2a3d84666990cfffdfbdc99fb8c59/modules/microproject_reports/src/main/resources/com/microproject/reports/fonts/NotoSansJP-Regular.otf' -o "$d/JP.otf"
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf' -o "$d/CJK.otf"
+          test "$(git hash-object --no-filters "$d/JP.otf")" = 4af556abb9cc42e585aab777b01857246a110746
+          test "$(git hash-object --no-filters "$d/CJK.otf")" = f56224957fb13a81b4c14bac34f2f058a017f9fb
+          if [ "$RUNNER_OS" = Windows ]; then d=$(cygpath -m "$d"); fi
+          printf 'JAVA_TOOL_OPTIONS=-Dmicroproject.date.testFontFile="%s/JP.otf" -Dmicroproject.date.testFontFile2="%s/CJK.otf"\n' "$d" "$d" >> "$GITHUB_ENV"
+      - name: Baseline with name test only
+        run: |
+          test "$(git rev-parse HEAD)" = fa086119d548014a7d6ac1241f4481da53c8b81b
+          python scripts/resolve_dependencies.py
+          set +e
+          bash gradlew :microproject_ui:test --tests '*CellTextPositionTest.nameTextBaselineWithRealFonts' --max-workers=1 --console=plain -PtestTimeZone=UTC > "$RUNNER_TEMP/date-evidence/RED.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/date-evidence/RED.log"
+          cp modules/microproject_ui/build/test-results/test/*CellTextPositionTest.xml "$RUNNER_TEMP/date-evidence/RED.xml"
+          echo "$rc" > "$RUNNER_TEMP/date-evidence/RED.status"
+          python -c 'import os,xml.etree.ElementTree as E; r=E.parse(os.path.join(os.environ["RUNNER_TEMP"],"date-evidence","RED.xml")).getroot(); print(r.attrib); print(r.findtext("system-out")); print([x.attrib for x in r.iter("failure")]); assert r.get("tests")=="1" and r.get("skipped")=="0"; assert (r.findtext("system-out") or "").count("name-baseline ")==16'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: name-cell-baseline-evidence-${{ runner.os }}
+          path: ${{ runner.temp }}/date-evidence
