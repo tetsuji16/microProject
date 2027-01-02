@@ -28,14 +28,14 @@ final class Mpp14Resources {
 	private Mpp14Resources() {
 	}
 
-	static void encode(ProjectFile project, Map<String, byte[]> streams) throws IOException {
+	static void encode(ProjectFile project, Mpp14ResourceIds resourceIds, Map<String, byte[]> streams) throws IOException {
 		List<byte[]> resources = new ArrayList<>();
 		Mpp14Variables names = new Mpp14Variables();
 		for (Resource resource : project.getResources()) {
 			if (Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(resource.getUniqueID())) {
 				continue;
 			}
-			int uid = id(resource.getUniqueID());
+			int uid = id(resourceIds.get(resource.getUniqueID()));
 			ByteBuffer row = Mpp14Binary.buffer(188);
 			row.putInt(0, uid);
 			row.putInt(4, id(resource.getID()));
@@ -100,7 +100,7 @@ final class Mpp14Resources {
 			row.putInt(0, id(assignment.getUniqueID()));
 			row.putInt(4, id(assignment.getTaskUniqueID()));
 			row.putInt(8, assignment.getResourceUniqueID() == null || assignment.getResourceUniqueID() == EnterpriseResource.UNASSIGNED_ID
-				? EnterpriseResource.UNASSIGNED_ID : id(assignment.getResourceUniqueID()));
+				? EnterpriseResource.UNASSIGNED_ID : id(resourceIds.get(assignment.getResourceUniqueID())));
 			row.putInt(12, Mpp14Binary.timestamp(assignment.getStart()));
 			row.putInt(16, Mpp14Binary.timestamp(assignment.getFinish()));
 			row.putInt(20, Mpp14Binary.timestamp(assignment.getResume() == null ? assignment.getStart() : assignment.getResume()));

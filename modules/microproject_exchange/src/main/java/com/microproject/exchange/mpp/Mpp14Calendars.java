@@ -30,11 +30,13 @@ import org.mpxj.Resource;
 final class Mpp14Calendars {
 	private static final LocalDate EPOCH = LocalDate.of(1983, 12, 31);
 	private static final String PREFIX = "   114/TBkndCal/";
+	/** The owner that Project writes for a base calendar. 0 would name the blank resource row. */
+	private static final int NO_RESOURCE = -1;
 
 	private Mpp14Calendars() {
 	}
 
-	static void encode(ProjectFile project, Map<String, byte[]> streams) throws IOException {
+	static void encode(ProjectFile project, Mpp14ResourceIds resourceIds, Map<String, byte[]> streams) throws IOException {
 		int count = project.getCalendars().size();
 		ByteBuffer fixed = Mpp14Binary.buffer(Math.multiplyExact(count, 12));
 		Mpp14Variables variable = new Mpp14Variables();
@@ -45,16 +47,16 @@ final class Mpp14Calendars {
 				throw new IOException("Invalid or duplicate MPP14 calendar ID: " + id);
 			}
 			Integer parent = calendar.getParentUniqueID();
-			int resourceId = 0;
+			Integer resourceId = null;
 			for (Resource resource : project.getResources()) {
 				if (resource.getCalendar() == calendar) {
-					if (resource.getUniqueID() == null || resourceId != 0) {
+					if (resource.getUniqueID() == null || resourceId != null) {
 						throw new IOException("Invalid calendar resource association");
 					}
-					resourceId = resource.getUniqueID();
+					resourceId = resourceIds.get(resource.getUniqueID());
 				}
 			}
-			fixed.putInt(parent == null ? -1 : parent).putInt(resourceId).putInt(id);
+			fixed.putInt(parent == null ? -1 : parent).putInt(resourceId == null ? NO_RESOURCE : resourceId).putInt(id);
 			byte[] name = Mpp14Binary.text(calendar.getName() == null ? "" : calendar.getName());
 			variable.add(id, 1, name);
 			variable.add(id, 8, calendarData(calendar));

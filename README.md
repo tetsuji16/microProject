@@ -91,7 +91,7 @@ or simply telling others how you use it.
 | Format | Role |
 |---|---|
 | `.mpo` (MPO) | Native format and default save format. Newer releases keep reading files from earlier supported releases. |
-| `.mpp` | MPP import and export are in alpha. Save As creates a new [MPP14 copy](docs/msp-exchange-format-inventory.md#mpp-write-feasibility). Dates, assignments and formatting may change. Opening in Microsoft Project is unverified. |
+| `.mpp` | MPP import and export are in alpha. Save As creates a new [MPP14 copy](docs/msp-exchange-format-inventory.md#mpp-write-feasibility). Dates, assignments and formatting may change. Resource IDs may be renumbered. Opening in Microsoft Project is unverified. |
 | Project XML | Interchange format — open and save. |
 | XLSX | Spreadsheet exchange — open and save within the supported range. Use MPO for CCPM settings, baselines, and buffer history. |
 | MPX | Older Microsoft Project exchange format — open only. |
@@ -282,7 +282,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
 - **MPP読み書き（α版）｜受け取ったMPPを編集し、別のMPPに書き出す**
   「名前を付けて保存」で「Microsoft Project MPP14」を選び、新しいファイル名を指定します。
   元のMPPは上書きしません。作業中の文書は別途MPOで保存してください。
-  日程・割り当て・書式が変わる場合があります。Microsoft Projectでの再読込は未検証です。
+  日程・割り当て・書式が変わる場合があります。リソース ID は振り直されることがあります。Microsoft Projectでの再読込は未検証です。
   [確認済みの範囲と制限](docs/msp-exchange-format-inventory.md#mpp-write-feasibility)
 - MPX は読み込みに対応しています。
   Project XML と XLSX は読み書きに対応しています。XLSXで読込上限に達する場合は既存ファイルを上書きしません。Excel一律の容量制限やタスク数上限とは別です。

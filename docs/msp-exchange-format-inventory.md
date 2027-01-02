@@ -85,6 +85,13 @@ and Number1–20 on tasks and resources. An unset number may read back as zero.
 The writer rejects embedded NULs and malformed UTF-16 in encoded text,
 and non-finite amounts in work, cost, rate and numeric custom fields, before
 writing the destination. This includes overflow during currency scaling.
+A resource unique ID outside 1 to 65535 gets the lowest free ID in the exported
+file only. The MPXJ reader takes 16 bits of that ID from a resource record, and
+ID 0 belongs to the unnamed resource row that Project writes first. Assignments
+and calendars follow the new ID, and the open project keeps its own. Duplicate
+IDs and more than 65,535 resources are refused before writing. The read-back
+also compares the calendar of each resource. Mpp14ResourceIdsTest covers these
+cases with MPXJ. Behavior in Microsoft Project is not measured.
 Those checks cannot detect losses during import or model conversion.
 `Mpp14ExportTest` also reopens edited output through microProject.
 The writer encodes scalar task and assignment baselines 0–10, selected custom
