@@ -273,11 +273,14 @@ public class DependencyService {
 					return false; // the original edit failure is always rethrown
 				}
 			}, true, removalProjects);
-		for (Dependency dependency : invalid)
+		for (Dependency dependency : invalid) {
+			Runnable warning = () -> warnCircularCrossProjectLinkMessage(dependency.getPredecessor(), dependency.getSuccessor());
 			// An enclosing admission must receive its inverse before any observer runs. A refused
 			// candidate withdraws this warning with the other provisional publications.
-			ProjectMutationState.publishAfterAllScopes(() ->
-				warnCircularCrossProjectLinkMessage(dependency.getPredecessor(), dependency.getSuccessor()));
+			if (ProjectMutationState.isCoordinatorHeldByCurrentThread())
+				ProjectMutationState.publishAfterAllScopes(warning);
+			else warning.run(); // direct resolution has already committed its own command
+		}
 		return () -> throwRestoreFailure(restoreExternalResolution(null, snapshot, removalRollbacks, endpoints, affectedOwners, failedRestore));
 	}
 
