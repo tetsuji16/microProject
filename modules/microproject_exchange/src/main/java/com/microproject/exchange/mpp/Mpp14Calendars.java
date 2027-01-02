@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,6 +26,8 @@ import org.mpxj.ProjectCalendarException;
 import org.mpxj.ProjectCalendarHours;
 import org.mpxj.ProjectFile;
 import org.mpxj.Resource;
+import org.mpxj.RecurringData;
+import org.mpxj.RecurrenceType;
 
 /** Writes MPP14 calendar records and their variable data. */
 final class Mpp14Calendars {
@@ -32,6 +35,8 @@ final class Mpp14Calendars {
 	private static final String PREFIX = "   114/TBkndCal/";
 	/** The owner that Project writes for a base calendar. 0 would name the blank resource row. */
 	private static final int NO_RESOURCE = -1;
+	private static final int MAX_EXCEPTION_RECORDS = 32767;
+	static final long MAX_EXCEPTION_PROOF = 131_072;
 
 	private Mpp14Calendars() {
 	}
@@ -80,10 +85,14 @@ final class Mpp14Calendars {
 			}
 		}
 		List<ProjectCalendarException> exceptions = new ArrayList<>();
-		for (ProjectCalendarException exception : calendar.getCalendarExceptions()) {
+		var declarations = calendar.getCalendarExceptions();
+		// Bound each declaration and the total before our explicit expansion or
+		// recurrence encoding. MPXJ may sort/materialize its own declarations
+		// when returning this list; this guard does not control that accessor.
+		checkExceptionBudget(declarations, true);
+		for (ProjectCalendarException exception : declarations) {
 			var rule = exception.getRecurring();
-			if (rule == null || !rule.getWorkingDaysOnly() && !(rule.getRecurrenceType() == org.mpxj.RecurrenceType.YEARLY
-					&& rule.getFrequency() != null && rule.getFrequency() > 1)) {
+			if (!requiresExplicitOccurrences(rule)) {
 				exceptions.add(exception);
 			} else {
 				// The format has no working-days-only bit or multi-year interval.
@@ -96,7 +105,7 @@ final class Mpp14Calendars {
 				}
 			}
 		}
-		if (exceptions.size() > 32767) {
+		if (exceptions.size() > MAX_EXCEPTION_RECORDS) {
 			throw new IOException("Too many MPP14 calendar exceptions");
 		}
 		days.putShort(420, (short) exceptions.size());
@@ -140,6 +149,67 @@ final class Mpp14Calendars {
 			}
 		}
 		return data.toByteArray();
+	}
+
+	static boolean contiguousDailySpan(RecurringData rule) {
+		return rule != null && rule.getRecurrenceType() == RecurrenceType.DAILY
+			&& (rule.getFrequency() == null || rule.getFrequency() == 1) && !rule.getWorkingDaysOnly();
+	}
+
+	private static boolean requiresExplicitOccurrences(RecurringData rule) {
+		return rule != null && (rule.getWorkingDaysOnly()
+			|| rule.getRecurrenceType() == RecurrenceType.YEARLY && rule.getFrequency() != null && rule.getFrequency() > 1);
+	}
+
+	/**
+	 * Bound MPXJ's generated date array without calling getDates. MPXJ 16.12.2
+	 * uses the declared finish if present, otherwise the occurrence count; the
+	 * yearly calculation advances one year regardless of its frequency field.
+	 */
+	private static long occurrenceUpperBound(RecurringData rule) throws IOException {
+		LocalDate first = rule.getStartDate();
+		LocalDate last = rule.getFinishDate();
+		date(first);
+		int frequency = rule.getFrequency() == null ? 1 : rule.getFrequency();
+		if (frequency < 1 || frequency > 65535 || rule.getRecurrenceType() == null)
+			throw new IOException("Invalid calendar recurrence count or frequency");
+		if (last == null) {
+			return rule.getOccurrences() == null ? 1L : Math.max(1L, rule.getOccurrences());
+		}
+		date(last);
+		long span = ChronoUnit.DAYS.between(first, last);
+		if (span < 0) throw new IOException("Invalid calendar recurrence date range");
+		return switch (rule.getRecurrenceType()) {
+			case DAILY -> span / frequency + 1;
+			case WEEKLY -> {
+				// The library starts on the Sunday preceding the first day.
+				int days = 0;
+				for (var day : DayOfWeek.values()) if (rule.getWeeklyDay(day)) days++;
+				if (days == 0) throw new IOException("Weekly exception has no weekdays");
+				long weekSpan = span + first.getDayOfWeek().getValue() % 7;
+				yield Math.min(span + 1, (weekSpan / (7L * frequency) + 1) * days);
+			}
+			case MONTHLY -> ChronoUnit.MONTHS.between(YearMonth.from(first), YearMonth.from(last)) / frequency + 1;
+			case YEARLY -> (long) last.getYear() - first.getYear() + 1;
+		};
+	}
+
+	static void checkExceptionBudget(List<ProjectCalendarException> declarations, boolean encoding) throws IOException {
+		long records = 0;
+		long proof = 0;
+		long generated = 0;
+		for (var exception : declarations) {
+			var rule = exception.getRecurring();
+			long count = rule == null ? 1 : occurrenceUpperBound(rule);
+			if (count > 65535) throw new IOException("Too many MPP14 calendar exception dates before recurrence expansion");
+			records += requiresExplicitOccurrences(rule) ? count : 1;
+			generated += count;
+			proof += rule == null || contiguousDailySpan(rule) ? 1 : count;
+			if (encoding && records > MAX_EXCEPTION_RECORDS)
+				throw new IOException("Too many MPP14 calendar exception records before recurrence expansion");
+			if (generated > MAX_EXCEPTION_PROOF || proof > MAX_EXCEPTION_PROOF)
+				throw new IOException("Too many MPP14 calendar exception dates before recurrence expansion");
+		}
 	}
 
 	private static void putRecurrence(ByteBuffer record, ProjectCalendarException exception) throws IOException {

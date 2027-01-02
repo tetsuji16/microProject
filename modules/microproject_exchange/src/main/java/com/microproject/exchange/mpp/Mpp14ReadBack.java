@@ -65,6 +65,8 @@ final class Mpp14ReadBack {
 			throw new IOException("MPP14 reader reported an error", read.getIgnoredErrors().getFirst());
 		}
 		check("task count", source.getTasks().size(), read.getTasks().size());
+		var resourceIds = Mpp14ResourceIds.of(source);
+		var taskCalendars = new Mpp14TaskCalendarReadBack(source, read, resourceIds);
 		for (var task : source.getTasks()) {
 			var actual = read.getTaskByUniqueID(task.getUniqueID());
 			String key = "task " + task.getUniqueID();
@@ -77,6 +79,7 @@ final class Mpp14ReadBack {
 			check(key + " start", task.getStart(), actual.getStart());
 			check(key + " finish", task.getFinish(), actual.getFinish());
 			check(key + " parent", task.getParentTaskUniqueID(), actual.getParentTaskUniqueID());
+			taskCalendars.verify(key, task, actual);
 			check(key + " predecessor count", task.getPredecessors().size(), actual.getPredecessors().size());
 			for (var link : task.getPredecessors()) {
 				if (actual.getPredecessors().stream().noneMatch(candidate -> candidate.getType() == link.getType()
@@ -85,7 +88,6 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
-		var resourceIds = Mpp14ResourceIds.of(source);
 		for (var resource : source.getResources()) {
 			if (Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(resource.getUniqueID())) {
 				continue;
