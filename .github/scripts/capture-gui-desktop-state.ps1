@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $probeScriptStartedUtc = [DateTime]::UtcNow
 
-function Write-NativeChooserProbeLine([string]$Line) {
+function Write-ProbeProcessLine([string]$Line) {
   [Console]::Out.WriteLine($Line)
   [Console]::Out.Flush()
 }
@@ -31,8 +31,14 @@ function Read-NativeChooserProbeTrigger([string]$Path) {
   throw 'Native chooser probe trigger could not be read.'
 }
 
+# The process output is redirected separately from the event and diagnostic logs.
+# In Watch mode report progress before Add-Type, whose startup is outside those logs.
+if ($Watch) {
+  Write-ProbeProcessLine("monitorProcessStartedUtc=$($probeScriptStartedUtc.ToString('o')) monitorPid=$PID targetPid=$TargetPid")
+  Write-ProbeProcessLine("monitorTypeInitializationEnteredUtc=$([DateTime]::UtcNow.ToString('o'))")
+}
 if ($PrepareNativeChooser) {
-  Write-NativeChooserProbeLine("nativeChooserProbe processStartedUtc=$($probeScriptStartedUtc.ToString('o'))")
+  Write-ProbeProcessLine("nativeChooserProbe processStartedUtc=$($probeScriptStartedUtc.ToString('o'))")
 }
 
 Add-Type -TypeDefinition @'
@@ -423,6 +429,8 @@ public static class GuiDesktopWindowProbe {
 '@
 
 if ($Watch) {
+  Write-ProbeProcessLine("monitorTypeInitializationExitedUtc=$([DateTime]::UtcNow.ToString('o'))")
+  Write-ProbeProcessLine("monitorLogOpenEnteredUtc=$([DateTime]::UtcNow.ToString('o'))")
   if ([string]::IsNullOrWhiteSpace($LogFile)) { throw 'LogFile is required with Watch.' }
   if ([string]::IsNullOrWhiteSpace($DiagnosticLogFile)) {
     $DiagnosticLogFile = [System.IO.Path]::ChangeExtension($LogFile, '.diagnostic.log')
@@ -439,6 +447,7 @@ if ($Watch) {
     $diagnosticWriter = [System.IO.StreamWriter]::new($diagnosticStream, [System.Text.UTF8Encoding]::new($false))
     $diagnosticWriter.AutoFlush = $true
     $diagnosticWriter.WriteLine("monitorStarted=" + [DateTime]::UtcNow.ToString('o') + " monitorPid=$PID targetPid=$TargetPid")
+    Write-ProbeProcessLine("monitorReadyUtc=$([DateTime]::UtcNow.ToString('o'))")
     $lastOverlap = ''
     $firstTargetCheck = $true
     $firstOverlapProbe = $true
@@ -502,7 +511,7 @@ if ($Watch) {
       throw 'ProbeTriggerFile and LifecycleLogFile are required with PrepareNativeChooser.'
     }
     [GuiDesktopWindowProbe]::StartNativeChooserLifecycle($TargetPid, $LifecycleLogFile)
-    Write-NativeChooserProbeLine("nativeChooserProbe preparedUtc=$([DateTime]::UtcNow.ToString('o'))")
+    Write-ProbeProcessLine("nativeChooserProbe preparedUtc=$([DateTime]::UtcNow.ToString('o'))")
     while (-not [System.IO.File]::Exists($ProbeTriggerFile)) {
       [GuiDesktopWindowProbe]::PumpNativeChooserLifecycle()
       Start-Sleep -Milliseconds 10
@@ -512,7 +521,7 @@ if ($Watch) {
     $DeadlineUtcTicks = [long]$Matches[1]
     if ($DeadlineUtcTicks -le 0) { throw 'Probe trigger deadlineUtcTicks must be positive.' }
     $callId = if ($triggerText -match '(?m)^callId=([^\r\n]+)$') { $Matches[1] } else { 'unknown' }
-    Write-NativeChooserProbeLine("nativeChooserProbe waitStartedUtc=$([DateTime]::UtcNow.ToString('o')) callId=$callId deadlineUtc=$([DateTime]::new($DeadlineUtcTicks, [DateTimeKind]::Utc).ToString('o'))")
+    Write-ProbeProcessLine("nativeChooserProbe waitStartedUtc=$([DateTime]::UtcNow.ToString('o')) callId=$callId deadlineUtc=$([DateTime]::new($DeadlineUtcTicks, [DateTimeKind]::Utc).ToString('o'))")
     $firstDialogUtc = $null
     $firstOwnedUtc = $null
     $firstVisibleUtc = $null
@@ -527,23 +536,23 @@ if ($Watch) {
       $stageFacts = "hwnd=$handle owner=$owner ownerPid=$($stage.OwnerPid) targetPid=$TargetPid visible=$($stage.Visible) enabled=$($stage.Enabled) ownedByTarget=$($stage.OwnedByTarget) foreground=$($stage.Foreground) ready=$($stage.Ready) dialogCount=$($stage.DialogCount)"
       if ($stage.Handle -ne [IntPtr]::Zero -and $null -eq $firstDialogUtc) {
         $firstDialogUtc = $sampleUtc
-        Write-NativeChooserProbeLine("nativeChooserFirstHwndObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
+        Write-ProbeProcessLine("nativeChooserFirstHwndObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
       }
       if ($stage.OwnedByTarget -and $null -eq $firstOwnedUtc) {
         $firstOwnedUtc = $sampleUtc
-        Write-NativeChooserProbeLine("nativeChooserFirstOwnedObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
+        Write-ProbeProcessLine("nativeChooserFirstOwnedObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
       }
       if ($stage.Visible -and $null -eq $firstVisibleUtc) {
         $firstVisibleUtc = $sampleUtc
-        Write-NativeChooserProbeLine("nativeChooserFirstVisibleObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
+        Write-ProbeProcessLine("nativeChooserFirstVisibleObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
       }
       if ($stage.Foreground -and $null -eq $firstForegroundUtc) {
         $firstForegroundUtc = $sampleUtc
-        Write-NativeChooserProbeLine("nativeChooserFirstForegroundObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
+        Write-ProbeProcessLine("nativeChooserFirstForegroundObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
       }
       if ($stage.Ready -and $sampleUtc.Ticks -lt $DeadlineUtcTicks -and $null -eq $firstReadyUtc) {
         $firstReadyUtc = $sampleUtc
-        Write-NativeChooserProbeLine("nativeChooserFirstReadyObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
+        Write-ProbeProcessLine("nativeChooserFirstReadyObservedUtc=$($sampleUtc.ToString('o')) $stageFacts")
       }
       $ready = $false
       if ($sampleUtc.Ticks -lt $DeadlineUtcTicks) {
@@ -557,7 +566,7 @@ if ($Watch) {
     } while ([DateTime]::UtcNow.Ticks -lt $DeadlineUtcTicks)
     $completionReason = if ($ready) { 'ready' } else { 'deadline' }
     [GuiDesktopWindowProbe]::PumpNativeChooserLifecycle()
-    Write-NativeChooserProbeLine("nativeChooserProbe completedUtc=$([DateTime]::UtcNow.ToString('o')) reason=$completionReason ready=$ready callId=$callId")
+    Write-ProbeProcessLine("nativeChooserProbe completedUtc=$([DateTime]::UtcNow.ToString('o')) reason=$completionReason ready=$ready callId=$callId")
     [GuiDesktopWindowProbe]::StopNativeChooserLifecycle()
     [GuiDesktopWindowProbe]::Capture($TargetPid)
     exit 0

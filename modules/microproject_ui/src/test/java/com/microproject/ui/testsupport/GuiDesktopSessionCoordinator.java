@@ -314,6 +314,7 @@ public final class GuiDesktopSessionCoordinator {
 				try {
 					String output = owner.processDiagnostics().strip();
 					if (!output.isEmpty()) startupFailure.addSuppressed(new IOException("Desktop monitor output: " + output));
+					else startupFailure.addSuppressed(new IOException("Desktop monitor output was empty (no process-stage marker received)"));
 				} catch (IOException diagnosticFailure) {
 					startupFailure.addSuppressed(diagnosticFailure);
 				}
