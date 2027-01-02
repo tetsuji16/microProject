@@ -21,6 +21,7 @@ class GanttCommandLifetimeTest {
             HeadlessDocumentFixture.onEdt(() -> {
                 var manager = fixture.manager;
                 var dropdown = new RibbonDropDownLists(manager);
+                var command = new TimescaleCommands(manager);
                 var first = fixture.frame;
                 GanttView view = first.getGanttViewIfInitialized();
                 assertSame(view, manager.getActiveGanttView());
@@ -35,6 +36,7 @@ class GanttCommandLifetimeTest {
                     assertNull(dropdown.currentValue(GraphicManager.RIBBON_TIMESCALE_ID));
                     assertTrue(dropdown.choices(GraphicManager.RIBBON_TIMESCALE_ID).isEmpty());
                     dropdown.select(GraphicManager.RIBBON_TIMESCALE_ID, 0);
+                    assertFalse(command.chooseGanttScale(view, 0), "a modal result cannot use the retired chart");
                     assertNull(manager.getActiveGanttView());
                     assertFalse(first.canZoomIn());
                     assertFalse(first.canZoomOut());
@@ -61,7 +63,13 @@ class GanttCommandLifetimeTest {
                 secondUndo.clear();
                 long revision = secondProject.getMutationState().revision();
                 int original = live.getScale();
-                int next = original == 0 ? 1 : original - 1;
+                assertEquals(original > 2, live.canZoomIn(), "the supported finest zoom-in index is 2");
+                assertEquals(original < live.getScaleCount() - 1, live.canZoomOut());
+                assertTrue(live.canZoomOut() || live.canZoomIn());
+                int next = live.canZoomOut() ? original + 1 : original - 1;
+                assertNotEquals(original, next);
+                assertFalse(command.chooseGanttScale(view, next), "a stale modal result must not edit the next document");
+                assertEquals(original, live.getScale());
                 dropdown.select(GraphicManager.RIBBON_TIMESCALE_ID, next);
                 assertEquals(next, live.getScale());
                 assertEquals(labels.get(next), dropdown.currentValue(GraphicManager.RIBBON_TIMESCALE_ID));
@@ -77,6 +85,7 @@ class GanttCommandLifetimeTest {
         try (var fixture = new HeadlessDocumentFixture("Task")) {
             HeadlessDocumentFixture.onEdt(() -> {
                 var dropdown = new RibbonDropDownLists(fixture.manager);
+                var command = new TimescaleCommands(fixture.manager);
                 var chart = fixture.frame.getGanttViewIfInitialized();
                 assertSame(chart, fixture.manager.getActiveGanttView());
                 fixture.frame.deactivateTopView();
@@ -85,9 +94,14 @@ class GanttCommandLifetimeTest {
                 assertNull(dropdown.currentValue(GraphicManager.RIBBON_TIMESCALE_ID));
                 assertTrue(dropdown.choices(GraphicManager.RIBBON_TIMESCALE_ID).isEmpty());
                 assertSame(chart, fixture.frame.getGanttViewIfInitialized(), "the hidden chart is cached, not active");
+                assertFalse(command.chooseGanttScale(chart, 2));
                 fixture.frame.activateGanttView();
                 assertSame(chart, fixture.manager.getActiveGanttView());
                 assertFalse(dropdown.choices(GraphicManager.RIBBON_TIMESCALE_ID).isEmpty());
+                int original = chart.getScale();
+                int next = chart.canZoomOut() ? original + 1 : original - 1;
+                assertTrue(command.chooseGanttScale(chart, next));
+                assertEquals(next, chart.getScale());
             });
         }
     }
