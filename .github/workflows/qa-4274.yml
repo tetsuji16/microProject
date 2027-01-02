@@ -1,0 +1,41 @@
+name: Cache dispatch evidence for issue 4274
+on:
+  push:
+    branches: [qa/4274-cache-dispatch-evidence]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 59b00bea1bca24d3dabc7ba15940da17f262cd2e
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Verify original failures and fixed observable results
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 59b00bea1bca24d3dabc7ba15940da17f262cd2e
+          git diff-tree --no-commit-id --name-only -r HEAD | grep /src/main/ | while read -r path; do git restore --source=HEAD^ -- "$path"; done
+          if bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest.closing*' --rerun; then exit 1; fi
+          python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_ui/build/test-results/test/*NodeCacheEventTraversalTest.xml"); assert len(files)==1; errors={t.get("name"):t.find("failure") for t in E.parse(files[0]).iter("testcase")}; assert len(errors)==2 and all(x is not None for x in errors.values()),errors; assert any("ConcurrentModificationException" in "".join(x.itertext()) for x in errors.values()); assert any("expected:" in "".join(x.itertext()) for x in errors.values())'
+          git restore --source=HEAD -- modules/microproject_ui/src/main
+          bash gradlew :microproject_ui:test --tests '*NodeCacheEventTraversalTest' --rerun
+      - name: Run the entire original close test class forty consecutive times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in $(seq 1 40); do
+            bash gradlew :microproject_ui:test --tests '*DirectSharedPoolCloseTest' --rerun
+            python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_ui/build/test-results/test/*DirectSharedPoolCloseTest.xml"); assert len(files)==1; s=E.parse(files[0]).getroot(); assert int(s.get("tests"))>0 and all(int(s.get(k,"0"))==0 for k in ("failures","errors","skipped")),s.attrib; print(s.attrib)'
+            echo "Pass $n of 40" >> "$GITHUB_STEP_SUMMARY"
+          done
