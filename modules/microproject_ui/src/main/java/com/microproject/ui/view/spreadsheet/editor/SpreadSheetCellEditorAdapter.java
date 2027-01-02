@@ -92,9 +92,7 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		
 		JComponent component=(JComponent)editor.getTableCellEditorComponent(table,value,isSelected,row,column);
 		CellUtility.setAppearance(table,value,isSelected,true,row,column,component);
-		// DateEditor owns a frameless nested text field; its outer cell border
-		// supplies the padding, so align that border just like a plain text editor.
-		if (component instanceof javax.swing.JTextField || component instanceof DateEditor.ExtDateField)
+		if (component instanceof javax.swing.JTextField)
 			CellUtility.alignEditorText(component);
 		
 		if (table instanceof SpreadSheet){
