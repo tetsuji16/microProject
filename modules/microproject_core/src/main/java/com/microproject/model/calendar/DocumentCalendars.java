@@ -24,6 +24,7 @@
 package com.microproject.model.calendar;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -141,6 +142,12 @@ public final class DocumentCalendars {
 		return document != null && calendar instanceof WorkingCalendar working
 			&& (working == document.getWorkCalendar() || working.isTaskCopyFor(document)
 				|| containsIdentity(ofFile(document, own -> own.declared), working));
+	}
+
+	/** Whether all documents or one of {@code documents} define this very object as a base calendar, even behind a namesake. */
+	static boolean isOffered(Collection<Project> documents, WorkingCalendar calendar) {
+		return containsIdentity(CalendarService.getInstance().getBaseCalendars(), calendar)
+			|| documents.stream().anyMatch(document -> containsIdentity(ofFile(document, own -> own.offered), calendar));
 	}
 
 	/** Later sources replace the calendars of an equal name and keep their place in the list. */

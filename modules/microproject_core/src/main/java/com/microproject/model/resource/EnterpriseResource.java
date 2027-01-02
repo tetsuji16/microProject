@@ -50,6 +50,7 @@ import com.microproject.document.Document;
 import com.microproject.field.CustomFields;
 import com.microproject.field.CustomFieldsImpl;
 import com.microproject.field.FieldContext;
+import com.microproject.field.FieldParseException;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasAssignments;
@@ -58,7 +59,8 @@ import com.microproject.model.assignment.TimeDistributedFieldVisibility;
 import com.microproject.model.assignment.timesheet.TimesheetHelper;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
 import com.microproject.model.availability.AvailabilityTable;
-import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.HasCalendar;
+import com.microproject.model.calendar.ResourceCalendarOwnership;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.collaboration.CollaborationUserIdentity;
@@ -68,6 +70,7 @@ import com.microproject.model.costing.CostRateTables;
 import com.microproject.model.costing.EarnedValueCalculator;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.task.Task;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.i18n.Messages;
 
 /**
@@ -849,15 +852,66 @@ public class EnterpriseResource implements Resource {
 	}
 
 	public void setBaseCalendar(WorkCalendar baseCalendar) throws CircularDependencyException {
-		WorkCalendar old = getWorkCalendar();
-		if (old == null)
-			return;
+		CircularDependencyException[] failure = { null };
+		ProjectMutationState.coordinated(() -> {
+			if (!(workCalendar instanceof WorkingCalendar shared)) return;
+			WorkingCalendar own = calendarForEdit(shared);
+			try {
+				own.changeBaseCalendar(baseCalendar);
+			} catch (CircularDependencyException circular) {
+				failure[0] = circular;
+				return;
+			}
+			if (own != shared) {
+				own.setName(getName());
+				replaceWorkCalendar(own);
+			}
+			// An edit of the base calendar reaches the assignments through the users of the calendars derived from it.
+			if (own.getObjectsUsing().stream().noneMatch(this::isRepresentedBy)) own.addObjectUsing(this);
+			invalidateAssignmentCalendars(); // assignments intersection calendars need to be recalculated
+		});
+		if (failure[0] != null) throw failure[0];
+	}
 
-		CalendarService.getInstance().reassignCalendar(this,old,baseCalendar);
+	/** The one way to a calendar that an edit of this resource may change. */
+	private WorkingCalendar calendarForEdit(WorkingCalendar calendar) {
+		return ResourceCalendarOwnership.forEdit(calendar, this::isRepresentedBy,
+			resourcePool == null ? java.util.List.of() : resourcePool.getProjects());
+	}
 
-		((WorkingCalendar)getWorkCalendar()).changeBaseCalendar(baseCalendar);
-		invalidateAssignmentCalendars(); // assignments intersection calendars need to be recalculated
+	private boolean isRepresentedBy(HasCalendar user) {
+		return user == this || user instanceof ResourceImpl resource && resource.getGlobalResource() == this;
+	}
 
+	@FunctionalInterface
+	interface FieldWrite {
+		void run() throws FieldParseException;
+	}
+
+	/** Writes a field whose setter would also change the calendar. History restores that calendar itself. */
+	void writeBesideCalendar(FieldWrite write) throws FieldParseException {
+		WorkCalendar untouched = workCalendar;
+		workCalendar = null;
+		try {
+			write.run();
+		} finally {
+			workCalendar = untouched;
+		}
+	}
+
+	/** Gives this resource another calendar and moves its registrations as a user from the old one. */
+	void replaceWorkCalendar(WorkCalendar calendar) {
+		ProjectMutationState.coordinated(() -> {
+			if (calendar == workCalendar) return;
+			if (workCalendar instanceof WorkingCalendar previous)
+				for (HasCalendar user : previous.getObjectsUsing())
+					if (isRepresentedBy(user)) {
+						previous.removeObjectUsing(user);
+						if (calendar instanceof WorkingCalendar next) next.addObjectUsing(user);
+					}
+			workCalendar = calendar;
+			invalidateAssignmentCalendars();
+		});
 	}
 
 	// these fields are not modifiable

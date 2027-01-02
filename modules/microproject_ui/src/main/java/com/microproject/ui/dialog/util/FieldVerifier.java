@@ -52,6 +52,9 @@ import com.microproject.persistence.data.DataObject;
 import com.microproject.options.EditOption;
 import com.microproject.undo.FieldEdit;
 import com.microproject.undo.TaskConstraintEdit;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.node.Node;
+import com.microproject.node.model.NodeModel;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
@@ -151,10 +154,14 @@ public class FieldVerifier extends InputVerifier {
 		}
 	}
 
-	/** A task or project takes the very calendar picked in the list; its name can also mean another one (#4114). */
+	/** A task, project or resource takes the very calendar picked in the list; its name can also mean another one (#4114). */
 	private boolean choosesCalendarObject(Object chosen) {
 		return chosen instanceof com.microproject.model.calendar.WorkingCalendar && ("Field.taskCalendar".equals(field.getId())
-			|| objectRef.getObject() instanceof com.microproject.model.task.Project);
+			|| objectRef.getObject() instanceof com.microproject.model.task.Project || choosesResourceCalendar());
+	}
+
+	private boolean choosesResourceCalendar() {
+		return "Field.baseCalendar".equals(field.getId()) && objectRef.getObject() instanceof ResourceImpl;
 	}
 
 	private boolean verifyInScope(JComponent component) {
@@ -252,6 +259,10 @@ public class FieldVerifier extends InputVerifier {
 			if (field.hasOptions())  {
 				if (newValue == null)
 					newValue = Select.EMPTY;
+				if (choosesResourceCalendar() && writeThroughResourceSheet((ResourceImpl) objectRef.getObject(), newValue)) {
+					setValue(newValue);
+					return true;
+				}
 				Object oldValue = field.getValue(objectRef, context);
 				Task constraintTask = ("Field.constraintType".equals(field.getId())
 					|| "Field.constraintDate".equals(field.getId()))
@@ -345,6 +356,15 @@ public class FieldVerifier extends InputVerifier {
 			return true;
 		}
 		setValue(newValue); // set to new value for next time
+		return true;
+	}
+
+	/** Uses the command of the resource sheet, which settles all documents of the pool and records the step itself (#4117). */
+	private boolean writeThroughResourceSheet(ResourceImpl resource, Object chosen) throws FieldParseException {
+		NodeModel rows = resource.getResourcePool() == null ? null : resource.getResourcePool().getResourceOutline();
+		Node row = rows == null ? null : rows.search(resource);
+		if (row == null) return false;
+		rows.setFieldValue(field, row, source, chosen, context, NodeModel.NORMAL);
 		return true;
 	}
 

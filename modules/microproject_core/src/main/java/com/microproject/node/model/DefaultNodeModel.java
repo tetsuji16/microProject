@@ -61,6 +61,7 @@ import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.HasAssignments;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.HasDependencies;
+import com.microproject.model.resource.ResourceCalendarState;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.costing.CostRate;
 import com.microproject.model.resource.ResourceFieldMutationService;
@@ -1092,6 +1093,13 @@ public class DefaultNodeModel implements NodeModel {
 			field.fireEvent(node.getImpl(), eventSource, context);
 			return;
 		}
+		if (value instanceof ResourceCalendarState.Replay replay) {
+			if (!isEvent(actionType) || isUndo(actionType) || FieldContext.isParseOnly(context)
+					|| node == null || !(node.getImpl() instanceof ResourceImpl resource))
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.resourceHistoryOwnerChanged"));
+			replay.apply(resource, plain -> field.restoreValue(resource, eventSource, plain, context));
+			return;
+		}
 		// A constraint's type and date are one authored value. Scalar replay could
 		// generate today's date when a dateless constraint had cleared the old date.
 		// Reuse the same typed history edit as the dialog and Gantt constraint routes.
@@ -1218,6 +1226,8 @@ public class DefaultNodeModel implements NodeModel {
 			return;
 		}
 		Object oldValue=field.getRestorableValue(node,this,context);
+		ResourceImpl calendarUser = isUndo(actionType) && node.getImpl() instanceof ResourceImpl resource ? resource : null;
+		ResourceCalendarState calendarBefore = calendarUser == null ? null : ResourceCalendarState.capture(calendarUser);
 		// A rename fills blank initials without an edit of its own (#3368).
 		ResourceImpl renamed = isUndo(actionType) && "Field.name".equals(field.getId())
 			&& node.getImpl() instanceof ResourceImpl resource ? resource : null;
@@ -1244,6 +1254,11 @@ public class DefaultNodeModel implements NodeModel {
 			if (!changedOnlyUndo || !java.util.Objects.deepEquals(oldValue, field.getRestorableValue(node, this, context))) {
 				var repair = legacyRateRepair == null ? null : legacyRateRepair.completed();
 				Object newValue = field.hasDynamicSelect() ? field.getRestorableValue(node, this, context) : value;
+				if (calendarUser != null) {
+					ResourceCalendarState calendarAfter = ResourceCalendarState.capture(calendarUser);
+					oldValue = calendarBefore.undoValue(oldValue, calendarAfter);
+					newValue = calendarAfter.redoValue(newValue, calendarBefore);
+				}
 				var edit = ModelFieldEdit.create(this,field,node,eventSource,newValue,oldValue,context,repair);
 				if (repair != null && undoSupport != null) {
 					markRateRepairOwnerDirty(node.getImpl(), context);

@@ -31,6 +31,7 @@ import java.time.Instant;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.exchange.mpx.MspImporter;
 import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 
@@ -65,6 +66,34 @@ public final class CalendarDocuments {
 	 * project's; {@code taskCalendar} is the UID of the task's calendar, or -1 for that of the project.
 	 */
 	public static Project open(int taskCalendar, FileCalendar... calendars) throws Exception {
+		return read(taskCalendar, "", calendars);
+	}
+
+	/**
+	 * As {@link #open}, with the resources Ann and Ben. Neither has a calendar in the file, so both refer to that of
+	 * the project. Ann works on the sixteen-hour task, and Ben on a second one with the same dates.
+	 */
+	public static Project openStaffed(FileCalendar... calendars) throws Exception {
+		Project project = read(-1, """
+			<Task><UID>10</UID><ID>2</ID><Name>Second</Name><Start>2026-10-12T08:00:00</Start><Duration>PT16H0M0S</Duration>
+			<DurationFormat>7</DurationFormat><CalendarUID>-1</CalendarUID></Task></Tasks>
+			<Resources><Resource><UID>1</UID><ID>1</ID><Name>Ann</Name><Initials>A</Initials><Type>1</Type><MaxUnits>1</MaxUnits></Resource>
+			<Resource><UID>2</UID><ID>2</ID><Name>Ben</Name><Initials>B</Initials><Type>1</Type><MaxUnits>1</MaxUnits></Resource></Resources>
+			<Assignments>%s%s</Assignments>
+			""".formatted(assignment(1, TASK_UID, 1), assignment(2, 10, 2)), calendars);
+		project.getResourcePool().addProject(project); // as an open document does
+		return project;
+	}
+
+	private static String assignment(int uid, long task, int resource) {
+		return """
+			<Assignment><UID>%d</UID><TaskUID>%d</TaskUID><ResourceUID>%d</ResourceUID><Units>1</Units>
+			<Work>PT16H0M0S</Work><Start>2026-10-12T08:00:00</Start><Finish>2026-10-13T17:00:00</Finish></Assignment>
+			""".formatted(uid, task, resource);
+	}
+
+	/** @param more further tasks, the end tag of the tasks and what follows it; empty for none */
+	private static Project read(int taskCalendar, String more, FileCalendar... calendars) throws Exception {
 		StringBuilder definitions = new StringBuilder();
 		for (FileCalendar calendar : calendars) definitions.append(calendar.xml());
 		String xml = """
@@ -72,8 +101,8 @@ public final class CalendarDocuments {
 			<ScheduleFromStart>1</ScheduleFromStart><StartDate>2026-10-12T08:00:00</StartDate>
 			<CalendarUID>%d</CalendarUID><Calendars>%s</Calendars>
 			<Tasks><Task><UID>%d</UID><ID>1</ID><Name>Shift</Name><Start>2026-10-12T08:00:00</Start>
-			<Duration>PT16H0M0S</Duration><DurationFormat>7</DurationFormat><CalendarUID>%d</CalendarUID></Task></Tasks></Project>
-			""".formatted(calendars[0].uid(), definitions, TASK_UID, taskCalendar);
+			<Duration>PT16H0M0S</Duration><DurationFormat>7</DurationFormat><CalendarUID>%d</CalendarUID></Task>%s</Project>
+			""".formatted(calendars[0].uid(), definitions, TASK_UID, taskCalendar, more.isEmpty() ? "</Tasks>" : more);
 		Project project = new MspImporter().importProject(
 			new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), "xml", (value, label) -> { });
 		project.recalculate();
@@ -91,6 +120,11 @@ public final class CalendarDocuments {
 
 	public static NormalTask task(Project project) {
 		return (NormalTask) project.findByUniqueId(TASK_UID);
+	}
+
+	public static ResourceImpl resource(Project project, String name) {
+		return (ResourceImpl) project.getResourcePool().getResourceList().stream()
+			.filter(resource -> name.equals(resource.getName())).findFirst().orElseThrow();
 	}
 
 	public static WorkingCalendar projectCalendar(Project project) {

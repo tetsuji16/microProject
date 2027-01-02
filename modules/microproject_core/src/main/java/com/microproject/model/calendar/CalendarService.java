@@ -697,6 +697,12 @@ public class CalendarService {
 				addDerivedCalendar(cal);
 		});
 	}
+
+	/** Whether another calendar takes its working days from this one. */
+	boolean isBaseOfAnother(WorkingCalendar calendar) {
+		return calendarsToInvalidate().stream().anyMatch(derived -> derived.getBaseCalendar() == calendar);
+	}
+
 	boolean hasDerivedCalendar(WorkingCalendar calendar) {
 		WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
 		return derivedCalendars.contains(new WeakIdentityReference<>(calendar, null));
