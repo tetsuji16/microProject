@@ -1,0 +1,120 @@
+name: '4254 V4 semantic oracle and full MPP14'
+on:
+  push:
+    branches: ['qa/4254-v4-recurrence-budget-52342c68']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '52342c6817493e9ec214d49858be5fddffa63356'
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Verify V3 RED oversized writer and V4 full MPP suite plus locale controls
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = '52342c6817493e9ec214d49858be5fddffa63356'
+          echo '52342c6817493e9ec214d49858be5fddffa63356' > "$out/green.source"
+          git diff --exit-code
+          java -version 2>&1 | tee "$out/jdk.txt"
+          testpath='modules/microproject_exchange/src/test/java/com/microproject/exchange/mpp/Mpp14TaskCalendarTest.java'
+          cp "$testpath" "$out/overlay.java"
+          sha256sum "$out/overlay.java" | tee "$out/overlay.sha256"
+          cat > "$RUNNER_TEMP/qa4254.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(Test).configureEach { t ->
+                t.systemProperty('user.language', System.getProperty('qa.language'))
+                t.systemProperty('user.country', System.getProperty('qa.country'))
+                t.systemProperty('qa.expectedLocale', System.getProperty('qa.language'))
+                t.maxHeapSize = '512m'
+                t.maxParallelForks = 1
+              }
+            }
+          }
+          EOF
+          git fetch --depth=1 origin 'de1f1401e6d6521f4f48b8ae8a376a2f25157b5b'
+          git checkout --detach 'de1f1401e6d6521f4f48b8ae8a376a2f25157b5b'
+          test "$(git rev-parse HEAD)" = 'de1f1401e6d6521f4f48b8ae8a376a2f25157b5b'
+          echo 'de1f1401e6d6521f4f48b8ae8a376a2f25157b5b' > "$out/red.source"
+          cp "$out/overlay.java" "$testpath"
+          test "$(git diff --name-only)" = "$testpath"
+          set +e
+          bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4254.gradle" -Dqa.language=en -Dqa.country=US -PtestTimeZone=UTC :microproject_exchange:test --tests '*Mpp14TaskCalendarTest' --console=plain > "$out/red.log" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$out/red.exit"
+          tail -40 "$out/red.log"
+          mkdir -p "$out/red"
+          cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/red/" || true
+          git restore -- "$testpath"
+          git checkout --detach '52342c6817493e9ec214d49858be5fddffa63356'
+          test "$(git rev-parse HEAD)" = '52342c6817493e9ec214d49858be5fddffa63356'
+          cmp "$testpath" "$out/overlay.java"
+          git diff --exit-code
+          for lang in en ja de; do
+            case "$lang" in en) country=US; zone=UTC; filter='*Mpp14*';; ja) country=JP; zone=Asia/Tokyo; filter='*Mpp14TaskCalendarTest';; de) country=DE; zone=Europe/Berlin; filter='*Mpp14TaskCalendarTest';; esac
+            set +e
+            bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -I "$RUNNER_TEMP/qa4254.gradle" -Dqa.language="$lang" -Dqa.country="$country" -PtestTimeZone="$zone" :microproject_exchange:test --tests "$filter" --console=plain > "$out/$lang.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$out/$lang.exit"
+            tail -40 "$out/$lang.log"
+            mkdir -p "$out/$lang"
+            cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/$lang/" || true
+          done
+          python - "$out" <<'PY'
+          import sys,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1]); errors=[]
+          red=[ET.parse(p).getroot() for p in (out/'red').glob('TEST-*.xml')]
+          if len(red)!=1: errors.append('RED XML missing')
+          else:
+              r=red[0]; counts={k:int(r.attrib[k]) for k in ('tests','failures','errors','skipped')}
+              print('RED',counts)
+              wanted=['excessiveWorkingDaysOnlyRecurrenceIsRejectedBeforeWriterExpansion']
+              for t in r.findall('testcase'):
+                  f=t.find('failure')
+                  print('RED',t.attrib['name'],f.attrib.get('message') if f is not None else 'PASS')
+              if counts!=dict(tests=22,failures=1,errors=0,skipped=0) or (out/'red.exit').read_text().strip()=='0': errors.append('RED counts')
+              for name in wanted:
+                  matches=[t.find('failure') for t in r.findall('testcase') if t.attrib['name'].startswith(name)]
+                  if len(matches)!=1 or matches[0] is None or 'AssertionError' not in matches[0].attrib.get('message',''): errors.append('RED cause '+name)
+          for lang in ['en','ja','de']:
+              rows=[ET.parse(p).getroot() for p in (out/lang).glob('TEST-*.xml')]
+              counts={k:sum(int(r.attrib[k]) for r in rows) for k in ('tests','failures','errors','skipped')}
+              print(lang,counts)
+              for x in rows:
+                  print(lang,x.attrib['name'],x.attrib['tests'],x.attrib['failures'],x.attrib['errors'],x.attrib['skipped'])
+                  for t in x.findall('testcase'):
+                      f=t.find('failure')
+                      if f is not None: print('FAILURE',t.attrib['name'],f.attrib.get('message'))
+              if (out/f'{lang}.exit').read_text().strip()!='0' or any(counts[k] for k in ('failures','errors','skipped')): errors.append(lang+' failed/skip')
+              q=[x for x in rows if x.attrib['name'].endswith('.Mpp14TaskCalendarTest')]
+              if len(q)!=1 or int(q[0].attrib['tests'])!=22: errors.append(lang+' focused count')
+              zones={'en':'UTC','ja':'Asia/Tokyo','de':'Europe/Berlin'}
+              if len(q)==1 and f'QA4254 locale={lang} testTimeZone={zones[lang]}' not in q[0].findtext('system-out',''): errors.append(lang+' actual locale/timezone missing')
+              if lang=='en' and (len(rows)<10 or counts['tests']!=122): errors.append('full MPP14 suite count')
+              if lang!='en' and counts['tests']!=22: errors.append(lang+' narrow count')
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4254-v4-52342c68-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
