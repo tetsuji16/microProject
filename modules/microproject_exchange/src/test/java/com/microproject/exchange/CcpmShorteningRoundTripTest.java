@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
@@ -57,6 +58,7 @@ class CcpmShorteningRoundTripTest {
 				DependencyService.getInstance().newDependency(tasks.getLast(), task, DependencyType.FS, 0L, this);
 			tasks.add(task);
 		}
+		tasks.getFirst().setDuration(Duration.setAsEstimated(Duration.setAsTimeUnit(6 * DAY, TimeUnit.WEEKS), true));
 		project.recalculate();
 		var service = new CriticalChainService();
 		var settings = new CriticalChainService.Settings();
@@ -82,6 +84,9 @@ class CcpmShorteningRoundTripTest {
 		}
 		var restored = new CriticalChainService();
 		assertEquals(durations, durations(reopened));
+		var first = (NormalTask) reopened.getTaskList().stream().filter(task -> task.getUniqueId() == 201L).findFirst().orElseThrow();
+		assertTrue(first.isEstimated(), "the estimate mark survives the shortening and the file");
+		assertEquals(TimeUnit.WEEKS, first.getDurationDisplayUnit());
 		assertEquals(baseline.projectBufferMillis(), restored.findBaseline(reopened).projectBufferMillis());
 		assertEquals(baseline.projectFinishMillis(), restored.findBaseline(reopened).projectFinishMillis());
 		assertEquals(evidence(generation), evidence(PlanGenerations.read(reopened)));

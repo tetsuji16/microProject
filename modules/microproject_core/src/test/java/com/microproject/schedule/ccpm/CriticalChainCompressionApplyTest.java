@@ -18,9 +18,12 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
@@ -28,6 +31,7 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Shortening, leveling and the new baseline are shown first and then committed together. */
@@ -193,5 +197,80 @@ class CriticalChainCompressionApplyTest {
 			Thread.interrupted();
 		}
 		assertEquals(before, state());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void shorteningKeepsTheEstimateMarkAndDisplayUnitThroughUndoAndRedo(boolean uniform) throws Exception {
+		chain(false, 10, 6);
+		var first = tasks.getFirst();
+		first.setDuration(Duration.setAsEstimated(Duration.setAsTimeUnit(10 * DAY, TimeUnit.WEEKS), true));
+		project.recalculate();
+		undo.clear();
+		var options = uniform ? new DurationCompressionPlan.Options(0.5D, Map.of(), Set.of(), 0.5D) : individual(5, 3);
+		service.applyCompression(project, service.prepareCompression(project, null, enabled(), options));
+
+		assertEquals(List.of(5L, 3L), days());
+		assertTrue(first.isEstimated(), "shortened");
+		assertEquals(TimeUnit.WEEKS, first.getDurationDisplayUnit());
+		undo.undo();
+		assertEquals(List.of(10L, 6L), days());
+		assertTrue(first.isEstimated(), "undone");
+		assertEquals(TimeUnit.WEEKS, first.getDurationDisplayUnit());
+		undo.redo();
+		assertTrue(first.isEstimated(), "redone");
+		assertEquals(TimeUnit.WEEKS, first.getDurationDisplayUnit());
+	}
+
+	@Test
+	void fixedWorkWithAResourceIsNotShortened() throws Exception {
+		chain(true, 10);
+		var task = tasks.getFirst();
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		project.recalculate();
+		long work = task.getWork(null);
+		assertTrue(DurationCompressionPlan.captureActivities(project, null).getFirst().fixedWork());
+		for (var options : List.of(new DurationCompressionPlan.Options(0.5D, Map.of(), Set.of(), 0.5D), individual(5))) {
+			var proposal = service.prepareCompression(project, null, enabled(), options);
+			assertEquals(10 * DAY, proposal.durations().proposedDurations().get(task.getUniqueId()));
+		}
+		service.applyCompression(project, service.prepareCompression(project, null, enabled(), individual(5)));
+		assertEquals(List.of(10L), days());
+		assertEquals(1D, units(task), 1e-9);
+		assertEquals(work, task.getWork(null));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = SchedulingType.Kind.class, names = { "FIXED_UNITS", "FIXED_DURATION" })
+	void effortDrivenTasksLoseWorkButKeepTheirUnits(SchedulingType.Kind kind) throws Exception {
+		chain(true, 10);
+		var task = tasks.getFirst();
+		task.setSchedulingType(kind);
+		task.setEffortDriven(true);
+		project.recalculate();
+		long work = Duration.millis(task.getWork(null));
+		service.applyCompression(project, service.prepareCompression(project, null, enabled(), individual(5)));
+		assertEquals(List.of(5L), days());
+		assertEquals(1D, units(task), 1e-9);
+		assertEquals(work / 2, Duration.millis(task.getWork(null)));
+	}
+
+	@Test
+	void fixedWorkWithoutAResourceIsShortenedAndALaterAssignmentStartsAtFullUnits() throws Exception {
+		chain(false, 10);
+		var task = tasks.getFirst();
+		task.setSchedulingType(SchedulingType.Kind.FIXED_WORK);
+		project.recalculate();
+		service.applyCompression(project, service.prepareCompression(project, null, enabled(), individual(5)));
+		assertEquals(List.of(5L), days());
+		AssignmentService.getInstance().newAssignment(task, pool.newResourceInstance(), 1D, 0L, this);
+		assertEquals(1D, units(task), 1e-9);
+		assertEquals(5 * DAY, Duration.millis(task.getDuration()));
+		assertEquals(5 * DAY, Duration.millis(task.getWork(null)));
+	}
+
+	private static double units(NormalTask task) {
+		assertEquals(1, task.getAssignments().size());
+		return ((Assignment) task.getAssignments().getFirst()).getUnits();
 	}
 }

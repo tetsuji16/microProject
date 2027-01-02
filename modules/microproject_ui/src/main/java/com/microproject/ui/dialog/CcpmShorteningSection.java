@@ -171,8 +171,10 @@ final class CcpmShorteningSection {
 		String text = FullWidthInput.normalize(typed).strip();
 		if (text.endsWith("%")) text = text.substring(0, text.length() - 1).strip();
 		ParsePosition position = new ParsePosition(0);
-		Number value = NumberFormat.getNumberInstance(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT))
-			.parse(text, position);
+		var format = NumberFormat.getNumberInstance(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT));
+		// With grouping, the other locale's decimal point would pass as a thousands separator: "7.5" as 75.
+		format.setGroupingUsed(false);
+		Number value = format.parse(text, position);
 		return value == null || text.isEmpty() || position.getIndex() != text.length() ? null : value.doubleValue();
 	}
 

@@ -770,8 +770,11 @@ public final class CriticalChainService {
 	}
 
 	private static void shorten(Project project, Map<Task, Long> shortened) {
-		shortened.forEach((task, duration) ->
-			((com.microproject.model.task.NormalTask) task).setDuration(duration.longValue()));
+		shortened.forEach((task, duration) -> {
+			var normal = (com.microproject.model.task.NormalTask) task;
+			// A plain value would clear the "estimated" mark; without unit bits the display unit stays.
+			normal.setDuration(Duration.setAsEstimated(duration.longValue(), normal.isEstimated()));
+		});
 		project.recalculate();
 	}
 

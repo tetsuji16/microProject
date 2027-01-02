@@ -21,11 +21,10 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.DurationCompressionPlan;
-import com.microproject.ui.privacy.PrivacyDisplayMode;
 
 /** One shortening trial for the typed choices. An invalid value is left out of the trial and reported. */
 record CcpmShorteningTrial(CriticalChainService.CompressionProposal proposal, List<Row> rows, String invalid) {
-	enum Reason { NONE, STARTED, MILESTONE, NOT_EDITABLE }
+	enum Reason { NONE, STARTED, MILESTONE, NOT_EDITABLE, FIXED_WORK }
 
 	/** Durations are plain working milliseconds. */
 	record Row(CriticalChainService.Movement movement, long original, long proposed, Reason reason) {
@@ -66,8 +65,9 @@ record CcpmShorteningTrial(CriticalChainService.CompressionProposal proposal, Li
 				Long value = parse(project, entry.getValue());
 				if (value != null && value.longValue() == activity.durationMillis()) continue;
 				if (value == null || value <= 0L || value > activity.durationMillis())
+					// The number only: this message stays on screen when names get masked later.
 					invalid = MessageFormat.format(CcpmLevelingPanel.text("shorten.invalidDuration"),
-						task.getId() + " " + PrivacyDisplayMode.taskName(project, task), entry.getValue());
+						String.valueOf(task.getId()), entry.getValue());
 				else individual.put(task.getUniqueId(), value);
 			}
 
@@ -87,7 +87,8 @@ record CcpmShorteningTrial(CriticalChainService.CompressionProposal proposal, Li
 	private static Reason reason(DurationCompressionPlan.Activity activity) {
 		if (activity.started()) return Reason.STARTED;
 		if (activity.milestone()) return Reason.MILESTONE;
-		return activity.editable() ? Reason.NONE : Reason.NOT_EDITABLE;
+		if (!activity.editable()) return Reason.NOT_EDITABLE;
+		return activity.fixedWork() ? Reason.FIXED_WORK : Reason.NONE;
 	}
 
 	long shortenedTasks() {

@@ -12,9 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 
 import javax.swing.AbstractButton;
@@ -412,13 +416,16 @@ class CcpmLevelingPanelTest {
 			var panel = panel(project);
 			panel.preview();
 			button(panel, "apply").doClick();
-			var due = service.findBaseline(project).projectFinishMillis();
+			var fixed = service.findBaseline(project);
+			assertEquals(60 * HOUR, fixed.projectBufferMillis(), "7.5 days of buffer on the fixed 15");
+			var due = project.getEffectiveWorkCalendar().add(fixed.projectFinishMillis(), fixed.projectBufferMillis(), true);
 			panel.preview();
 			perTask(panel);
 			table(panel).setValueAt("4d", 0, 2);
-			// 13 working days and 1 of buffer against the 15 planned.
+			// 13 working days and 1 of buffer against the 15 and 7.5 promised.
 			assertTrue(summary(panel).endsWith(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.due"),
-				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(due), "−" + days(project, 1))), summary(panel));
+				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(due), "−"
+					+ CcpmShorteningTrial.format(project, 68 * HOUR, com.microproject.datatype.TimeUnit.DAYS))), summary(panel));
 
 			var link = (com.microproject.model.dependency.Dependency)
 				project.getTaskList().get(1).getPredecessorList().iterator().next();
@@ -427,6 +434,28 @@ class CcpmLevelingPanelTest {
 			button(panel, "again").doClick();
 			assertEquals(CcpmLevelingPanel.text("shorten.unsupported"), summary(panel));
 			assertFalse(button(panel, "apply").isEnabled());
+		});
+	}
+
+	@Test
+	void thePromisedDateIncludesTheFixedBufferAndAnUnchangedPlanHasNoDifference() throws Exception {
+		var project = chain(6, 9);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.shorteningConfirmation = question -> true;
+			panel.preview();
+			perTask(panel);
+			table(panel).setValueAt("4d", 0, 2);
+			button(panel, "apply").doClick();
+			var baseline = service.findBaseline(project);
+			assertTrue(baseline.projectBufferMillis() > 0L);
+			var promised = project.getEffectiveWorkCalendar().add(baseline.projectFinishMillis(),
+				baseline.projectBufferMillis(), true);
+			panel.preview();
+			perTask(panel);
+			assertTrue(summary(panel).endsWith(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.due"),
+				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(promised), CcpmLevelingPanel.text("none"))),
+				summary(panel));
 		});
 	}
 
@@ -487,6 +516,117 @@ class CcpmLevelingPanelTest {
 
 	private CcpmLevelingPanel panel(Project project) {
 		return new CcpmLevelingPanel(project, () -> true, () -> applied++, selected::add);
+	}
+
+	@Test
+	void aShareOrShorteningWithTheOtherLocalesDecimalPointIsRefused() throws Exception {
+		var previous = Locale.getDefault(Locale.Category.FORMAT);
+		try {
+			for (var entry : Map.of(Locale.GERMANY, "7.5", Locale.US, "7,5").entrySet()) {
+				Locale.setDefault(Locale.Category.FORMAT, entry.getKey());
+				onEdt(() -> {
+					var section = new CcpmShorteningSection(() -> { }, () -> { });
+					section.uniform.setText(entry.getValue());
+					section.share.setText(entry.getValue());
+					assertNull(section.uniformFraction(), entry.getKey() + " " + entry.getValue());
+					assertNull(section.shareFraction(), entry.getKey() + " " + entry.getValue());
+					String own = entry.getKey() == Locale.GERMANY ? "7,5" : "7.5";
+					section.share.setText(own);
+					assertEquals(0.075, section.shareFraction(), 1e-9, own);
+				});
+			}
+		} finally {
+			Locale.setDefault(Locale.Category.FORMAT, previous);
+		}
+	}
+
+	@Test
+	void durationsAreShownInEachTasksOwnUnit() throws Exception {
+		var project = chain(6, 9);
+		var first = (NormalTask) project.getTaskList().iterator().next();
+		first.setDuration(com.microproject.datatype.Duration.setAsTimeUnit(6 * 8 * HOUR,
+			com.microproject.datatype.TimeUnit.HOURS));
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			perTask(panel);
+			assertEquals(CcpmShorteningTrial.format(project, 6 * 8 * HOUR, com.microproject.datatype.TimeUnit.HOURS),
+				table(panel).getValueAt(0, 1));
+			assertEquals(days(project, 9), table(panel).getValueAt(1, 1));
+		});
+	}
+
+	@Test
+	void fixedWorkTasksSayWhyTheyAreNotShortened() throws Exception {
+		var project = chain(6);
+		var task = (NormalTask) project.getTaskList().iterator().next();
+		AssignmentService.getInstance().newAssignment(task, project.getResourcePool().newResourceInstance(), 1.0, 0L, this);
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.FIXED_WORK);
+		project.recalculate();
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			perTask(panel);
+			((AbstractButton) named(panel, "ccpm.leveling.changedOnly")).doClick();
+			assertEquals(CcpmLevelingPanel.text("shorten.reason.FIXED_WORK"), table(panel).getValueAt(0, 5));
+			assertFalse(table(panel).isCellEditable(0, 2));
+		});
+	}
+
+	@Test
+	void aClickThatCommitsAnEditedDurationShowsTheNewProposalInsteadOfApplyingIt() throws Exception {
+		var project = chain(6, 9);
+		var durations = durations(project);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			perTask(panel);
+			var table = table(panel);
+			table.setValueAt("4d", 0, 2);
+			List<String> questions = new ArrayList<>();
+			panel.shorteningConfirmation = question -> { questions.add(question); return true; };
+			assertTrue(table.editCellAt(1, 2));
+			((JTextComponent) table.getEditorComponent()).setText("6d");
+			var apply = button(panel, "apply");
+			apply.setSize(80, 24);
+			mouse(apply, MouseEvent.MOUSE_PRESSED);
+			// The press takes the focus from the editor, which commits it before the button is released.
+			assertTrue(table.getCellEditor().stopCellEditing());
+			mouse(apply, MouseEvent.MOUSE_RELEASED);
+			assertEquals(List.of(), questions, "the proposal with 6d was never shown");
+			assertEquals(0, applied);
+			assertEquals(durations, durations(project));
+
+			mouse(apply, MouseEvent.MOUSE_PRESSED);
+			mouse(apply, MouseEvent.MOUSE_RELEASED);
+			assertEquals(1, questions.size());
+			assertEquals(1, applied);
+		});
+		assertEquals(List.of(4 * 8 * HOUR, 6 * 8 * HOUR), durations(project));
+	}
+
+	private static void mouse(AbstractButton button, int type) {
+		button.dispatchEvent(new MouseEvent(button, type, System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK,
+			5, 5, 1, false, MouseEvent.BUTTON1));
+	}
+
+	@Test
+	void anInvalidDurationMessageCarriesNoTaskNameThatLaterMaskingWouldMiss() throws Exception {
+		var project = chain(6);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			perTask(panel);
+			table(panel).setValueAt("abc", 0, 2);
+			String name = project.getTaskList().iterator().next().getName();
+			PrivacyDisplayMode.toggle(project);
+			try {
+				assertTrue(summary(panel).contains("abc"), summary(panel));
+				assertFalse(summary(panel).contains(name), summary(panel));
+			} finally {
+				PrivacyDisplayMode.toggle(project);
+			}
+		});
 	}
 
 	private static Project project() {

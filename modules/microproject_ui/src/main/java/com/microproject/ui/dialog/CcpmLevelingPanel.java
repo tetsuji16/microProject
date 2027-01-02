@@ -30,11 +30,11 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 
-import com.microproject.datatype.Duration;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceLevelingService;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.schedule.ccpm.CriticalChainPlanEligibility;
@@ -79,6 +79,8 @@ public final class CcpmLevelingPanel extends JPanel {
 	private CcpmLevelingComparison comparison;
 	private CcpmShorteningTrial trial;
 	private boolean reselecting;
+	/** The proposal on screen when Apply was pressed, while the button is held. */
+	private Object shownAtPress;
 	private long revision;
 	/** Settings and scope chosen with Settings…, kept until a plan is saved. A null scope means all resources. */
 	private CriticalChainService.Settings chosenSettings;
@@ -143,6 +145,10 @@ public final class CcpmLevelingPanel extends JPanel {
 		PopupDialogSupport.bindEscapeWithin(this, this::cancel);
 		addHierarchyListener(event -> {
 			if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) validateSource();
+		});
+		apply.getModel().addChangeListener(event -> {
+			if (!apply.getModel().isPressed()) shownAtPress = null;
+			else if (shownAtPress == null) shownAtPress = proposalShown();
 		});
 		LocaleOrientation.follow(this);
 		setVisible(false);
@@ -276,10 +282,12 @@ public final class CcpmLevelingPanel extends JPanel {
 			proposal.conflictsBefore(), proposal.conflictsAfter());
 		var baseline = service.findBaseline(project);
 		if (baseline != null) {
-			long difference = CcpmLevelingComparison.working(calendar, baseline.projectFinishMillis(),
-				proposal.proposedFinish()) + buffer;
-			message += " " + MessageFormat.format(text("shorten.due"),
-				ScheduleDateDisplay.tableDateTime(baseline.projectFinishMillis()),
+			// The promised date is the fixed finish plus its buffer. Without a shortening that buffer stays.
+			long promised = calendar.add(baseline.projectFinishMillis(), baseline.projectBufferMillis(), true);
+			long proposed = calendar.add(proposal.proposedFinish(),
+				trial.shortenedTasks() == 0L ? baseline.projectBufferMillis() : buffer, true);
+			long difference = CcpmLevelingComparison.working(calendar, promised, proposed);
+			message += " " + MessageFormat.format(text("shorten.due"), ScheduleDateDisplay.tableDateTime(promised),
 				difference == 0L ? text("none") : (difference > 0L ? "+" : "−") + days(Math.abs(difference)));
 		}
 		if (trial.shortenedTasks() == 0L) message = text("shorten.nothing") + " " + message;
@@ -407,7 +415,13 @@ public final class CcpmLevelingPanel extends JPanel {
 		preview();
 	}
 
+	private Object proposalShown() {
+		return trial != null ? trial : comparison;
+	}
+
 	private void apply() {
+		// Pressing Apply takes the focus from an edited cell, which commits and recalculates before the click ends.
+		if (shownAtPress != null && shownAtPress != proposalShown()) return;
 		// A value still being edited becomes part of the proposal first, and is shown before anything is applied.
 		if (table.isEditing()) {
 			table.getCellEditor().stopCellEditing();
@@ -555,7 +569,7 @@ public final class CcpmLevelingPanel extends JPanel {
 
 		@Override public Object getValueAt(int index, int column) {
 			var row = values.get(index);
-			int unit = Duration.getType(row.task().getDuration());
+			int unit = row.task() instanceof NormalTask normal ? normal.getDurationDisplayUnit() : TimeUnit.NONE;
 			boolean excluded = shortening.excluded.contains(row.task());
 			return switch (column) {
 				case 0 -> taskLabel(project, row.task());
@@ -578,6 +592,7 @@ public final class CcpmLevelingPanel extends JPanel {
 		@Override public void setValueAt(Object value, int index, int column) {
 			Task task = values.get(index).task();
 			if (column == EXCLUDE) {
+				if (Boolean.TRUE.equals(value) == shortening.excluded.contains(task)) return;
 				if (Boolean.TRUE.equals(value)) shortening.excluded.add(task);
 				else shortening.excluded.remove(task);
 			} else {
