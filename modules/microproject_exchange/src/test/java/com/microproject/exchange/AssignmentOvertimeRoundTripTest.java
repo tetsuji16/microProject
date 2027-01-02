@@ -303,11 +303,12 @@ class AssignmentOvertimeRoundTripTest {
 			() -> String.valueOf(importer.getImportWarnings()));
 	}
 
-	/** Overtime read from a binary Project file stays when the document is saved natively. */
+	/** Overtime read from a binary Project file stays when the document is saved natively, whatever the resource ID (#4123). */
 	@ParameterizedTest
-	@CsvSource({ "0", "50", "100" })
-	void overtimeOfAnMppFileSurvivesNativeSave(int percent) throws Exception {
+	@CsvSource({ "0,7", "50,7", "100,7", "0,176564", "50,176564", "100,176564" })
+	void overtimeOfAnMppFileSurvivesNativeSave(int percent, long resourceId) throws Exception {
 		Project source = project(CostRateIndex.Kind.A);
+		assignment(source).getResource().setUniqueId(resourceId);
 		assignment(source).setOvertimeWork(2 * HOUR);
 		source.recalculate();
 		assignment(source).setPercentComplete(percent / 100D);
@@ -316,6 +317,7 @@ class AssignmentOvertimeRoundTripTest {
 		try (var output = Files.newOutputStream(path)) {
 			new Mpp14Writer().write(Mpp14Export.snapshot(source), output);
 		}
+		assertEquals(resourceId, assignment(source).getResource().getUniqueId(), "the exported project keeps its ID");
 		Project imported = new MspImporter().importProject(path.toString(), (value, label) -> {});
 		opened.open(imported);
 		var expected = List.of(10 * HOUR, 2 * HOUR, percent * HOUR / 10, 44000L, percent * 440L, 8 * HOUR);
@@ -351,6 +353,7 @@ class AssignmentOvertimeRoundTripTest {
 		for (Throwable cause = error; cause != null; cause = cause.getCause()) diagnostic.append(cause.getMessage()).append(' ');
 		assertTrue(diagnostic.toString().contains("Recorded assignment finish is before its recorded start"), diagnostic.toString());
 	}
+
 
 	private static String externalXml(int percent) {
 		String actual = percent == 0 ? "" : "<ActualStart>2026-11-23T08:00:00</ActualStart>"

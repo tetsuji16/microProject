@@ -161,7 +161,11 @@ public final class ResourceLevelingService {
 		INSUFFICIENT_SLACK,
 		STILL_OVERALLOCATED,
 		PRIORITY_1000,
-		IN_PROGRESS
+		IN_PROGRESS,
+		/** The dates come from a constraint that leveling must keep; see {@link #constraintPreventsLeveling}. */
+		FIXED_BY_CONSTRAINT,
+		/** A manually scheduled task while the option to level those is off. */
+		MANUALLY_SCHEDULED
 	}
 
 	public record Conflict(Resource resource, Task task, ConflictReason reason) {
@@ -1087,7 +1091,9 @@ public final class ResourceLevelingService {
 		Map<Task, String> limitingResource, Map<Task, Split> splits,
 		Map<Assignment, List<AssignmentSplit>> assignmentSplits, List<Conflict> unresolved,
 		LevelingScratch scratch) {
-		if (resource == null || !resource.isLabor() || (!options.includeProposedResources()
+		// The shared unassigned placeholder has no capacity to level against (#4251).
+		if (resource == null || TeamPlannerService.isUnassignedPlaceholder(resource) || !resource.isLabor()
+				|| (!options.includeProposedResources()
 				&& resource.getBookingTypeKind() == BookingType.Kind.PROPOSED)) {
 			return false;
 		}
@@ -1130,19 +1136,21 @@ public final class ResourceLevelingService {
 		boolean changed = false;
 		int attemptLimit = assignments.size() + 2;
 		LevelingPath previousPath = null;
+		int fixedCount = 0;
 		for (Assignment assignment : assignments) {
+			if (!isFixedConstraint(assignment.getTask(), resource, selectedTasks, options)) break;
+			Scheduled scheduled = new Scheduled(assignment, assignment.getTask(), assignment.getStart(), assignment.getEnd(),
+				Math.max(0D, assignment.getUnits()));
+			accepted.add(scheduled);
+			addBucketLoads(scheduled, options.sensitivity(), scratch);
+			fixedCount++;
+		}
+		reportFixedOverloads(accepted, resource, options, selectedTasks, unresolved, scratch);
+		for (Assignment assignment : assignments.subList(fixedCount, assignments.size())) {
 			Task task = assignment.getTask();
 			Assignment virtualAssignment = scratch.virtualAssignments.get(assignment);
 			LevelingPath sharedPath = previousPath;
 			previousPath = null;
-			if (isFixedConstraint(task, resource, selectedTasks, options)) {
-				Assignment schedule = virtualAssignment == null ? assignment : virtualAssignment;
-				Scheduled scheduled = new Scheduled(assignment, task, schedule.getStart(), schedule.getEnd(),
-					Math.max(0D, assignment.getUnits()));
-				accepted.add(scheduled);
-				addBucketLoads(scheduled, options.sensitivity(), scratch);
-				continue;
-			}
 			boolean levelAssignment = options.levelAssignments() && task.isLevelAssignments();
 			long existingAdded = levelAssignment
 				? assignmentAddedDelay.getOrDefault(assignment, 0L)
@@ -1279,6 +1287,44 @@ public final class ResourceLevelingService {
 			|| (selectedTasks != null && !selectedTasks.contains(task))
 			|| (task.isManuallyScheduled() && !options.levelManuallyScheduledTasks())
 			|| constraintPreventsLeveling(task);
+	}
+
+	/**
+	 * Leveling cannot separate fixed tasks that overload the resource among themselves, so it has to say so (#4221).
+	 * Only the loads of fixed work are known here; the movable tasks are placed around them afterwards.
+	 */
+	private static void reportFixedOverloads(List<Scheduled> fixed, Resource resource, Options options,
+		Set<Task> selectedTasks, List<Conflict> unresolved, LevelingScratch scratch) {
+		for (Scheduled scheduled : fixed) {
+			ConflictReason reason = fixedReason(scheduled.task(), resource, selectedTasks, options);
+			if (reason != null && overloadsRemainingWork(scheduled, resource, options, scratch))
+				unresolved.add(new Conflict(resource, scheduled.task(), reason));
+		}
+	}
+
+	/** Why this request cannot move a fixed task; null for work outside the request, which only takes up capacity. */
+	private static ConflictReason fixedReason(Task task, Resource resource, Set<Task> selectedTasks, Options options) {
+		if (isRetainedExternalReservation(task, resource) || selectedTasks != null && !selectedTasks.contains(task)) return null;
+		if (task instanceof NormalTask normal && normal.hasHistoricalFlatSchedule())
+			return ConflictReason.UNKNOWN_REMAINING_DISTRIBUTION;
+		return task.isManuallyScheduled() && !options.levelManuallyScheduledTasks()
+			? ConflictReason.MANUALLY_SCHEDULED : ConflictReason.FIXED_BY_CONSTRAINT;
+	}
+
+	/** Whether a period of the requested range exceeds the capacity while this assignment still has work in it. */
+	private static boolean overloadsRemainingWork(Scheduled scheduled, Resource resource, Options options, LevelingScratch scratch) {
+		long start = scheduled.start(), end = Math.min(scheduled.end(), options.rangeEnd());
+		Sensitivity sensitivity = options.sensitivity();
+		for (long bucketStart = periodStart(Math.max(start, options.rangeStart()), sensitivity, scratch.weekStartsOn); bucketStart < end;) {
+			long bucketEnd = scratch.nextPeriodStart(bucketStart, sensitivity);
+			if (scratch.bucketLoads.getOrDefault(bucketStart, 0D) > bucketCapacity(resource, bucketStart, bucketEnd, scratch) + 1D
+				&& assignmentLoad(scheduled.assignment(), start, scheduled.end(), bucketStart, bucketEnd, scratch) > 0D) {
+				var remaining = scheduled.assignment().knownRemainingWorkIn(bucketStart, bucketEnd);
+				if (remaining.isEmpty() || remaining.getAsLong() > 0L) return true;
+			}
+			bucketStart = bucketEnd;
+		}
+		return false;
 	}
 
 	/** A saved pool can retain bookings for documents that are no longer open pool owners. */
@@ -1496,12 +1542,8 @@ public final class ResourceLevelingService {
 		return calendar.getTimeInMillis();
 	}
 
+	/** The passes repeat a conflict. Tasks of different documents stay apart even with one unique ID. */
 	private static List<Conflict> deduplicate(List<Conflict> values) {
-		Map<String, Conflict> unique = LinkedHashMap.newLinkedHashMap(values.size());
-		for (Conflict value : values) {
-			String key = value.resource().getUniqueId() + ":" + value.task().getUniqueId() + ":" + value.reason();
-			unique.put(key, value);
-		}
-		return new ArrayList<>(unique.values());
+		return new ArrayList<>(new LinkedHashSet<>(values));
 	}
 }

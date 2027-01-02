@@ -100,6 +100,42 @@ class TeamPlannerServiceTest {
 			slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance()));
 	}
 
+	/** Issue #4251: the shared unassigned placeholder has no capacity, so its work is never overallocated. */
+	@Test void unassignedTasksAreNeverOverallocatedAcrossDocumentsAndParallelWork() {
+		Fixture firstDocument = fixture();
+		Fixture secondDocument = fixture();
+		NormalTask first = task(firstDocument.project, "First unassigned");
+		NormalTask parallel = task(firstDocument.project, "Parallel unassigned");
+		TeamPlannerService service = new TeamPlannerService();
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		assertTrue(service.slots(firstDocument.project).stream().anyMatch(slot ->
+			slot.task() == first && slot.resource() == unassigned), "fixture");
+		AssignmentService assignments = AssignmentService.getInstance();
+		var real = assignments.newAssignment(parallel, firstDocument.first, 1D, 0L, this);
+		assignments.remove(real, this, false);
+		assertTrue(parallel.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		assertFalse(TeamPlannerService.isOverallocated(unassigned), "the unassigned row has no capacity");
+		assertFalse(service.isOverallocated(first), "parallel unassigned work does not overload a capacity");
+		assertFalse(service.isOverallocated(parallel), "parallel unassigned work does not overload a capacity");
+		assertTrue(service.overallocatedTasks(firstDocument.project).isEmpty());
+		assertTrue(service.slots(firstDocument.project).stream().noneMatch(TeamPlannerService.Slot::overallocated));
+
+		NormalTask other = task(secondDocument.project, "Unassigned after removing a resource");
+		var removed = assignments.newAssignment(other, secondDocument.first, 1D, 0L, this);
+		assignments.remove(removed, this, false);
+		assertTrue(other.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		assertFalse(service.isOverallocated(first), "another document's edit must not mark this task overallocated");
+		assertTrue(service.slots(firstDocument.project).stream().noneMatch(TeamPlannerService.Slot::overallocated));
+
+		NormalTask realFirst = task(firstDocument.project, "Real resource first");
+		NormalTask realSecond = task(firstDocument.project, "Real resource second");
+		assignments.newAssignment(realFirst, firstDocument.first, 1D, 0L, this);
+		assignments.newAssignment(realSecond, firstDocument.first, 1D, 0L, this);
+		firstDocument.project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(firstDocument.first),
+			"a real resource with overlapping full-time assignments is still overallocated");
+	}
+
 	@Test void emptyInactiveAndUnscheduledTasksKeepTheirExistingListContracts() {
 		Fixture f = fixture();
 		NormalTask empty = task(f.project, "Empty imported assignment list");
@@ -1026,6 +1062,34 @@ class TeamPlannerServiceTest {
 			other.stop();
 			project.setCollaborationSession(null);
 		}
+	}
+
+	/** Issue #4251 review: an empty real resource named like the unassigned row still has a capacity to exceed. */
+	@Test void emptyRealResourceWithTheUnassignedNameStillChecksAProposedAssignment() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Proposed work");
+		Assignment candidate = AssignmentService.getInstance().newAssignment(task, fixture.first, 1D, 0L, this);
+		ResourceImpl sameName = fixture.second;
+		sameName.setName(Messages.getString("Text.Unassigned"));
+		sameName.setMaximumUnits(0.5D);
+		assertTrue(sameName.getAssignments().isEmpty(), "fixture: the proposed assignment is not registered on the real resource yet");
+		assertFalse(TeamPlannerService.isUnassignedPlaceholder(sameName),
+			"an empty real resource with the same name is not the shared placeholder");
+		assertTrue(TeamPlannerService.isUnassignedPlaceholder(ResourceImpl.getUnassignedInstance()));
+		assertTrue(TeamPlannerService.isOverallocated(sameName, candidate),
+			"the real resource's own capacity still counts for an unregistered proposed assignment");
+		assertFalse(TeamPlannerService.isOverallocated(ResourceImpl.getUnassignedInstance(), candidate),
+			"only the shared unassigned placeholder row has no capacity");
+	}
+
+	/** Issue #4251 review: a real resource named like the unassigned row still has its own capacity. */
+	@Test
+	void realResourceWithTheUnassignedNameIsStillCheckedForOverload(@TempDir Path folder) throws Exception {
+		MoveFixture move = moveFixture(false);
+		move.fixture.second.setName(Messages.getString("Text.Unassigned"));
+		move.fixture.second.setMaximumUnits(0.5D);
+		assertEquals(1D, move.task.findAssignment(move.fixture.first).getUnits());
+		assertRejectedWithoutSideEffects(move, true, false, folder);
 	}
 
 	@Test

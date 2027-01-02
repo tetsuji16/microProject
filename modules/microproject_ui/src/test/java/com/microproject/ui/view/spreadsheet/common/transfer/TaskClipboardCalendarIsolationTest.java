@@ -43,6 +43,7 @@ import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
@@ -123,7 +124,7 @@ class TaskClipboardCalendarIsolationTest {
 			// Current MPO rehydrates derived calendars in the global registry and does
 			// not replay transient Swing Undo. Do not route the global definitions
 			// into the clipboard-private edit API merely because a task refers to them.
-			reopened.getResourcePool().addProject(reopened);
+			assertTrue(ProjectFactory.createInstance().addProject(reopened, false, false));
 			assertFalse(reopened.getUndoController().canUndo());
 			var calendar = (WorkingCalendar) copied.getTaskCalendar();
 			var service = com.microproject.model.calendar.CalendarService.getInstance();

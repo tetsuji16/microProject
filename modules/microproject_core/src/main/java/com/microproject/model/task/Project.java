@@ -435,6 +435,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return contentUncertain;
 	}
 
+	/** The file that must keep the last good state of this document, or null while the document can be trusted. */
+	final String getLastGoodFile() {
+		return contentUncertain ? lastGoodFile : null;
+	}
+
 	/** Whether writing to the target would replace a file that must keep the state from before the failed command. */
 	public final boolean keepsLastGoodState(String target) {
 		return contentUncertain && (sameFile(target, getFileName()) || sameFile(target, lastGoodFile));
@@ -447,7 +452,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	/** Also follows links, which a comparison of the names cannot see. */
-	private static boolean sameFile(String target, String file) {
+	static boolean sameFile(String target, String file) {
 		if (com.microproject.util.FilePathUtils.sameFileIdentity(target, file)) return true;
 		if (target == null || file == null || target.isBlank() || file.isBlank()) return false;
 		try {
@@ -554,10 +559,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			if (restoresItself && depthBeforeBatch == 0 && !rollback.hasCaptures()) rollback.capture(this, List.of());
 			result = operation.apply(() -> {
 				if (applied[0]) return;
+				rollback.requireNoFatalRestoreFailure();
 				if (!restoresItself) rollback.capture(this, targets);
 				applied[0] = true;
 			});
 			operationDone = true;
+			rollback.requireNoFatalRestoreFailure();
 			boolean hasFacts = pendingEventCount() > initialPendingEvents;
 			if (hasFacts) result = resultWhenEventsWereEmitted.apply(result);
 			changed = changedResult.test(result) || hasFacts;
@@ -568,6 +575,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				settleScheduleOrFail();
 				rollback.finishSettlement(this);
 			}
+			rollback.requireNoFatalRestoreFailure(); // a listener or the scheduler can run commands too
 			// Persisted linked owners participate in this same successful command, without
 			// rerunning the scheduler that owns the materialized master projection.
 			if (rollback.isOutermost() && rollback.unrepairedFailure() == null)
@@ -575,10 +583,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		} catch (RuntimeException | Error failure) {
 			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
 				restoresItself && !operationDone, failure, ownDirty);
+			rollback.rethrowFatalRestoreFailure(failure);
 			throw failure;
 		} catch (Exception failure) {
 			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
 				restoresItself && !operationDone, failure, ownDirty);
+			rollback.rethrowFatalRestoreFailure(failure);
 			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
 			throw typedFailure;
 		}
@@ -586,6 +596,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			// An inner write failed and its caller went on. Half of a command is never committed.
 			Throwable failure = rollback.unrepairedFailure();
 			restoreCommand(mutation, rollback, 0, eventCheckpoint, failure);
+			rollback.rethrowFatalRestoreFailure(failure);
 			throw new IllegalStateException("The edit was taken back because a part of it failed", failure);
 		}
 		long revisionBeforeCommit = getMutationState().revision();
@@ -600,6 +611,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private void finishFailedCommand(ProjectMutationState.Scope mutation, CommandRollback rollback, int position,
 			AtomicEventCheckpoint checkpoint, int initialPendingEvents, boolean applied, boolean restoresItself,
 			Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
+		if (rollback.hasFatalRestoreFailure()) {
+			// What was written stays as it is, so its documents are protected. An inner command that came
+			// after the error was stopped before its first write, and its document is as good as before.
+			if (applied || rollback.isOutermost() || rollback.position() > position)
+				restoreCommand(mutation, rollback, position, checkpoint, failure);
+			else rollbackAtomicModelCommand(mutation, checkpoint, failure);
+			return;
+		}
 		if (restoresItself && rollback.unrepairedFailure() == null) {
 			rollbackAtomicModelCommand(mutation, checkpoint, failure);
 			return;
@@ -641,16 +660,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		try {
 			rollback.restoreSince(position);
 		} catch (RuntimeException | Error restoreFailure) {
-			if (restoreFailure != failure) failure.addSuppressed(restoreFailure);
-			for (Project document : documents) document.blockAfterFailedRollback(failure);
+			Throwable primary = rollback.primaryFailure(failure, restoreFailure);
+			for (Project document : documents) document.blockAfterFailedRollback(primary);
 		}
 		try {
 			if (rollback.isOutermost()) rollback.withdrawCommitted();
 		} catch (RuntimeException | Error withdrawalFailure) {
-			if (withdrawalFailure != failure) failure.addSuppressed(withdrawalFailure);
+			Throwable primary = rollback.primaryFailure(failure, withdrawalFailure);
 			// An incomplete withdrawal can leave an inconsistent Undo cursor. The
 			// affected command has no safe per-publication owner recovery contract.
-			for (Project document : documents) document.blockAfterFailedRollback(failure);
+			for (Project document : documents) document.blockAfterFailedRollback(primary);
 		} finally {
 			rollbackAtomicModelCommand(mutation, checkpoint, failure);
 		}
@@ -821,6 +840,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	public void dispose() {
 		logger.fine("disposing project " + this);
+		DocumentAdmission.discard(this);
 		synchronized (this) {
 			transientDocumentState = null;
 			documentContent = null;

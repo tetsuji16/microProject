@@ -25,7 +25,7 @@ public final class Mpp14Export {
 		if (args.length != 2) {
 			throw new IllegalArgumentException("Usage: Mpp14Export <input.mpo|xml|mpp> <new.mpp>");
 		}
-		System.err.println("Experimental MPP export. Some project data may be lost. Keep the original project.");
+		System.err.println("Experimental MPP export. Some project data may be lost. Resource IDs may be renumbered. Keep the original project.");
 		export(Path.of(args[0]), Path.of(args[1]));
 	}
 

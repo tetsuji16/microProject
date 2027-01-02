@@ -52,9 +52,10 @@ public final class Mpp14Writer implements ProjectWriter {
 		try {
 			Mpp14Properties.encode(project, streams);
 			Mpp14SourceData.writeViews(project, streams);
-			Mpp14Calendars.encode(project, streams);
+			var resourceIds = Mpp14ResourceIds.of(project);
+			Mpp14Calendars.encode(project, resourceIds, streams);
 			Mpp14Tasks.encode(project, streams);
-			Mpp14Resources.encode(project, streams);
+			Mpp14Resources.encode(project, resourceIds, streams);
 			String prefix = "   114/TBkndOutlCode/";
 			for (String part : List.of("Fixed", "Fixed2")) {
 				streams.put(prefix + part + "Meta", Mpp14Binary.fixedMeta(10, 0, 0));
