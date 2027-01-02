@@ -164,6 +164,7 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		assertEquals(0.5d, percent, 1e-9, outcome);
 		assertEquals(DAY, reloadedLag, outcome);
 		assertEquals(laggedStart, successorStart, outcome);
+		closeProject(robot, third);
 	}
 
 	@Test
@@ -216,10 +217,15 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		assertEquals(finish, (long) onEdt(saved::getActualFinish));
 		assertEquals(1d, (double) onEdt(saved::getPercentWorkComplete));
 		assertEquals(1d, (double) onEdt(() -> com.microproject.ui.util.GanttProgress.ratioForObject(saved)));
+		closeProject(robot, reopened);
 	}
 
 	private Project createLocalProject() throws Exception {
 		return onEdt(() -> {
+			var existing = new java.util.ArrayList<String>();
+			com.microproject.model.task.ProjectFactory.getInstance().getPortfolio().forProjects(p ->
+				existing.add(p.getName() + "#" + p.getUniqueId() + " dirty=" + p.needsSaving()));
+			System.out.println("#4259 before createLocalProject portfolio=" + existing);
 			var options = new HashMap<String, Object>();
 			options.put("updateViewClosure", (java.util.function.Consumer<Object>) form -> {
 				((ProjectDialog.Form) form).setName("repro");
@@ -317,8 +323,18 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	private void closeProject(Robot robot, Project project) throws Exception {
 		clickFileTab(robot);
 		clickNamed(robot, "officeBackstageNav-close");
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.getFrameForProject(project) == null),
-			"File/Close did not close the saved project");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.getFrameForProject(project) == null
+			&& !portfolioContains(project)),
+			"File/Close did not remove the saved project from both its window and Portfolio");
+		assertFalse(onEdt(() -> portfolioContains(project)), "closed project remained registered");
+	}
+
+	private static boolean portfolioContains(Project owner) {
+		var found = new java.util.concurrent.atomic.AtomicBoolean();
+		com.microproject.model.task.ProjectFactory.getInstance().getPortfolio().forProjects(project -> {
+			if (project == owner) found.set(true);
+		});
+		return found.get();
 	}
 
 	/** Runs the recovery snapshot that the AutoSave timer runs, and waits until it is published. */
@@ -571,6 +587,45 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	private static <T> T onEdt(Callable<T> action) throws Exception {
 		FutureTask<T> task = new FutureTask<>(action);
 		SwingUtilities.invokeLater(task);
-		return task.get(20, TimeUnit.SECONDS);
+		try {
+			return task.get(20, TimeUnit.SECONDS);
+		} catch (java.util.concurrent.TimeoutException timeout) {
+			// Never send a second event to an EDT which might already be blocked.
+			String stacks = Thread.getAllStackTraces().entrySet().stream()
+				.filter(entry -> entry.getKey().getName().startsWith("AWT-EventQueue")
+					|| java.util.Arrays.stream(entry.getValue()).anyMatch(frame ->
+						frame.getClassName().startsWith("com.microproject.job.")
+						|| frame.getClassName().contains("AutoRecoveryManager")
+						|| frame.getClassName().contains("ProjectFactory")))
+				.map(entry -> entry.getKey().getName() + " " + entry.getKey().getState() + ":\n"
+					+ java.util.Arrays.stream(entry.getValue()).map(String::valueOf)
+						.collect(java.util.stream.Collectors.joining("\n  ")))
+				.collect(java.util.stream.Collectors.joining("\n"));
+			FutureTask<String> windowState = new FutureTask<>(() -> {
+				var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				var windows = java.util.Arrays.stream(Window.getWindows()).filter(Window::isShowing)
+					.map(w -> w.getClass().getName() + " active=" + w.isActive()
+						+ " bounds=" + w.getBounds()
+						+ (w instanceof java.awt.Dialog d ? " modal=" + d.isModal() + " title=" + d.getTitle()
+							: w instanceof java.awt.Frame f ? " title=" + f.getTitle() : ""))
+					.toList();
+				JobQueue queue = SessionFactory.getInstance().getJobQueue();
+				return "activeWindow=" + focus.getActiveWindow() + ", focusOwner=" + focus.getFocusOwner()
+					+ ", windows=" + windows + ", queue=" + (queue == null ? "none" :
+						queue.getName() + " executing=" + queue.hasExecutingJobs());
+			});
+			Thread diagnostic = new Thread(windowState, "GUI-timeout-snapshot");
+			diagnostic.setDaemon(true);
+			diagnostic.start();
+			String state;
+			try {
+				state = windowState.get(1, TimeUnit.SECONDS);
+			} catch (java.util.concurrent.TimeoutException unavailable) {
+				state = "window/job snapshot unavailable within one second";
+			} catch (java.util.concurrent.ExecutionException unavailable) {
+				state = "window/job snapshot failed: " + unavailable.getCause().getClass().getName();
+			}
+			throw new AssertionError("EDT operation timed out after 20 seconds; " + state + "\n" + stacks, timeout);
+		}
 	}
 }
