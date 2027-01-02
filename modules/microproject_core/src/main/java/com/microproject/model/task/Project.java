@@ -3770,9 +3770,6 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			externalTaskManager = new ExternalTaskManager();
 		return externalTaskManager;
 	}
-	int beginExternalTaskResolutionTransaction() { return getExternalTaskManager().beginResolutionTransaction(); }
-	void commitExternalTaskResolutionTransaction(int checkpoint) { getExternalTaskManager().commitResolutionTransaction(checkpoint); }
-	void rollbackExternalTaskResolutionTransaction(int checkpoint) { getExternalTaskManager().rollbackResolutionTransaction(checkpoint); }
 	int retainedExternalTaskResolutionCount() { return getExternalTaskManager().retainedResolutionCount(); }
 	public void addExternalTask(Task task) {
 		getExternalTaskManager().add(task);
@@ -3785,9 +3782,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public void handleExternalTasks(Project project, boolean opening, boolean saving) {
-		getExternalTaskManager().handleExternalTasks(project,opening, saving);
-		project.getExternalTaskManager().handleExternalTasks(this, opening,saving);
+		handleExternalTasks(project, opening, saving, null);
+	}
 
+	void handleExternalTasks(Project project, boolean opening, boolean saving, ExternalTaskResolutionBatch batch) {
+		getExternalTaskManager().handleExternalTasks(project, opening, saving, batch, this);
+		project.getExternalTaskManager().handleExternalTasks(this, opening, saving, batch, project);
 	}
 	public boolean needsSaving() {
 		return (isSavable() && isGroupDirty());
