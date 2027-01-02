@@ -109,23 +109,67 @@ public class CellUtility {
 
 	/**
 	 * A text field places its text differently from the label that rendered the cell. Adjust the
-	 * editor's padding so that its text stays where the renderer drew it (#3135): a text field does
-	 * not move up in a short row as a label does, so it takes only the frame's height above and
-	 * below; right-aligned, it also keeps room for the caret after the text.
+	 * editor's padding so that its text stays where the renderer drew it (#3135): the field keeps
+	 * only the frame's height above and below free for its surface, and puts its text on the line
+	 * that the renderer's padding gives the label; right-aligned, it also keeps room for the caret
+	 * after the text.
 	 */
 	public static void alignEditorText(JComponent editor) {
-		Insets layout = editor.getBorder().getBorderInsets(editor);
+		Insets cell = editor.getBorder().getBorderInsets(editor);
 		Insets outline = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(editor);
-		layout.top = outline.top;
-		layout.bottom = outline.bottom;
-		if (editor instanceof JTextField field && field.getHorizontalAlignment() == SwingConstants.RIGHT) {
-			int caretRoom = 1 + (UIManager.get("Caret.width") instanceof Number width ? width.intValue() : 1);
-			layout.right = Math.max(0, layout.right - caretRoom);
+		Insets layout = new Insets(outline.top, cell.left, outline.bottom, cell.right);
+		if (editor instanceof JTextField field) {
+			if (field.getHorizontalAlignment() == SwingConstants.RIGHT) {
+				int caretRoom = 1 + (UIManager.get("Caret.width") instanceof Number width ? width.intValue() : 1);
+				layout.right = Math.max(0, layout.right - caretRoom);
+			}
+			field.setBorder(new EditorTextBorder(field.getBorder(), layout, cell.top, cell.bottom));
+			return;
 		}
 		editor.setBorder(new StableLayoutBorder(editor.getBorder(), layout));
+		// The name cell holds its text field inside the frame, so the rest of the cell's padding is the field's.
+		if (editor instanceof NameCellComponent name && name.getTextComponent() instanceof JTextField field) {
+			Insets inner = field.getBorder().getBorderInsets(field);
+			field.setBorder(new EditorTextBorder(field.getBorder(), inner,
+				cell.top - layout.top + inner.top, cell.bottom - layout.bottom + inner.bottom));
+		}
 	}
 
-	private static final class StableLayoutBorder extends AbstractBorder {
+	/**
+	 * Top of a line of text that a label centres in its padding. The two halves are rounded
+	 * separately, as {@link javax.swing.SwingUtilities#layoutCompoundLabel} does; a text field
+	 * halves the difference instead, which is one pixel lower when a tall font overfills the row (#4164).
+	 */
+	private static int centredTextTop(int height, int top, int bottom, int textHeight) {
+		return top + (height - top - bottom) / 2 - textHeight / 2;
+	}
+
+	/** Leaves a text field exactly the line on which the renderer's label draws, at the current size and font. */
+	private static final class EditorTextBorder extends StableLayoutBorder {
+		private static final long serialVersionUID = 1L;
+		private final int cellTop;
+		private final int cellBottom;
+
+		private EditorTextBorder(Border painter, Insets layout, int cellTop, int cellBottom) {
+			super(painter, layout);
+			this.cellTop = cellTop;
+			this.cellBottom = cellBottom;
+		}
+
+		@Override
+		public Insets getBorderInsets(Component component, Insets reuse) {
+			super.getBorderInsets(component, reuse);
+			int height = component.getHeight();
+			if (height > 0 && component.getFont() != null) {
+				int textHeight = component.getFontMetrics(component.getFont()).getHeight();
+				reuse.top = centredTextTop(height, cellTop, cellBottom, textHeight);
+				reuse.bottom = height - reuse.top - textHeight;
+			}
+			return reuse;
+		}
+	}
+
+	private static class StableLayoutBorder extends AbstractBorder {
 		private static final long serialVersionUID = 1L;
 		private final Border painter;
 		private final Insets layout;

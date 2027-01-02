@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
@@ -14,8 +15,12 @@ import java.util.List;
 
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
@@ -62,6 +67,40 @@ class CellTextPositionTest {
 				}
 			}
 		});
+	}
+
+	/** Issue #4164: a font that nearly fills the row used to sit one pixel lower in the editor than in the cell. */
+	@ParameterizedTest
+	@ValueSource(strings = { "Dialog", "SansSerif", "Serif", "Monospaced", "Noto Sans JP" })
+	void editingDoesNotMoveTheTextDownWhateverTheFontHeight(String family) throws Exception {
+		List<String> moved = new ArrayList<>();
+		for (int size = 9; size <= 16; size++) {
+			Font font = new FontUIResource(family, Font.PLAIN, size);
+			withTaskSheet(font, sheet -> {
+				for (int height : new int[] { sheet.getRowHeight(0), 20, 24, 41 }) {
+					sheet.setRowHeight(0, height);
+					for (String field : FIELDS) {
+						int column = column(sheet, field);
+						Rectangle plain = ink(rendered(sheet, column, false), sheet, column);
+						assertTrue(sheet.editCellAt(0, column), field);
+						Rectangle editing;
+						try {
+							Component editor = sheet.getEditorComponent();
+							collapseSelection(editor);
+							editing = ink(editor, sheet, column);
+						} finally {
+							sheet.getCellEditor().cancelCellEditing();
+						}
+						Rectangle cancelled = ink(rendered(sheet, column, false), sheet, column);
+						if (plain.y != editing.y || plain.height != editing.height || !plain.equals(cancelled))
+							moved.add(field + " " + font.getSize() + " pt, font height "
+								+ sheet.getFontMetrics(font).getHeight() + " in row " + sheet.getRowHeight(0) + ": "
+								+ plain + " -> " + editing + " -> " + cancelled);
+					}
+				}
+			});
+		}
+		assertEquals(List.of(), moved);
 	}
 
 	private static void collapseSelection(Component component) {
@@ -143,11 +182,19 @@ class CellTextPositionTest {
 	}
 
 	private static void withTaskSheet(SheetCheck check) throws Exception {
+		withTaskSheet(null, check);
+	}
+
+	private static void withTaskSheet(Font font, SheetCheck check) throws Exception {
 		boolean wasDark = ThemeManager.isDark();
 		List<Throwable> failures = new ArrayList<>();
 		try {
 			ThemeManager.applyTheme(false);
 			SwingUtilities.invokeAndWait(() -> {
+				// The theme installs the application font again when the test ends.
+				if (font != null)
+					for (String key : List.of("defaultFont", "Label.font", "Table.font", "TextField.font"))
+						UIManager.put(key, font);
 				var undo = new DataFactoryUndoController();
 				Project project = Project.createProject(ResourcePool.createRourcePool("cell-text", undo), undo);
 				project.initialize(false, false);
