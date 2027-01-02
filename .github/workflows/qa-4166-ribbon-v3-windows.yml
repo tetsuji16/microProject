@@ -1,4 +1,4 @@
-name: QA 4166 exact ribbon Noto and Robot
+name: QA 4166 exact V4 explicit Noto font and Robot
 on:
   push:
     branches: [qa/4166-ribbon-v3-windows]
@@ -11,60 +11,66 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 87885fe24081ecbf7d47d42dab75594a3d252577
+          ref: 25d9be07507a54c0f4d0051df7f6e466ae368c4f
           persist-credentials: false
       - name: Exact immutable product head
         shell: pwsh
         run: |
           $actual = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $actual -ne '87885fe24081ecbf7d47d42dab75594a3d252577') { throw 'Wrong product head' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '25d9be07507a54c0f4d0051df7f6e466ae368c4f') { throw 'Wrong product head' }
           Write-Host "Product HEAD: $actual"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - name: Install previously published Noto test faces on ephemeral runner
+      - name: Fetch previously published Noto test faces for explicit JVM loading
+        id: fonts
         shell: pwsh
         run: |
           $base = 'https://raw.githubusercontent.com/tetsuji16/microProject/7fcf84c3b8e2a3d84666990cfffdfbdc99fb8c59/modules/microproject_reports/src/main/resources/com/microproject/reports/fonts'
           $fonts = @{ 'NotoSansJP-Regular.otf' = '4af556abb9cc42e585aab777b01857246a110746'; 'NotoSansJP-Bold.otf' = '40262777db707145a08795e0e62ab5956eafe4b6' }
-          $fontDirectory = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+          $fontDirectory = Join-Path $env:RUNNER_TEMP 'ribbon4166-fonts'
           New-Item -ItemType Directory -Force -Path $fontDirectory | Out-Null
-          $reg = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
-          New-Item -Path $reg -Force | Out-Null
           foreach ($name in $fonts.Keys) {
             $path = Join-Path $fontDirectory $name
             Invoke-WebRequest -Uri "$base/$name" -OutFile $path
             if ((git hash-object --no-filters -- $path).Trim() -ne $fonts[$name]) { throw 'Font blob mismatch' }
-            New-ItemProperty -Path $reg -Name ($name.Replace('.otf',' (OpenType)')) -Value $path -PropertyType String -Force | Out-Null
             Write-Host "$name exact blob verified"
           }
       - name: Resolve dependencies
+        id: deps
         run: python scripts/resolve_dependencies.py
       - name: Measured Noto 13pt and registry lifecycle (EN and JA)
         shell: pwsh
         run: |
           $screens = Join-Path $env:RUNNER_TEMP 'ribbon4166-screens'
           New-Item -ItemType Directory -Force -Path $screens | Out-Null
-          $env:JAVA_TOOL_OPTIONS = '-Dmicroproject.ribbon.testFontFamily="Noto Sans JP" -Dmicroproject.ribbon.testScreenshotDir="' + $screens + '"'
+          $font = Join-Path $env:RUNNER_TEMP 'ribbon4166-fonts\NotoSansJP-Regular.otf'
+          $env:JAVA_TOOL_OPTIONS = '-Dmicroproject.ribbon.testFontFamily="Noto Sans JP" -Dmicroproject.ribbon.testFontFile="' + $font + '" -Dmicroproject.ribbon.testScreenshotDir="' + $screens + '"'
           .\gradlew.bat :microproject_ui:test --tests '*RibbonMeasuredPriorityCompactionTest' --max-workers=1 --console=plain -PtestTimeZone=UTC
           if ($LASTEXITCODE -ne 0) { throw 'Measured test failed' }
           $xmlPath = 'modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.RibbonMeasuredPriorityCompactionTest.xml'
           [xml]$receipt = Get-Content -Raw -LiteralPath $xmlPath
           if ($receipt.testsuite.tests -ne '6' -or $receipt.testsuite.skipped -ne '0' -or $receipt.testsuite.failures -ne '0' -or $receipt.testsuite.errors -ne '0') { throw 'Expected exactly six executed successful tests' }
           if (@(Get-ChildItem -LiteralPath $screens -Filter '*.png').Count -ne 6) { throw 'Expected six painted screenshots' }
-      - name: Build desktop and exact physical tab route
+      - name: Build desktop and exact Noto physical tab route
+        if: ${{ !cancelled() && steps.fonts.outcome == 'success' && steps.deps.outcome == 'success' }}
         shell: pwsh
         run: |
+          $screens = Join-Path $env:RUNNER_TEMP 'ribbon4166-screens'
+          New-Item -ItemType Directory -Force -Path $screens | Out-Null
+          $font = Join-Path $env:RUNNER_TEMP 'ribbon4166-fonts\NotoSansJP-Regular.otf'
+          $env:JAVA_TOOL_OPTIONS = '-Dmicroproject.ribbon.testFontFamily="Noto Sans JP" -Dmicroproject.ribbon.testFontFile="' + $font + '" -Dmicroproject.ribbon.testScreenshotDir="' + $screens + '"'
           .\gradlew.bat installDist --console=plain --max-workers=1
           if ($LASTEXITCODE -ne 0) { throw 'installDist failed' }
           .\.github\scripts\run-gui-acceptance.ps1 -TestFilter com.microproject.ui.ribbon.RibbonViewStateGuiAcceptanceTest.firstPhysicalTabSwitchKeepsTheDocumentAndRibbonAtTheSameCoordinates -Locale ja -Scale 1.0
+          if (@(Get-ChildItem -LiteralPath $screens -Filter 'robot-*.png').Count -ne 5) { throw 'Expected five real physical ribbon screenshots' }
       - name: Upload narrow verification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-4166-ribbon-v3
+          name: qa-4166-ribbon-v4
           path: |
             ${{ runner.temp }}/ribbon4166-screens
             modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.RibbonMeasuredPriorityCompactionTest.xml
