@@ -192,15 +192,22 @@ public class DependencyService {
 
 	/** Resolves every dependency touching an unloaded external task as one open-time mutation. */
 	public Runnable resolveExternalTask(Task externalTask, Task realTask, Object eventSource) {
-		return resolveExternalTask(externalTask, realTask, eventSource, false);
+		return resolveExternalTask(externalTask, realTask, eventSource, false, null);
 	}
 
 	/** Resolves an external task and removes its placeholder from its owner and root projections atomically. */
 	public Runnable resolveExternalTaskAndRemovePlaceholder(Task externalTask, Task realTask, Object eventSource) {
-		return resolveExternalTask(externalTask, realTask, eventSource, true);
+		return resolveExternalTaskAndRemovePlaceholder(externalTask, realTask, eventSource, null);
 	}
 
-	private Runnable resolveExternalTask(Task externalTask, Task realTask, Object eventSource, boolean removePlaceholder) {
+	/** Report a restoration failure to the enclosing admission without wrapping or replacing the fatal object. */
+	public Runnable resolveExternalTaskAndRemovePlaceholder(Task externalTask, Task realTask, Object eventSource,
+			java.util.function.Consumer<Throwable> failedRestore) {
+		return resolveExternalTask(externalTask, realTask, eventSource, true, failedRestore);
+	}
+
+	private Runnable resolveExternalTask(Task externalTask, Task realTask, Object eventSource, boolean removePlaceholder,
+			java.util.function.Consumer<Throwable> failedRestore) {
 		if (externalTask == null || realTask == null || externalTask == realTask) return () -> {};
 		List<Dependency> dependencies = getIncidentDependencies(externalTask);
 		List<Task> endpoints = new ArrayList<>();
@@ -219,6 +226,12 @@ public class DependencyService {
 			Project root = externalTask.liesInSubproject() ? externalTask.getRootProject() : null;
 			if (owner != null) removalProjects.add(owner);
 			if (root != null && root != owner) removalProjects.add(root);
+		}
+		var affectedOwners = Collections.newSetFromMap(new IdentityHashMap<Project, Boolean>());
+		affectedOwners.addAll(removalProjects);
+		for (Task endpoint : endpoints) {
+			if (endpoint.getOwningProject() != null) affectedOwners.add(endpoint.getOwningProject());
+			if (endpoint.getProject() != null) affectedOwners.add(endpoint.getProject());
 		}
 		List<Runnable> removalRollbacks = new ArrayList<>();
 		runDependencyMutation(endpoints, eventSource,
@@ -256,22 +269,52 @@ public class DependencyService {
 					}
 					return !dependencies.isEmpty() || !removalProjects.isEmpty();
 				} catch (RuntimeException | Error failure) {
-					for (int i = removalRollbacks.size() - 1; i >= 0; i--) {
-						try { removalRollbacks.get(i).run(); }
-						catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
-					}
-					snapshot.restore();
-					for (Task endpoint : endpoints) refreshTaskSentinels(endpoint);
-					throw failure;
+					throwRestoreFailure(restoreExternalResolution(failure, snapshot, removalRollbacks, endpoints, affectedOwners, failedRestore));
+					return false; // the original edit failure is always rethrown
 				}
 			}, true, removalProjects);
 		for (Dependency dependency : invalid)
 			warnCircularCrossProjectLinkMessage(dependency.getPredecessor(), dependency.getSuccessor());
-		return () -> {
-			for (int i = removalRollbacks.size() - 1; i >= 0; i--) removalRollbacks.get(i).run();
-			snapshot.restore();
-			for (Task endpoint : endpoints) refreshTaskSentinels(endpoint);
-		};
+		return () -> throwRestoreFailure(restoreExternalResolution(null, snapshot, removalRollbacks, endpoints, affectedOwners, failedRestore));
+	}
+
+	private static void throwRestoreFailure(Throwable failure) {
+		if (failure instanceof Error error) throw error;
+		if (failure instanceof RuntimeException runtime) throw runtime;
+	}
+
+	/** A failed inverse and a refused edit use identical restoration ordering and owner protection. */
+	private static Throwable restoreExternalResolution(Throwable edit, DependencyRebindSnapshot snapshot,
+			List<Runnable> removalRollbacks, List<Task> endpoints, Set<Project> owners,
+			java.util.function.Consumer<Throwable> failedRestore) {
+		var boundary = Project.modelRestoreBoundary(owners);
+		Error precedingFatal = boundary.pendingFatal();
+		if (precedingFatal != null) {
+			Throwable primary = boundary.failed(edit == null ? precedingFatal : edit, precedingFatal);
+			noteExternalRestoreFailure(failedRestore, precedingFatal, primary);
+			return primary;
+		}
+		var restores = new ArrayList<Runnable>(removalRollbacks.reversed());
+		restores.add(snapshot::restore);
+		for (Task endpoint : endpoints) restores.add(() -> refreshTaskSentinels(endpoint));
+		Throwable primary = edit;
+		for (Runnable restore : restores) {
+			try { restore.run(); }
+			catch (RuntimeException | Error failure) {
+				primary = boundary.failed(primary == null ? failure : primary, failure);
+				noteExternalRestoreFailure(failedRestore, failure, primary);
+				if (com.microproject.transaction.RestorationFailure.isFatal(failure)) break;
+			}
+		}
+		return primary;
+	}
+
+	private static void noteExternalRestoreFailure(java.util.function.Consumer<Throwable> callback, Throwable restore, Throwable primary) {
+		if (callback == null) return;
+		try { callback.accept(restore); }
+		catch (RuntimeException | Error diagnostic) {
+			com.microproject.transaction.RestorationFailure.attachDiagnostic(primary, diagnostic);
+		}
 	}
 
 	private boolean connectInternal(Dependency dependency, Object eventSource, MutationContext context) {
