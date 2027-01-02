@@ -43,8 +43,8 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	/** The most timeline bars a view can hold; creation and restore use the same limit. */
 	public static final int MAX_BARS = 20;
 
-	private long rangeStart;
-	private long rangeEnd;
+	
+	
 	private boolean showDates = true;
 	private boolean showTimescale = true;
 	private boolean showToday = true;
@@ -55,10 +55,10 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	private boolean expanded;
 	private boolean barLabels = true;
 	private int textLines = MIN_TEXT_LINES;
-	private int barCount = 1;
+	
 	private final Map<TextItem, TextStyle> textStyles = new EnumMap<>(TextItem.class);
 	private final Set<Long> callouts = new LinkedHashSet<>();
-	private final Map<Long, Integer> barOfTask = new LinkedHashMap<>();
+	
 	private final TimelineStyleStore styleStore;
 	public TimelineViewSettings() { this(new TimelineStyleStore()); }
 	TimelineViewSettings(TimelineStyleStore styleStore) { this.styleStore = java.util.Objects.requireNonNull(styleStore); }
@@ -84,18 +84,36 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 
 
 	/** Start of the explicit date range, or 0 while the range follows the displayed tasks. */
-	public long getRangeStart() { return rangeStart; }
-	public long getRangeEnd() { return rangeEnd; }
-	public boolean hasDateRange() { return rangeStart > 0L && rangeEnd > rangeStart; }
+	public long getRangeStart() { return styleStore.rangeStart; }
+	public long getRangeEnd() { return styleStore.rangeEnd; }
+	public boolean hasDateRange() { return styleStore.rangeStart > 0L && styleStore.rangeEnd > styleStore.rangeStart; }
+
+	/** null override = legacy shared axis; AUTO = explicitly fit only this timeline's tasks. */
+	public record BarRange(long start,long finish) {
+		public static final BarRange AUTO = new BarRange(0L,0L);
+		public BarRange {
+			if ((start != 0L || finish != 0L) && (start <= 0L || finish <= start))
+				throw new IllegalArgumentException("Timeline bar range must be an ordered date pair");
+		}
+		public boolean fixed(){return start != 0L;}
+	}
+	public boolean containsBar(int bar) { return bar >= 0 && bar < getBarCount(); }
+	public BarRange barRangeOverride(int bar) { return containsBar(bar) ? styleStore.ranges.get(bar) : null; }
+	public BarRange getInheritedBarRange() { return hasDateRange() ? new BarRange(styleStore.rangeStart,styleStore.rangeEnd) : BarRange.AUTO; }
+	void setBarRange(int bar, BarRange range) {
+		if (!containsBar(bar)) throw new IllegalArgumentException("Unknown Timeline bar");
+		if (range == null) styleStore.ranges.remove(bar); else styleStore.ranges.put(bar,range);
+	}
+
 
 	/** Sets an explicit range; an empty or reversed range returns the view to automatic. */
 	public void setDateRange(long start, long end) {
 		if (start > 0L && end > start) {
-			rangeStart = start;
-			rangeEnd = end;
+			styleStore.rangeStart = start;
+			styleStore.rangeEnd = end;
 		} else {
-			rangeStart = 0L;
-			rangeEnd = 0L;
+			styleStore.rangeStart = 0L;
+			styleStore.rangeEnd = 0L;
 		}
 	}
 
@@ -134,25 +152,25 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	}
 
 	/** How many timeline bars the view shows, at least one. */
-	public int getBarCount() { return barCount; }
+	public int getBarCount() { return styleStore.barCount; }
 
-	public boolean canAddBar() { return barCount < MAX_BARS; }
+	public boolean canAddBar() { return styleStore.barCount < MAX_BARS; }
 
 	/** Appends an empty bar, or returns -1 without changing the layout when already full. */
 	public int addBar() {
-		return canAddBar() ? barCount++ : -1;
+		return canAddBar() ? styleStore.barCount++ : -1;
 	}
 
 	/** The timeline bar a task is on; bars that no longer exist fall back to the first. */
 	public int barOf(Long taskId) {
-		Integer bar = taskId == null ? null : barOfTask.get(taskId);
-		return bar == null || bar < 0 || bar >= barCount ? 0 : bar;
+		Integer bar = taskId == null ? null : styleStore.barOfTask.get(taskId);
+		return bar == null || bar < 0 || bar >= styleStore.barCount ? 0 : bar;
 	}
 
 	public void setBarOf(Long taskId, int bar) {
 		if (taskId == null) return;
-		if (bar <= 0 || bar >= barCount) barOfTask.remove(taskId);
-		else barOfTask.put(taskId, bar);
+		if (bar <= 0 || bar >= styleStore.barCount) styleStore.barOfTask.remove(taskId);
+		else styleStore.barOfTask.put(taskId, bar);
 	}
 
 	/** The text-line count of the view as a lane height, so that Expand and Text Lines scale the bars. */
@@ -164,8 +182,8 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 	public String saveSettings() {
 		Properties p = new Properties();
 		if (hasDateRange()) {
-			p.setProperty("rangeStart", Long.toString(rangeStart));
-			p.setProperty("rangeEnd", Long.toString(rangeEnd));
+			p.setProperty("rangeStart", Long.toString(styleStore.rangeStart));
+			p.setProperty("rangeEnd", Long.toString(styleStore.rangeEnd));
 		}
 		if (!showDates) p.setProperty("showDates", "false");
 		if (!showTimescale) p.setProperty("showTimescale", "false");
@@ -177,14 +195,15 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 		if (expanded) p.setProperty("expanded", "true");
 		if (!barLabels) p.setProperty("barLabels", "false");
 		if (textLines != MIN_TEXT_LINES) p.setProperty("textLines", Integer.toString(textLines));
-		if (barCount > 1) p.setProperty("barCount", Integer.toString(barCount));
+		if (styleStore.barCount > 1) p.setProperty("barCount", Integer.toString(styleStore.barCount));
+		styleStore.ranges.forEach((bar,range) -> p.setProperty("barRange."+bar,range.start()+":"+range.finish()));
 		for (Map.Entry<TextItem, TextStyle> entry : textStyles.entrySet())
 			p.setProperty("text." + entry.getKey().name(), entry.getValue().serialize());
 		if (!callouts.isEmpty()) p.setProperty("callouts", join(callouts));
 		styleStore.styles.forEach((id,style) -> p.setProperty("taskStyle."+id,style.encode()));
-		if (!barOfTask.isEmpty()) {
+		if (!styleStore.barOfTask.isEmpty()) {
 			List<String> parts = new ArrayList<>();
-			for (Map.Entry<Long, Integer> entry : barOfTask.entrySet())
+			for (Map.Entry<Long, Integer> entry : styleStore.barOfTask.entrySet())
 				parts.add(entry.getKey() + ":" + entry.getValue());
 			p.setProperty("bars", String.join(",", parts));
 		}
@@ -205,7 +224,17 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 		expanded = Codec.bool(p, "expanded", false);
 		barLabels = Codec.bool(p, "barLabels", true);
 		setTextLines(Codec.integer(p, "textLines", MIN_TEXT_LINES));
-		barCount = Math.max(1, Math.min(MAX_BARS, Codec.integer(p, "barCount", 1)));
+		styleStore.barCount = Math.max(1, Math.min(MAX_BARS, Codec.integer(p, "barCount", 1)));
+		styleStore.ranges.clear();
+		for (String key : p.stringPropertyNames()) {
+			if (!key.startsWith("barRange.")) continue;
+			try {
+				int bar = Integer.parseInt(key.substring("barRange.".length()));
+				String[] values = p.getProperty(key).split(":",-1);
+				if (containsBar(bar) && values.length == 2) setBarRange(bar,
+					new BarRange(Long.parseLong(values[0]),Long.parseLong(values[1])));
+			} catch (IllegalArgumentException malformed) { /* ignore invalid saved range */ }
+		}
 		textStyles.clear();
 		for (TextItem item : TextItem.values()) {
 			TextStyle style = TextStyle.parse(p.getProperty("text." + item.name()));
@@ -226,7 +255,7 @@ public final class TimelineViewSettings implements ViewSettingsState, com.microp
 				// skip the entry
 			}
 		}
-		barOfTask.clear();
+		styleStore.barOfTask.clear();
 		for (String entry : p.getProperty("bars", "").split(",")) {
 			String[] parts = entry.split(":");
 			try {

@@ -19,7 +19,7 @@ the command only produces a clipboard image or opens a dialog.
 | Action id | Target | Result | Save scope | Undo |
 |---|---|---|---|---|
 | TimelineTextStyles | View | Label and date font size/bold | View | No (display option) |
-| TimelineSetDateRange | View | Fixed or automatic axis range | View | No |
+| TimelineSetDateRange | Selected Timeline bar | Fixed or automatic local axis range | View | Yes, one step |
 | TimelineShowTaskDates | View | Dates beside bars | View | No |
 | TimelineShowToday | View | Today line | View | No |
 | TimelineShowTimescale | View | Timescale ruler | View | No |
@@ -75,6 +75,18 @@ It is saved through the existing per-user workspace route (the same MPO file's c
 workspace), not the shared MPO project XML. Reopening in that workspace preserves appearance;
 a different user's workspace or transferring only the MPO does not transfer this view preference.
 No core MPO version or Task properties are introduced.
+
+## Independent bar axes (#4230)
+
+A click on a painted bar section's empty header or body selects that bar, clearing task selection;
+a clicked task instead owns item formatting. Date Range is enabled only for an editable selected
+bar. Choose shared, local automatic (fit only that bar's tasks), or a fixed range. Confirming an
+unchanged mode does not create a history entry. Empty bars remain
+selectable and use the project range when automatic. Old workspaces retain their legacy shared axis
+until a bar receives an explicit override. Bar arrays, Today marks, actual visible task/callout
+geometry, copied image and hit testing use each bar's own projection. Out-of-range tasks do not
+appear but retain the persisted source visibility flag and all schedule values. A reversed or
+invalid range is rejected. Each edit is Undoable and persists through the existing user workspace.
 
 ## Report object formatting
 

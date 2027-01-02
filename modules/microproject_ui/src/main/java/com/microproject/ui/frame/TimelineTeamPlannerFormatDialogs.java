@@ -85,10 +85,35 @@ final class TimelineTeamPlannerFormatDialogs {
 
 	/** Set Date Range: the start and finish the timeline spans, or fit to the displayed tasks. */
 	static OptionPanel dateRange(TimelineViewSettings settings, long[] shownRange, Function<String, String> text) {
+		return dateRange(settings.getInheritedBarRange(),shownRange,
+			range -> settings.setDateRange(range.start(),range.finish()),text);
+	}
+
+	static OptionPanel barDateRange(TimelineViewSettings.BarRange override, TimelineViewSettings.BarRange inherited,
+			long[] shownRange, Consumer<TimelineViewSettings.BarRange> commit, Function<String,String> text) {
+		OptionPanel panel=dateRange(override==null?inherited:override,shownRange,commit,text);
+		JCheckBox automatic=(JCheckBox) panel.getComponent(0);
+		JCheckBox shared=new JCheckBox(text.apply("FormatDialog.timelineSharedRange"),override==null);
+		var validate=panel.validator; var apply=panel.applier;
+		panel.validator=() -> shared.isSelected() || validate.getAsBoolean();
+		panel.applier=() -> { if (shared.isSelected()) commit.accept(null); else apply.run(); };
+		Runnable enable=() -> {
+			automatic.setEnabled(!shared.isSelected());
+			for (var component:panel.getComponents()) if(component instanceof JSpinner spinner)
+				spinner.setEnabled(!shared.isSelected() && !automatic.isSelected());
+		};
+		shared.addItemListener(event->enable.run());automatic.addItemListener(event->enable.run());
+		NetworkCalendarFormatDialogs.row(panel,3,shared);
+		enable.run();
+		return panel;
+	}
+
+	static OptionPanel dateRange(TimelineViewSettings.BarRange range, long[] shownRange,
+			Consumer<TimelineViewSettings.BarRange> commit, Function<String, String> text) {
 		OptionPanel panel = new OptionPanel();
-		boolean fixed = settings.hasDateRange();
-		long start = fixed ? settings.getRangeStart() : shownRange[0];
-		long finish = fixed ? settings.getRangeEnd() : shownRange[1];
+		boolean fixed = range.fixed();
+		long start = fixed ? range.start() : shownRange[0];
+		long finish = fixed ? range.finish() : shownRange[1];
 		JCheckBox auto = new JCheckBox(text.apply("FormatDialog.dateRangeAuto"), !fixed);
 		JSpinner startSpinner = ProjectDateSpinner.create(start);
 		JSpinner finishSpinner = ProjectDateSpinner.create(finish);
@@ -111,19 +136,19 @@ final class TimelineTeamPlannerFormatDialogs {
 				commitProjectDate(finishSpinner, !fixed);
 				long from = ((Date) startSpinner.getValue()).getTime();
 				long to = ((Date) finishSpinner.getValue()).getTime();
-				return from > 0L && to > 0L && (to > from || from <= Long.MAX_VALUE - DAY);
+				return from > 0L && to > 0L && (to > from || (to == from && from <= Long.MAX_VALUE - DAY));
 			} catch (ParseException | IllegalArgumentException invalid) {
 				return false;
 			}
 		};
 		panel.applier = () -> {
 			if (auto.isSelected()) {
-				settings.setDateRange(0L, 0L);
+				commit.accept(TimelineViewSettings.BarRange.AUTO);
 				return;
 			}
 			long from = ((Date) startSpinner.getValue()).getTime();
 			long to = ((Date) finishSpinner.getValue()).getTime();
-			settings.setDateRange(from, to > from ? to : from + DAY);
+			commit.accept(new TimelineViewSettings.BarRange(from, to > from ? to : from + DAY));
 		};
 		return panel;
 	}

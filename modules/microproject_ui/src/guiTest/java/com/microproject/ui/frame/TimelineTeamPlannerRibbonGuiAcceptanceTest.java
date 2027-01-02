@@ -130,6 +130,10 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonTimelineTextStyles");
 		confirmDialog(robot, dialog -> ((javax.swing.JSpinner) find(dialog, javax.swing.JSpinner.class).get(0)).setValue(14));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().getTextStyle(com.microproject.ui.dialog.TimelineViewSettings.TextItem.LABEL).size() == 14), "Text Styles did not set the label size");
+		var timelineCanvas=onEdt(() -> find(manager.getCurrentFrame().getTimelineView(),JPanel.class).stream()
+			.filter(canvas -> "timelineCanvas".equals(canvas.getName())).findFirst().orElseThrow());
+		clickTimelinePoint(robot,timelineCanvas,new Point(10,30));
+		assertEquals(0,(int)onEdt(timeline::selectedBar),"explicit first-axis selection is required");
 		clickCommand(robot, "RibbonTimelineDateRange");
 		confirmDialog(robot, dialog -> ((javax.swing.JCheckBox) find(dialog, javax.swing.JCheckBox.class).get(0)).setSelected(true));
 		int bars = onEdt(() -> timeline.getSettings().getBarCount());
@@ -513,6 +517,52 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertEquals(java.util.List.of(bar),onEdt(timeline::getSelectedTasks));
 		clickTimelinePoint(robot,canvas,new Point(5,82));
 		assertTrue(onEdt(() -> timeline.getSelectedTasks().isEmpty()));
+	}
+
+	@Test void physicalTimelineDateRangeBelongsToTheClickedSecondAxis() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousNewLook = Environment.isNewLook(); previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW); Environment.setNewLook(true);
+		var p=project();var tasks=p.getTasks();var a=tasks.get(0);var b=tasks.get(1);
+		long day=86_400_000L, start=Instant.parse("2027-01-04T00:00:00Z").toEpochMilli(), end=start+8*day;
+		a.setManualDates(start+day,start+2*day);b.setManualDates(start+4*day,start+5*day);
+		a.setDisplayOnTimeline(true);b.setDisplayOnTimeline(true);p.recalculate();
+		showProject(p);var robot=new GuiRobot();robot.setAutoDelay(45);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window,onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet()),robot,false,"two Timeline axes");
+		var view=GuiAcceptanceSupport.findShowingButtonByText(window,ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(robot,screenBounds(view));clickCommand(robot,"RibbonTimeline");
+		var timeline=onEdt(() -> manager.getCurrentFrame().getEmbeddedTimelineDialog());
+		var canvas=onEdt(() -> find(manager.getCurrentFrame().getTimelineView(),JPanel.class).stream()
+			.filter(c -> "timelineCanvas".equals(c.getName())).findFirst().orElseThrow());
+		onEdt(() -> {
+			timeline.getSettings().setDateRange(start,end);
+			timeline.getSettings().setBarOf(b.getUniqueId(),timeline.getSettings().addBar());
+			timeline.settingsChanged(); return null;
+		});
+		// First section height = 56 + (16 + 22) + 34; second header begins at y=138.
+		clickTimelinePoint(robot,canvas,new Point(10,150));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.selectedBar()==1),"second visible axis must be selected");
+		var tab=GuiAcceptanceSupport.findShowingButtonByText(window,ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TimelineFormat.contextualTitle"));
+		click(robot,screenBounds(tab));
+		var before=onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		clickCommand(robot,"RibbonTimelineDateRange");
+		confirmDialog(robot,dialog -> {
+			var boxes=find(dialog,JCheckBox.class);
+			boxes.getLast().setSelected(false); // distinct shared-axis toggle
+			boxes.getFirst().setSelected(false); // fixed range
+			var spinners=find(dialog,JSpinner.class);
+			spinners.get(0).setValue(new Date(start+day));spinners.get(1).setValue(new Date(start+3*day));
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().barRangeOverride(1)!=null),"selected second axis edits its own date range");
+		assertArrayEquals(new long[]{start,end},onEdt(() -> timeline.axisRange(0)));
+		assertArrayEquals(new long[]{start+day,start+3*day},onEdt(() -> timeline.axisRange(1)));
+		assertTrue(onEdt(b::isDisplayOnTimeline)); // outside the new range, not deleted or hidden in source
+		assertEquals(start+4*day,(long)onEdt(b::getStart));assertEquals(start+5*day,(long)onEdt(b::getEnd));
+		assertFalse(Arrays.equals(before,onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))));
+		onEdt(() -> { p.getUndoController().undo(); return null; });
+		assertArrayEquals(new long[]{start,end},onEdt(() -> timeline.axisRange(1)));
+		onEdt(() -> { p.getUndoController().redo(); return null; });
+		assertArrayEquals(new long[]{start+day,start+3*day},onEdt(() -> timeline.axisRange(1)));
 	}
 
 	private static void clickTimelinePoint(Robot robot, JPanel canvas, Point point) throws Exception {

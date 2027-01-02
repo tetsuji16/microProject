@@ -98,6 +98,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private final JSlider zoomSlider = new JSlider(100, 400, 100);
 	private Runnable closeAction = this::dispose;
 	private Runnable selectionListener = () -> { };
+	private int selectedBar = -1;
 
 	/** How large a copied timeline picture is. */
 	public enum PictureSize { EMAIL, PRESENTATION, FULL }
@@ -121,6 +122,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		chooser.getColumnModel().getColumn(0).setMaxWidth(52);
 		chooser.getSelectionModel().addListSelectionListener(event -> {
 			if (event.getValueIsAdjusting()) return;
+			if (!getSelectedTasks().isEmpty()) selectedBar = -1;
 			canvas.repaint();
 			selectionListener.run();
 		});
@@ -164,6 +166,17 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	}
 
 	public TimelineViewSettings getSettings() { return settings; }
+
+	public int selectedBar() { return settings.containsBar(selectedBar) ? selectedBar : -1; }
+	public boolean canEditSelectedBar() { return selectedBar() >= 0 && !project.isReadOnly(); }
+	public boolean changeSelectedBarRange(int bar, TimelineViewSettings.BarRange range) {
+		return bar == selectedBar() && TimelineRangeCommand.change(project,settings,bar,range);
+	}
+	public TimelineViewSettings.BarRange selectedAxisRule() {
+		var selected = settings.barRangeOverride(selectedBar());
+		return selected == null ? settings.getInheritedBarRange() : selected;
+	}
+
 
 	private void refreshTimelineStyles() { settingsChanged(); selectionListener.run(); }
 
@@ -267,9 +280,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		if (bar < 0) return -1;
 		for (Task task : editable) settings.setBarOf(task.getUniqueId(), bar);
 		displayTasks(editable, true);
-		chooser.repaint();
-		canvas.refresh();
-		selectionListener.run();
+		settings.refreshStyles();
 		return bar;
 	}
 
@@ -306,13 +317,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	}
 
 	/** The start and finish the timeline axis spans, honouring an explicit date range. */
-	public long[] axisRange() {
-		if (settings.hasDateRange()) return new long[] { settings.getRangeStart(), settings.getRangeEnd() };
-		List<Task> shown = displayedTasks();
-		long min = shown.stream().mapToLong(Task::getStart).min().orElse(project.getStart());
-		long max = shown.stream().mapToLong(Task::getEnd).max().orElse(project.getEnd());
-		if (max <= min) max = min + 1L;
-		return new long[] { min, max };
+	public long[] axisRange() { return projectAxis(-1).bounds(); }
+
+	/** Each actual selected bar may have an independent axis; old bars inherit the legacy one. */
+	public long[] axisRange(int bar) { return projectAxis(bar).bounds(); }
+
+	private TimelineAxisProjection.Axis projectAxis(int bar) {
+		return TimelineAxisProjection.axis(settings,bar,displayedTasks(),project.getStart(),project.getEnd());
 	}
 
 	/** Renders the timeline as a picture; {@code null} when it would be too large. */
@@ -399,6 +410,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
 		private TimelineHitIndex<Task> screenHits;
+		private TimelineHitIndex<Integer> screenBars;
 		TimelineCanvas() {
 			setName("timelineCanvas");
 			addMouseListener(new MouseAdapter() {
@@ -406,7 +418,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 					if (!javax.swing.SwingUtilities.isLeftMouseButton(event)) return;
 					if (screenHits == null) return; // never interpret pre-layout coordinates
 					Task hit = screenHits.hit(event.getPoint(), TimelineCanvas.this::isLiveShownTask);
+					if (hit == null && event.isControlDown()) return;
+					Integer bar = hit == null && screenBars != null ? screenBars.hit(event.getPoint(), settings::containsBar) : null;
+					selectedBar = bar == null ? -1 : bar;
 					selectTasks(TimelineHitIndex.selection(getSelectedTasks(), hit, event.isControlDown()));
+					// Selection of empty sections has no JTable event if no task was selected.
+					repaint();
+					selectionListener.run();
 				}
 			});
 			com.microproject.ui.util.LocaleOrientation.keepLeftToRight(this);
@@ -415,7 +433,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			// The room for the names, and so the number of lanes, depends on the width.
 			addComponentListener(new ComponentAdapter() {
 				@Override public void componentResized(ComponentEvent event) {
-					screenHits = null; updatePreferredSize(); revalidate();
+					screenHits = null; screenBars = null; updatePreferredSize(); revalidate();
 				}
 			});
 		}
@@ -424,16 +442,16 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				&& project.getTasks().stream().anyMatch(candidate -> candidate == task);
 		}
 
-		void refresh() { screenHits = null; updatePreferredSize(); revalidate(); repaint(); }
+		void refresh() { screenHits = null; screenBars = null; updatePreferredSize(); revalidate(); repaint(); }
 
 		private int contentWidth() { return Math.max(300, (int) Math.round(900 * zoomSlider.getValue() / 100D)); }
 
 		/** Tasks of one timeline bar packed into lanes; a single lane when overlapped tasks are hidden. */
-		private List<List<PlacedTask>> lanesOf(List<Task> barTasks, int width) {
+		private List<List<PlacedTask>> lanesOf(List<Task> barTasks, int width, long[] range) {
 			List<List<PlacedTask>> lanes = new ArrayList<>();
 			List<List<BarNameLayout.Item>> taken = new ArrayList<>();
 			for (Task task : barTasks) {
-				PlacedTask placed = place(task, width);
+				PlacedTask placed = place(task, width, range);
 				BarNameLayout.Item item = BarNameLayout.Item.of(task.getStart(), task.getEnd(), placed.left(), placed.right(), placed.name());
 				int lane = settings.isShowOverlapped() ? BarNameLayout.addToLane(taken, item, true) : 0;
 				if (lane == lanes.size()) lanes.add(new ArrayList<>());
@@ -449,11 +467,10 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 
 		/** The bar of a task and the place of its name, the one source for lanes, height and painting. */
-		private PlacedTask place(Task task, int width) {
-			long[] range = axisRange();
+		private PlacedTask place(Task task, int width, long[] range) {
 			int right = rightEdge(width);
-			int x1 = position(task.getStart(), range[0], range[1], right);
-			int x2 = Math.max(x1 + 8, position(task.getEnd(), range[0], range[1], right));
+			int x1 = taskLeft(task,range[0],range[1],right);
+			int x2 = taskRight(task,x1,range[0],range[1],right);
 			int barLeft = x1, barRight = x2;
 			if (task.isMilestone()) {
 				int half = settings.laneHeight() / 2;
@@ -471,6 +488,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 					!task.isMilestone() && oneTextColor, settings.getTextLines(), 4, width - 4);
 			}
 			return new PlacedTask(task, barLeft, barRight, name);
+		}
+
+		private int taskLeft(Task task,long min,long max,int right) {
+			return new TimelineAxisProjection.Axis(min,max).leftOf(task,LEFT,right);
+		}
+		private int taskRight(Task task,int x,long min,long max,int right) {
+			return new TimelineAxisProjection.Axis(min,max).rightOf(task,x,LEFT,right);
 		}
 
 		private int lanePitch() { return settings.laneHeight() + 22 + (settings.isShowTaskDates() ? 12 : 0) + calloutExtra(); }
@@ -491,8 +515,10 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			return AXIS_OFFSET + Math.max(1, laneCount) * lanePitch() + BAR_TAIL;
 		}
 
-		private List<Task> tasksOfBar(int bar) {
-			return displayedTasks().stream().filter(task -> settings.barOf(task.getUniqueId()) == bar).toList();
+		private List<Task> tasksOfBar(int bar,long[] range) {
+			var axis = new TimelineAxisProjection.Axis(range[0],range[1]);
+			return displayedTasks().stream().filter(task -> settings.barOf(task.getUniqueId()) == bar
+				&& axis.intersects(task)).toList();
 		}
 
 		void updatePreferredSize() {
@@ -503,22 +529,25 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 		private int heightFor(int width) {
 			int height = 20;
-			for (int bar = 0; bar < settings.getBarCount(); bar++)
-				height += barSectionHeight(lanesOf(tasksOfBar(bar), width).size());
+			for (int bar = 0; bar < settings.getBarCount(); bar++) {
+				long[] range=axisRange(bar);
+				height += barSectionHeight(lanesOf(tasksOfBar(bar,range),width,range).size());
+			}
 			return Math.max(220, height);
 		}
 
 		@Override protected void paintComponent(Graphics graphics) {
 			super.paintComponent(graphics);
 			var hits = new TimelineHitIndex<Task>();
-			paintTimeline((Graphics2D) graphics.create(), getWidth(), hits);
-			screenHits = hits;
+			var bars = new TimelineHitIndex<Integer>();
+			paintTimeline((Graphics2D) graphics.create(), getWidth(), hits,bars);
+			screenHits = hits; screenBars = bars;
 		}
 
 		void paintForPicture(Graphics2D g, int width, int height) {
 			g.setColor(getBackground());
 			g.fillRect(0, 0, width, height);
-			paintTimeline((Graphics2D) g.create(), width, null);
+			paintTimeline((Graphics2D) g.create(), width, null,null);
 		}
 
 		private Font styled(TimelineViewSettings.TextItem item) {
@@ -528,23 +557,30 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			return style.bold() ? font.deriveFont(Font.BOLD) : font;
 		}
 
-		private void paintTimeline(Graphics2D g, int width, TimelineHitIndex<Task> hits) {
+		private void paintTimeline(Graphics2D g, int width, TimelineHitIndex<Task> hits, TimelineHitIndex<Integer> bars) {
 			try {
 				g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 				Font labelFont = styled(TimelineViewSettings.TextItem.LABEL);
 				Font dateFont = styled(TimelineViewSettings.TextItem.DATES);
 				g.setFont(labelFont);
-				if (displayedTasks().isEmpty()) { g.setColor(FlatUiSupport.secondaryForeground()); g.drawString(UsabilityStrings.text("timeline.empty"), 24, 40); return; }
-				long[] range = axisRange();
-				long min = range[0], max = range[1];
+				// Even an empty timeline has its own axis and selectable section.
 				int right = rightEdge(width);
 				List<Task> selected = getSelectedTasks();
 				int top = 10;
 				DateFormat medium = ScheduleDateDisplay.date(DateFormat.MEDIUM);
 				for (int bar = 0; bar < settings.getBarCount(); bar++) {
-					List<Task> barTasks = tasksOfBar(bar);
-					List<List<PlacedTask>> lanes = lanesOf(barTasks, width);
+					long[] range=axisRange(bar);
+					long min=range[0],max=range[1];
+					List<Task> barTasks = tasksOfBar(bar,range);
+					List<List<PlacedTask>> lanes = lanesOf(barTasks,width,range);
 					int sectionHeight = barSectionHeight(lanes.size());
+					if (bars != null) {
+						bars.record(bar,new Rectangle(0,top,width,sectionHeight));
+						if (selectedBar() == bar) {
+							g.setColor(FlatUiSupport.accentColor());
+							g.setStroke(new BasicStroke(2F));g.drawRect(1,top,width-3,sectionHeight-1);
+						}
+					}
 					int axisY = top + AXIS_OFFSET - 10;
 					g.setColor(FlatUiSupport.headerForeground()); g.setStroke(new BasicStroke(2F)); g.drawLine(LEFT, axisY, right, axisY);
 					if (settings.isShowDates()) {
@@ -616,8 +652,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		private void paintTask(Graphics2D g, PlacedTask placed, int y, long min, long max, int right, boolean selected, Font labelFont, Font dateFont, TimelineHitIndex<Task> hits) {
 			Task task = placed.task();
 			int barHeight = settings.laneHeight();
-			int x1 = position(task.getStart(), min, max, right);
-			int x2 = Math.max(x1 + 8, position(task.getEnd(), min, max, right));
+			int x1 = taskLeft(task,min,max,right);
+			int x2 = taskRight(task,x1,min,max,right);
 			Color color = barColor(task);
 			g.setColor(color);
 			int top = y - barHeight / 2;
@@ -630,9 +666,11 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				barShape = new RoundRectangle2D.Double(x1, top, x2 - x1, barHeight, 8, 8);
 				g.fill(barShape);
 				if (hasProgressBar(task)) {
-					int done = (int) Math.round((x2 - x1) * Math.min(1D, task.getPercentComplete()));
-					g.setColor(progressColor(color));
-					g.fillRoundRect(x1, top, Math.max(2, done), barHeight, 8, 8);
+					int done=new TimelineAxisProjection.Axis(min,max).progressWidth(task,x1,x2,LEFT,right);
+					if (done>0) {
+						g.setColor(progressColor(color));
+						g.fillRoundRect(x1,top,done,barHeight,8,8);
+					}
 				}
 			}
 			if (hits != null) hits.record(task, barShape);
@@ -701,8 +739,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 
 		private int position(long value, long min, long max, int right) {
-			double fraction = (value - min) * (double) (right - LEFT) / (max - min);
-			return LEFT + (int) Math.round(Math.max(-1000D, Math.min(fraction, (right - LEFT) + 1000D)));
+			return new TimelineAxisProjection.Axis(min,max).position(value,LEFT,right);
 		}
 	}
 

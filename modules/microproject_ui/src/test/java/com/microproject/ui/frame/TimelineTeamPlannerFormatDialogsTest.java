@@ -83,6 +83,31 @@ class TimelineTeamPlannerFormatDialogsTest {
 		});
 	}
 
+	@Test void sharedAutomaticAndFixedAxesRemainDistinctAndReversedDatesRefuse() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			long from=instant("2030-03-13T00:00:00Z"),to=instant("2030-05-02T00:00:00Z");
+			var inherited=new TimelineViewSettings.BarRange(from,to);
+			var committed=new java.util.ArrayList<TimelineViewSettings.BarRange>();
+			var panel=TimelineTeamPlannerFormatDialogs.barDateRange(null,inherited,
+				new long[]{from,to},committed::add,key->key);
+			var auto=(JCheckBox)panel.getComponent(0);var shared=(JCheckBox)panel.getComponent(5);
+			var start=(JSpinner)panel.getComponent(2);var finish=(JSpinner)panel.getComponent(4);
+			assertTrue(shared.isSelected());assertFalse(auto.isEnabled());assertFalse(start.isEnabled());
+			assertTrue(panel.validateInput());panel.apply();assertEquals(1,committed.size());
+			org.junit.jupiter.api.Assertions.assertNull(committed.getFirst());
+			shared.doClick();assertTrue(auto.isEnabled());
+			auto.doClick();assertFalse(start.isEnabled());
+			assertTrue(panel.validateInput());panel.apply();assertEquals(TimelineViewSettings.BarRange.AUTO,committed.getLast());
+			auto.doClick();assertTrue(start.isEnabled());
+			text(start).setText("2030-05-02");text(finish).setText("2030-03-13");
+			assertFalse(panel.validateInput());assertEquals(2,committed.size());
+			text(start).setText("2030-03-13");text(finish).setText("2030-05-02");
+			assertTrue(panel.validateInput());panel.apply();assertEquals(inherited,committed.getLast());
+			shared.doClick();assertTrue(panel.validateInput());panel.apply();
+			org.junit.jupiter.api.Assertions.assertNull(committed.getLast());
+		});
+	}
+
 	private static javax.swing.JFormattedTextField text(JSpinner spinner) {
 		return ((JSpinner.DateEditor) spinner.getEditor()).getTextField();
 	}

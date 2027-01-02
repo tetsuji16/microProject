@@ -373,7 +373,13 @@ final class ViewFormatCommands {
 		manager.actionsMap.addHandler(ACTION_TIMELINE_TEXT_STYLES, viewDialog(ACTION_TIMELINE_TEXT_STYLES, timeline, "RibbonTimelineTextStyles.text",
 			dialog -> TimelineTeamPlannerFormatDialogs.timelineTextStyles(dialog.getSettings(), text), refresh));
 		manager.actionsMap.addHandler(ACTION_TIMELINE_SET_DATE_RANGE, viewDialog(ACTION_TIMELINE_SET_DATE_RANGE, timeline, "RibbonTimelineDateRange.text",
-			dialog -> TimelineTeamPlannerFormatDialogs.dateRange(dialog.getSettings(), dialog.axisRange(), text), refresh));
+			dialog -> {
+				if (!dialog.canEditSelectedBar()) return null;
+				int bar=dialog.selectedBar();
+				return TimelineTeamPlannerFormatDialogs.barDateRange(dialog.getSettings().barRangeOverride(bar),
+					dialog.getSettings().getInheritedBarRange(),dialog.axisRange(bar),
+					range -> { if (timeline.get() == dialog) dialog.changeSelectedBarRange(bar,range); },text);
+			}, refresh));
 		manager.actionsMap.addHandler(ACTION_TIMELINE_VIEW_TEXT_LINE_HEIGHT, viewDialog(ACTION_TIMELINE_VIEW_TEXT_LINE_HEIGHT, timeline, "RibbonTimelineTextLines.text",
 			dialog -> TimelineTeamPlannerFormatDialogs.textLines(dialog.getSettings().getTextLines(),
 				TimelineViewSettings.MIN_TEXT_LINES, TimelineViewSettings.MAX_TEXT_LINES,
@@ -513,6 +519,7 @@ final class ViewFormatCommands {
 				D dialog = active.get();
 				if (dialog == null || GraphicsEnvironment.isHeadless()) return;
 				NetworkCalendarFormatDialogs.OptionPanel panel = panelFactory.apply(dialog);
+				if (panel == null) return; // captured target is unavailable
 				int answer = PopupDialogSupport.showConfirmDialog(manager.getFrame(), panel, manager.formatText(titleKey),
 					JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
 				if (answer != JOptionPane.OK_OPTION) return;

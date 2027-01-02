@@ -400,7 +400,7 @@ final class RibbonStateSynchronizer {
 	private void syncTimelineTeamPlannerRibbonState() {
 		com.microproject.ui.dialog.TimelineDialogBox timeline = manager.getActiveTimelineDialog();
 		com.microproject.ui.dialog.TeamPlannerDialogBox planner = manager.getActiveTeamPlannerDialog();
-		for (String action : new String[] { ACTION_TIMELINE_TEXT_STYLES, ACTION_TIMELINE_SET_DATE_RANGE, ACTION_TIMELINE_SHOW_TASK_DATES,
+		for (String action : new String[] { ACTION_TIMELINE_TEXT_STYLES, ACTION_TIMELINE_SHOW_TASK_DATES,
 				ACTION_TIMELINE_SHOW_TODAY, ACTION_TIMELINE_SHOW_TIMESCALE, ACTION_TIMELINE_SHOW_TASK_PROGRESS, ACTION_TIMELINE_VIEW_EXPAND,
 				ACTION_TIMELINE_BAR_SET_LABEL, ACTION_TIMELINE_VIEW_OVERLAPPED_TASKS_SHOW, ACTION_TIMELINE_VIEW_PAN_AND_ZOOM_SHOW,
 				ACTION_TIMELINE_VIEW_TEXT_LINE_HEIGHT, ACTION_TIMELINE_ADD_EXISTING_TASKS,
@@ -408,6 +408,7 @@ final class RibbonStateSynchronizer {
 				ACTION_TIMELINE_COPY_FOR_EMAIL, ACTION_TIMELINE_COPY_FOR_PRESENTATION, ACTION_TIMELINE_COPY_FULL_SIZE })
 			menu().setActionEnabled(action, timeline != null);
 		menu().setActionEnabled(ACTION_TIMELINE_INSERT_BAR, timeline != null && timeline.canInsertBar());
+		menu().setActionEnabled(ACTION_TIMELINE_SET_DATE_RANGE, timeline != null && timeline.canEditSelectedBar());
 		boolean timelineSelection = timeline != null && !timeline.getSelectedTasks().isEmpty();
 		for (String action : new String[] { ACTION_TIMELINE_DISPLAY_ON_TIMELINE, ACTION_TIMELINE_DISPLAY_AS_CALLOUT, ACTION_TIMELINE_REMOVE_TASK })
 			menu().setActionEnabled(action, timelineSelection);
