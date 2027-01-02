@@ -73,6 +73,48 @@ class OldPodSharedResourceIdentityTest {
 		UiDispatch.setDispatcher(null);
 	}
 
+	@Test
+	void reopenedDocumentReplacesItsBookingOnTheSameResource(@TempDir Path folder) throws Exception {
+		open(oldPod(folder));
+		Path poolFile = folder.resolve("pool.mpo"), sharerFile = folder.resolve("sharer.mpo");
+		Project pool = create("pool"), sharer = create("sharer");
+		Resource shared = addResource(sharer, SHARED);
+		assign(sharer, shared, "Sharer assignment");
+		save(pool, poolFile);
+		save(sharer, sharerFile);
+		share(sharer, pool, ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assign(pool, shared, "Pool assignment");
+		save(pool, poolFile);
+		save(sharer, sharerFile);
+		close(sharer);
+		open(sharerFile);
+
+		assertEquals(2, usageRows(pool).size(), "rows of Resource Usage");
+		assertEquals(List.of(16L), workOf(pool, SHARED), "hours of each resource");
+	}
+
+	@Test
+	void bookingOfAnUnsavedDocumentSurvivesAnotherReopening(@TempDir Path folder) throws Exception {
+		open(oldPod(folder));
+		Path poolFile = folder.resolve("pool.mpo"), sharerFile = folder.resolve("sharer.mpo");
+		Project pool = create("pool"), sharer = create("sharer"), unsaved = create("unsaved");
+		Resource shared = addResource(pool, SHARED);
+		save(pool, poolFile);
+		share(sharer, pool, ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		share(unsaved, pool, ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assign(sharer, shared, "Sharer assignment");
+		assign(unsaved, shared, "Unsaved assignment");
+		save(sharer, sharerFile);
+		close(unsaved);
+		close(sharer);
+		open(sharerFile);
+
+		assertEquals(2, usageRows(pool).size());
+		assertEquals(List.of(16L), workOf(pool, SHARED));
+		assertEquals(List.of("Sharer assignment", "Unsaved assignment"),
+			usageRows(pool).stream().map(row -> row.getTask().getName()).sorted().toList());
+	}
+
 	@ParameterizedTest
 	@EnumSource(ConflictPolicy.class)
 	void documentsCreatedAfterAnOldPodKeepTheirSharedResource(ConflictPolicy policy, @TempDir Path folder)
