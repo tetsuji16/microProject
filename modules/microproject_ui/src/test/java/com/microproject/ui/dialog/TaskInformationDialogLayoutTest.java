@@ -41,6 +41,16 @@ class TaskInformationDialogLayoutTest {
 	}
 
 	@Test
+	void formViewportFitsWideLabelsAndLeavesScreenMarginForNativeChrome() {
+		Rectangle ordinary = new Rectangle(0, 0, 1024, 728);
+		assertEquals(700, TaskInformationDialog.preferredFormViewportWidth(548, 460, ordinary));
+		assertEquals(832, TaskInformationDialog.preferredFormViewportWidth(832, 495, ordinary));
+		assertEquals(976, TaskInformationDialog.preferredFormViewportWidth(1200, 495, ordinary));
+		assertEquals(452, TaskInformationDialog.preferredFormViewportWidth(832, 300, new Rectangle(-500, 0, 500, 500)));
+		assertEquals(832, TaskInformationDialog.preferredFormViewportWidth(832, 495, null));
+	}
+
+	@Test
 	void dialogLocationIsConstrainedWithinSecondaryMonitorWithNegativeOrigin() {
 		Rectangle usable = new Rectangle(-1920, 40, 1920, 1040);
 		assertEquals(new Rectangle(-1920, 40, 700, 700),

@@ -28,16 +28,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
+import java.awt.ComponentOrientation;
 import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -54,6 +59,9 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
@@ -112,10 +120,8 @@ class InformationDialogLabelsGuiAcceptanceTest {
 		});
 		DialogScreenshotArtifacts.capture(dialog, "labels-task-general");
 		SwingUtilities.invokeAndWait(() -> {
-			JPanel fields = showing(dialog, JPanel.class).stream().filter(panel -> panel.getLayout() instanceof GridBagLayout).findFirst().orElseThrow();
-			assertEquals(List.of(), Stream.of(fields.getComponents()).filter(JLabel.class::isInstance).map(JLabel.class::cast)
-				.filter(label -> !startsAtTheLeft(((GridBagLayout) fields.getLayout()).getConstraints(label), label))
-				.map(JLabel::getText).toList(), "labels that are not aligned to the left");
+			JPanel fields = generalFields();
+			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), "labels that are not aligned to the left: " + labelPlaces(fields));
 			List<BarColorField> colors = showing(dialog, BarColorField.class);
 			assertEquals(3, colors.size());
 			List<JLabel> labels = showing(dialog, JLabel.class);
@@ -138,6 +144,143 @@ class InformationDialogLabelsGuiAcceptanceTest {
 			}
 			dialog.dispose();
 		});
+	}
+
+	/** Left to right the labels start at the left of their column, right to left at the right (#4044). */
+	@ParameterizedTest
+	@ValueSource(strings = { "ja-JP", "en-US", "de-DE", "ar-SA", "fa-IR" })
+	void generalLabelsStartTheirColumnInTheWritingDirection(String language) throws Exception {
+		openGeneralTab(language);
+		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-diagnostic-" + language);
+		SwingUtilities.invokeAndWait(() -> {
+			JPanel fields = generalFields();
+			boolean leftToRight = ComponentOrientation.getOrientation(Locale.forLanguageTag(language)).isLeftToRight();
+			assertEquals(leftToRight, fields.getComponentOrientation().isLeftToRight(), language);
+			assertTrue(formLabels(fields).size() >= 11, "labels: " + labelPlaces(fields));
+			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), language + ": " + labelPlaces(fields));
+			assertEquals(List.of(), formLabels(fields).stream().filter(label -> label.getVisibleRect().width < label.getWidth())
+				.map(JLabel::getText).toList(), language + ": labels cut off by the edge of the dialog");
+			assertEquals(List.of(), fieldControls(fields).stream().filter(field -> field.getVisibleRect().width < field.getWidth())
+				.map(field -> describeField(fields, field)).toList(), language + ": input/value controls cut off by the edge of the dialog");
+			assertTrue(com.microproject.ui.shell.WindowBoundsSupport.usableWorkArea(dialog).contains(dialog.getBounds()),
+				"packed dialog must fit within the monitor work area: " + dialog.getBounds());
+			System.out.println("RTL-DIAG " + language + " dialog=" + dialog.getBounds() + " form=" + fields.getBounds()
+				+ " visible=" + fields.getVisibleRect() + " labels=" + formLabels(fields).size()
+				+ " fields=" + fieldControls(fields).size());
+		});
+		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-" + language);
+	}
+
+	/** Both logical ends of a form remain reachable in a narrow real window, including RTL. */
+	@ParameterizedTest
+	@ValueSource(strings = { "ja-JP", "en-US", "de-DE", "ar-SA", "fa-IR" })
+	void narrowGeneralFormFieldsRemainReachable(String language) throws Exception {
+		openGeneralTab(language);
+		SwingUtilities.invokeAndWait(() -> {
+			// Model a constrained desktop (or a monitor change) without changing the monitor itself.
+			dialog.setMinimumSize(new java.awt.Dimension(1, 1));
+			dialog.setSize(Math.min(540, dialog.getWidth()), dialog.getHeight());
+			dialog.validate();
+			JPanel fields = generalFields();
+			var scrollbars = new ArrayList<javax.swing.JScrollBar>();
+			for (Container p = fields.getParent(); p != null && p != dialog; p = p.getParent()) {
+				if (p instanceof javax.swing.JScrollPane pane && pane.getHorizontalScrollBar().isShowing())
+					scrollbars.add(pane.getHorizontalScrollBar());
+			}
+			assertFalse(scrollbars.isEmpty(), "narrow form must offer a real horizontal scrollbar");
+			assertTrue(scrollbars.size() <= 2, "unexpected nested scroll ownership");
+			var expected = fieldControls(fields);
+			assertTrue(expected.size() >= 7, "both first/second field columns must be present");
+			var reached = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<javax.swing.JComponent, Boolean>());
+			var positions = new HashSet<Integer>();
+			// Use the actual scrollbar models, not manually moving viewport children.
+			// A constrained nested dialog may be scrolled by either its tab or the outer wrapper.
+			for (int mask = 0; mask < (1 << scrollbars.size()); mask++) {
+				for (int row = 0; row < scrollbars.size(); row++) {
+					var bar = scrollbars.get(row);
+					assertTrue(bar.getMaximum() - bar.getVisibleAmount() > bar.getMinimum(),
+						"visible horizontal scrollbar needs real scroll range");
+					bar.setValue((mask & (1 << row)) == 0 ? bar.getMinimum() : bar.getMaximum() - bar.getVisibleAmount());
+				}
+				dialog.validate();
+				positions.add(fields.getLocationOnScreen().x);
+				for (var field : expected)
+					if (field.getWidth() > 0 && field.getVisibleRect().width == field.getWidth()) reached.add(field);
+			}
+			assertTrue(positions.size() > 1, "moving horizontal scrollbars must change actual screen position");
+			assertEquals(List.of(), expected.stream().filter(field -> !reached.contains(field))
+				.map(field -> describeField(fields, field)).toList(),
+				language + ": actual value controls that cannot be reached by scrolling");
+			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), language + ": " + labelPlaces(fields));
+			assertTrue(com.microproject.ui.shell.WindowBoundsSupport.usableWorkArea(dialog).contains(dialog.getBounds()),
+				"narrow dialog must fit within the monitor work area");
+			System.out.println("RTL-NARROW " + language + " dialog=" + dialog.getBounds()
+				+ " positions=" + positions + " reachable=" + reached.size() + "/" + expected.size());
+		});
+		DialogScreenshotArtifacts.capture(dialog, "labels-task-general-narrow-" + language);
+	}
+
+	private static List<javax.swing.JComponent> fieldControls(JPanel fields) {
+		GridBagLayout layout = (GridBagLayout) fields.getLayout();
+		return Stream.of(fields.getComponents()).filter(javax.swing.JComponent.class::isInstance)
+			.map(javax.swing.JComponent.class::cast)
+			.filter(field -> {
+				var constraint = layout.getConstraints(field);
+				return (constraint.gridx == 1 || constraint.gridx == 3) && constraint.gridwidth == 1;
+			}).toList();
+	}
+
+	private static String describeField(JPanel fields, javax.swing.JComponent field) {
+		return "column=" + ((GridBagLayout) fields.getLayout()).getConstraints(field).gridx
+			+ " " + field.getClass().getSimpleName() + " bounds=" + field.getBounds()
+			+ " visible=" + field.getVisibleRect();
+	}
+
+	/** The check above looks at the screen: it finds a label at the wrong end, whichever constant put it there. */
+	@ParameterizedTest
+	@CsvSource({ "en-US,LINE_END", "en-US,EAST", "en-US,CENTER", "ar-SA,LINE_END", "ar-SA,WEST", "ar-SA,CENTER" })
+	void aGeneralLabelAtTheWrongEndOfItsColumnIsFound(String language, String anchor) throws Exception {
+		openGeneralTab(language);
+		int wrongAnchor = GridBagConstraints.class.getField(anchor).getInt(null);
+		SwingUtilities.invokeAndWait(() -> {
+			JPanel fields = generalFields();
+			assertEquals(List.of(), labelsAwayFromTheirColumnStart(fields), "the unchanged form: " + labelPlaces(fields));
+			GridBagLayout layout = (GridBagLayout) fields.getLayout();
+			for (int column : new int[] { 0, 2 }) {
+				// The shortest label of the column has the most room to move in its cell.
+				JLabel label = formLabels(fields).stream().filter(candidate -> layout.getConstraints(candidate).gridx == column)
+					.min(Comparator.comparingInt(candidate -> candidate.getPreferredSize().width)).orElseThrow();
+				GridBagConstraints right = layout.getConstraints(label);
+				GridBagConstraints wrong = layout.getConstraints(label);
+				wrong.anchor = wrongAnchor;
+				layout.setConstraints(label, wrong);
+				layOut(fields);
+				assertEquals(List.of(label.getText()), labelsAwayFromTheirColumnStart(fields), anchor + ": " + labelPlaces(fields));
+				layout.setConstraints(label, right);
+				layOut(fields);
+			}
+		});
+	}
+
+	private void openGeneralTab(String language) throws Exception {
+		Locale.setDefault(Locale.forLanguageTag(language));
+		Messages.reset();
+		Project project = showProject("Task");
+		var task = (NormalTask) project.getTasks().iterator().next();
+		open(() -> TaskInformationDialog.getInstance(frame, task, false));
+		SwingUtilities.invokeAndWait(() -> {
+			showing(dialog, JTabbedPane.class).get(0).setSelectedIndex(0);
+			dialog.validate();
+		});
+	}
+
+	private static void layOut(JPanel fields) {
+		fields.revalidate();
+		SwingUtilities.getWindowAncestor(fields).validate();
+	}
+
+	private JPanel generalFields() {
+		return showing(dialog, JPanel.class).stream().filter(panel -> panel.getLayout() instanceof GridBagLayout).findFirst().orElseThrow();
 	}
 
 	@Test
@@ -196,6 +339,7 @@ class InformationDialogLabelsGuiAcceptanceTest {
 
 	private MainRibbonFrame frame;
 	private Dialog dialog;
+	private final Locale previousLocale = Locale.getDefault();
 
 	@AfterEach
 	void closeWindows() throws Exception {
@@ -203,6 +347,8 @@ class InformationDialogLabelsGuiAcceptanceTest {
 			if (dialog != null) dialog.dispose();
 			if (frame != null) frame.dispose();
 		});
+		Locale.setDefault(previousLocale);
+		Messages.reset();
 	}
 
 	private Project showProject(String... taskNames) throws Exception {
@@ -244,10 +390,60 @@ class InformationDialogLabelsGuiAcceptanceTest {
 		return found;
 	}
 
-	/** A label that fills its cell has no use for the anchor: its own alignment decides. */
-	private static boolean startsAtTheLeft(GridBagConstraints cell, JLabel label) {
-		if (cell.fill == GridBagConstraints.HORIZONTAL || cell.fill == GridBagConstraints.BOTH)
-			return label.getHorizontalAlignment() == JLabel.LEADING || label.getHorizontalAlignment() == JLabel.LEFT;
-		return cell.anchor == GridBagConstraints.WEST;
+	private static List<JLabel> formLabels(JPanel fields) {
+		return Stream.of(fields.getComponents()).filter(JLabel.class::isInstance).map(JLabel.class::cast).toList();
+	}
+
+	/**
+	 * The labels whose painted text does not begin where its column begins. "Begins" is the left end of the text in a
+	 * left-to-right form and the right end in a right-to-left form. The widest label of a column fills its cell, so it
+	 * shows where the column begins, and that has to be at the form's own edge for the first column and right after the
+	 * fields of the first column for the second. Only places on the screen count, not the layout's settings: several
+	 * anchors, and the alignment of a label that fills its cell, can lead to the same place.
+	 */
+	private static List<String> labelsAwayFromTheirColumnStart(JPanel fields) {
+		GridBagLayout layout = (GridBagLayout) fields.getLayout();
+		int firstFieldsEnd = Stream.of(fields.getComponents())
+			.filter(field -> layout.getConstraints(field).gridx == 1 && layout.getConstraints(field).gridwidth == 1)
+			.mapToInt(field -> start(fields, field.getBounds()) + field.getWidth()).max().orElseThrow();
+		List<String> away = new ArrayList<>();
+		for (int column : new int[] { 0, 2 }) {
+			List<JLabel> labels = formLabels(fields).stream().filter(label -> layout.getConstraints(label).gridx == column).toList();
+			int columnStart = start(fields, textBounds(labels.stream()
+				.max(Comparator.comparingInt(label -> label.getPreferredSize().width)).orElseThrow()));
+			int before = column == 0 ? 0 : firstFieldsEnd;
+			assertTrue(columnStart >= before && columnStart - before <= (column == 0 ? 1 : FIELD_GAP),
+				"column " + column + " begins " + (columnStart - before) + " px after what comes before it: " + labelPlaces(fields));
+			labels.stream().filter(label -> Math.abs(start(fields, textBounds(label)) - columnStart) > 1)
+				.map(JLabel::getText).forEach(away::add);
+		}
+		return away;
+	}
+
+	/** The cell insets of the form between a field and the label after it. */
+	private static final int FIELD_GAP = 12;
+
+	/** The distance from the form's leading edge, inside its border, to the leading end of {@code bounds}. */
+	private static int start(JPanel fields, Rectangle bounds) {
+		return fields.getComponentOrientation().isLeftToRight() ? bounds.x - fields.getInsets().left
+			: fields.getWidth() - fields.getInsets().right - bounds.x - bounds.width;
+	}
+
+	private static String labelPlaces(JPanel fields) {
+		return formLabels(fields).stream().map(label -> label.getText() + " text " + textBounds(label) + " label " + label.getBounds())
+			.toList() + " in " + fields.getBounds();
+	}
+
+	/** Where the label paints its text, in the coordinates of its parent. */
+	private static Rectangle textBounds(JLabel label) {
+		Insets insets = label.getInsets();
+		Rectangle view = new Rectangle(insets.left, insets.top, label.getWidth() - insets.left - insets.right,
+			label.getHeight() - insets.top - insets.bottom);
+		Rectangle text = new Rectangle();
+		SwingUtilities.layoutCompoundLabel(label, label.getFontMetrics(label.getFont()), label.getText(), label.getIcon(),
+			label.getVerticalAlignment(), label.getHorizontalAlignment(), label.getVerticalTextPosition(),
+			label.getHorizontalTextPosition(), view, new Rectangle(), text, label.getIconTextGap());
+		text.translate(label.getX(), label.getY());
+		return text;
 	}
 }

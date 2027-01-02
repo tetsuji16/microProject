@@ -196,21 +196,40 @@ public class TaskInformationDialog extends InformationDialog {
 	private JComponent scrollableTab(JComponent contents) {
 		JScrollPane scrollPane;
 		JComponent viewportContent;
+		boolean wrapsForm = !(contents instanceof JScrollPane);
 		if (contents instanceof JScrollPane existingScrollPane) {
 			scrollPane = existingScrollPane;
 			viewportContent = existingScrollPane.getViewport().getView() instanceof JComponent view ? view : contents;
 		} else {
 			scrollPane = new JScrollPane(contents,
-					JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+					JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
 			scrollPane.setBorder(null);
 			viewportContent = contents;
 		}
 		// Use the available monitor height without letting this form make the
 		// dialog taller than the desktop. The complete form remains scrollable.
 		int viewportHeight = preferredViewportHeight(viewportContent);
-		scrollPane.setPreferredSize(new Dimension(700, viewportHeight));
-		scrollPane.setMinimumSize(new Dimension(480, Math.min(300, viewportHeight)));
+		int viewportWidth = 700;
+		if (wrapsForm) {
+			// A locale's preferred form may be wider than 700 logical pixels.
+			// Include the vertical scrollbar even when it is initially hidden:
+			// switching tabs or resizing must not take away the end of a field.
+			Insets border = scrollPane.getInsets();
+			int contentWidth = viewportContent.getPreferredSize().width + border.left + border.right
+				+ scrollPane.getVerticalScrollBar().getPreferredSize().width;
+			viewportWidth = preferredFormViewportWidth(contentWidth, viewportHeight,
+				GraphicsEnvironment.isHeadless() ? null : DialogSizing.usableBounds(owner, this));
+		}
+		scrollPane.setPreferredSize(new Dimension(viewportWidth, viewportHeight));
+		scrollPane.setMinimumSize(new Dimension(Math.min(480, viewportWidth), Math.min(300, viewportHeight)));
 		return scrollPane;
+	}
+
+	static int preferredFormViewportWidth(int contentWidth, int height, java.awt.Rectangle usable) {
+		Dimension desired = new Dimension(Math.max(700, contentWidth), height);
+		// pack() and WindowBoundsSupport apply the final native chrome/work-area
+		// bound; the inner scrollbar stays available when the form still cannot fit.
+		return usable == null ? desired.width : DialogSizing.clamp(desired, usable, DialogSizing.SCREEN_MARGIN).width;
 	}
 
 	private int preferredViewportHeight(JComponent contents) {
