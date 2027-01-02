@@ -304,7 +304,8 @@ public final class FormLayout implements LayoutManager2 {
 		int cellY = y[cell.gridY - 1];
 		int cellWidth = x[cell.gridX - 1 + cell.gridWidth] - cellX;
 		int cellHeight = y[cell.gridY - 1 + cell.gridHeight] - cellY;
-		int width = componentSize(component, column, cellWidth, measures.minimumWidth, measures.preferredWidth);
+		int width = horizontal == FormSpec.Align.FILL ? cellWidth
+				: componentSize(component, column, cellWidth, measures.minimumWidth, measures.preferredWidth);
 		int height = componentSize(component, row, cellHeight, measures.minimumHeight, measures.preferredHeight);
 		int left = origin(horizontal, cellX, cellWidth, width);
 		Container parent = component.getParent();
@@ -313,8 +314,7 @@ public final class FormLayout implements LayoutManager2 {
 			Insets insets = parent.getInsets();
 			left = insets.left + parent.getWidth() - insets.right - left - width;
 		}
-		component.setBounds(left, origin(vertical, cellY, cellHeight, height),
-				horizontal == FormSpec.Align.FILL ? cellWidth : width,
+		component.setBounds(left, origin(vertical, cellY, cellHeight, height), width,
 				vertical == FormSpec.Align.FILL ? cellHeight : height);
 	}
 

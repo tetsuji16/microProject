@@ -200,6 +200,19 @@ class FormLayoutTest {
 		assertEquals(new java.awt.Rectangle(6, 7, 30, 10), child.getBounds());
 	}
 
+	/** A filled cell is mirrored by the width it gets, not by the smaller width its component asked for (#4044). */
+	@Test
+	void rightToLeftContainersMirrorEveryCellInsideTheirEdges() {
+		Form form = new Form("pref, 3px, fill:pref:grow", "p, p")
+				.add(10, 10, 40, 20, 1, 1, 1, 1)
+				.add(10, 10, 100, 20, 3, 1, 1, 1)
+				.add(10, 10, 60, 20, 1, 2, 3, 1)
+				.add(10, 10, 60, 20, 3, 2, 1, 1, CellConstraints.RIGHT, D);
+		form.assertBounds(300, 40, "0,0,40,20 43,0,257,20 0,20,300,20 240,20,60,20");
+		form.panel.setComponentOrientation(java.awt.ComponentOrientation.RIGHT_TO_LEFT);
+		form.assertBounds(300, 40, "260,0,40,20 0,0,257,20 0,20,300,20 0,20,60,20");
+	}
+
 	private static JPanel sized(int minWidth, int minHeight, int prefWidth, int prefHeight) {
 		JPanel panel = new JPanel(null);
 		panel.setMinimumSize(new Dimension(minWidth, minHeight));
