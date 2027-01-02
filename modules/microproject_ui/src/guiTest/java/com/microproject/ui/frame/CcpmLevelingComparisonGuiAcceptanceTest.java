@@ -134,6 +134,104 @@ class CcpmLevelingComparisonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> showing("ccpm.leveling") == null), "leaving the view must close it");
 	}
 
+	@Test
+	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void shorteningOneTaskIsTriedConfirmedAppliedAndUndone() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		Project project = project();
+		showProject(project);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+			"project window did not become visible");
+		selectTab(robot, "ProjectRibbonTask.title");
+		clickCommand(robot, "RibbonCCPMManagement");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> findButton(window, "ccpm.plan") != null),
+			"CCPM management toolbar did not appear");
+		var dates = onEdt(() -> dates(project));
+		long revision = onEdt(() -> project.getMutationState().revision());
+		click(robot, screenBounds(onEdt(() -> findButton(window, "ccpm.plan"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showing("ccpm.leveling.rows") != null), "comparison did not appear");
+		capture("b4057-plain.png");
+
+		click(robot, screenBounds(onEdt(() -> findButton(window, "ccpm.leveling.shorten"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showing("ccpm.leveling.shorten.mode") != null),
+			"shortening section did not open");
+		click(robot, screenBounds(onEdt(() -> showing("ccpm.leveling.shorten.mode"))));
+		for (int key : new int[] { KeyEvent.VK_DOWN, KeyEvent.VK_DOWN, KeyEvent.VK_ENTER }) press(robot, key);
+		JTable table = onEdt(() -> (JTable) showing("ccpm.leveling.rows"));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> table.getRowCount() == 3 && table.isCellEditable(0, 2)),
+			"per task shortening was not offered");
+		click(robot, onEdt(() -> cell(table, 0, 2)));
+		press(robot, KeyEvent.VK_F2);
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		press(robot, KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		int separator = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator() == ','
+			? KeyEvent.VK_COMMA : KeyEvent.VK_PERIOD;
+		for (int key : new int[] { KeyEvent.VK_0, separator, KeyEvent.VK_5 }) press(robot, key);
+		press(robot, KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> findButton(window, "ccpm.leveling.apply").isEnabled()),
+			"the typed duration was not tried");
+		assertEquals(revision, onEdt(() -> project.getMutationState().revision()).longValue());
+		assertEquals(dates, onEdt(() -> dates(project)));
+		capture("b4057-shortening.png");
+
+		click(robot, screenBounds(onEdt(() -> findButton(window, "ccpm.leveling.apply"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> optionButton() != null), "shortening was not confirmed first");
+		assertEquals(dates, onEdt(() -> dates(project)));
+		click(robot, screenBounds(onEdt(CcpmLevelingComparisonGuiAcceptanceTest::optionButton)));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showing("ccpm.leveling.result") != null
+			&& showing("ccpm.leveling.rows") == null), "apply did not show its result");
+		assertEquals(4L * 3_600_000L, onEdt(() -> com.microproject.datatype.Duration.millis(
+			((NormalTask) project.getTaskList().getFirst()).getDuration())).longValue());
+		capture("b4057-applied.png");
+		var sheet = onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet());
+		onEdt(() -> { sheet.requestFocusInWindow(); return true; });
+		GuiAcceptanceSupport.await(() -> onEdt(sheet::isFocusOwner), "sheet did not take focus");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		press(robot, KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dates.equals(dates(project))), "Undo did not restore the dates");
+	}
+
+	private static void press(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+	}
+
+	private static java.awt.Rectangle cell(JTable table, int row, int column) {
+		var bounds = table.getCellRect(row, column, true);
+		var origin = table.getLocationOnScreen();
+		bounds.translate(origin.x, origin.y);
+		return bounds;
+	}
+
+	/** The first button of the open confirmation, which is "Yes". */
+	private static AbstractButton optionButton() {
+		for (Window w : Window.getWindows())
+			if (w instanceof JDialog dialog && dialog.isShowing()) {
+				var pane = find(dialog, javax.swing.JOptionPane.class);
+				if (pane != null) return find(pane, AbstractButton.class);
+			}
+		return null;
+	}
+
+	private static <T> T find(Container parent, Class<T> type) {
+		for (Component child : parent.getComponents()) {
+			if (type.isInstance(child) && child.isShowing()) return type.cast(child);
+			if (child instanceof Container nested) {
+				var found = find(nested, type);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
 	private static List<String> dates(Project project) {
 		return project.getTaskList().stream().map(task -> task.getStart() + "/" + task.getEnd()).toList();
 	}

@@ -29,6 +29,7 @@ import com.microproject.model.task.ProjectHierarchyQueries;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.schedule.ConstraintType;
+import com.microproject.schedule.SchedulingType;
 
 /** Immutable result of a duration-compression calculation over a captured task graph. */
 public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Long> criticalTaskIds,
@@ -54,9 +55,16 @@ public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Lo
 	public record Activity(long id, long durationMillis, boolean summary, boolean started,
 		boolean milestone, boolean editable, long earliestStartOffsetMillis,
 		long earliestFinishOffsetMillis, long latestStartOffsetMillis,
-		long latestFinishOffsetMillis, List<Link> links) {
+		long latestFinishOffsetMillis, List<Link> links, boolean fixedWork) {
 		public Activity {
 			links = List.copyOf(links);
+		}
+
+		public Activity(long id, long durationMillis, boolean summary, boolean started, boolean milestone,
+				boolean editable, long earliestStartOffsetMillis, long earliestFinishOffsetMillis,
+				long latestStartOffsetMillis, long latestFinishOffsetMillis, List<Link> links) {
+			this(id, durationMillis, summary, started, milestone, editable, earliestStartOffsetMillis,
+				earliestFinishOffsetMillis, latestStartOffsetMillis, latestFinishOffsetMillis, links, false);
 		}
 	}
 
@@ -93,7 +101,8 @@ public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Lo
 		for (Activity activity : activities.values()) {
 			long duration = activity.durationMillis();
 			long scheduledDuration = activity.summary() ? 0L : duration;
-			boolean eligible = !activity.summary() && !activity.started() && !activity.milestone() && activity.editable();
+			boolean eligible = !activity.summary() && !activity.started() && !activity.milestone() && activity.editable()
+				&& !activity.fixedWork();
 			Long individual = options.shortenedDurationsMillis().get(activity.id());
 			long next = duration;
 			if (eligible && !options.excludedTaskIds().contains(activity.id())) {
@@ -172,9 +181,15 @@ public record DurationCompressionPlan(Map<Long, Long> proposedDurations, List<Lo
 			boolean started = task.getActualStart() != 0L || task.isComplete() || task.getPercentComplete() > 0D;
 			result.add(new Activity(task.getUniqueId(), Math.max(0L, Duration.millis(task.getDuration())),
 				task.isSummary(), started, task.isMilestone(), !durationField.isReadOnly(task, null),
-				bounds[0], bounds[1], bounds[2], bounds[3], links));
+				bounds[0], bounds[1], bounds[2], bounds[3], links, needsMoreUnitsWhenShorter(task)));
 		}
 		return List.copyOf(result);
+	}
+
+	/** With fixed work, a shorter duration raises the units of the assigned resources instead of saving time. */
+	private static boolean needsMoreUnitsWhenShorter(Task task) {
+		return task instanceof NormalTask normal && normal.hasRealAssignments()
+				&& SchedulingType.Kind.fromCode(normal.getSchedulingType()) == SchedulingType.Kind.FIXED_WORK;
 	}
 
 	private static long[] constraintBounds(Task task, long origin, FrozenCalendar clock) {

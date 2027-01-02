@@ -82,7 +82,7 @@ record CcpmLevelingComparison(CriticalChainService.Analysis analysis, List<Row> 
 		if (name != null && !name.isBlank()) resources.add(name);
 	}
 
-	private static long working(WorkCalendar calendar, long from, long to) {
+	static long working(WorkCalendar calendar, long from, long to) {
 		if (from == to) return 0L;
 		long span = Math.abs(Duration.millis(calendar.compare(Math.max(from, to), Math.min(from, to), false)));
 		return to > from ? span : -span;
