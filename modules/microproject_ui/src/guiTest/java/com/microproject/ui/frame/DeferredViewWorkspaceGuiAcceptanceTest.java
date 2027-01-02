@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -52,6 +51,7 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
         var previousChooser = UiServices.getFileChooserProvider();
         try (GuiProjectWindow app = GuiProjectWindow.open(project())) {
             DocumentFrame original = onEdt(app.manager()::getCurrentFrame);
+            Project originalModel = onEdt(original::getProject);
             ReportValues report = onEdt(() -> {
                 ReportView view = showReport(original);
                 choose(view, "Who Does What");
@@ -64,8 +64,9 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
                 return values;
             });
             onEdt(() -> {
-                setPlanner(showPlanner(original), FIRST);
-                assertEquals(FIRST, plannerValues(showPlanner(original)));
+                var planner = showPlanner(original);
+                setPlanner(planner, FIRST);
+                assertEquals(FIRST, plannerValues(planner));
                 original.activateGanttView();
                 return null;
             });
@@ -75,7 +76,7 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
 
             DocumentFrame hidden = open(app, file);
             assertNotSame(original, hidden, "fresh document frame");
-            assertNotSame(original.getProject(), hidden.getProject(), "fresh model");
+            assertNotSame(originalModel, hidden.getProject(), "fresh model");
             onEdt(() -> {
                 assertNull(hidden.reportView, "Report was not opened in this session");
                 assertNull(hidden.teamPlannerView, "Team Planner was not opened in this session");
@@ -108,8 +109,9 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
                 ReportValues values = reportValues(view);
                 assertEquals("Task Information", values.report());
                 assertEquals(1.1f, values.zoom(), 0.0001f);
-                setPlanner(showPlanner(reopened), SECOND);
-                assertEquals(SECOND, plannerValues(showPlanner(reopened)));
+                var planner = showPlanner(reopened);
+                setPlanner(planner, SECOND);
+                assertEquals(SECOND, plannerValues(planner));
                 reopened.activateGanttView();
                 return values;
             });
