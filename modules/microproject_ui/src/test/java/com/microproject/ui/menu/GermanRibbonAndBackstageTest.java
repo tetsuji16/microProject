@@ -102,6 +102,9 @@ class GermanRibbonAndBackstageTest {
 				new RecentProjectStore().remove(recent);
 			}
 
+			assertTrue(shown.contains("Arbeit"), "work on the ribbon");
+			assertTrue(shown.contains("Ist-Arbeit"), "actual work on the ribbon");
+			assertTrue(shown.contains("Kumulierte Arbeit"), "cumulative work on the ribbon");
 			Properties base = menuText("menu.properties");
 			Properties german = menuText("menu_de.properties");
 			Set<String> germanValues = german.stringPropertyNames().stream()
@@ -136,6 +139,10 @@ class GermanRibbonAndBackstageTest {
 	private static void walk(Set<String> shown, Set<String> tabTitles, Set<String> pageIds) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
+			var work = com.microproject.ui.view.chart.ResourceGraphSettings.GraphType.WORK;
+			assertEquals("Arbeit", manager.getString(work.messageKey()));
+			assertEquals("Arbeit", manager.getString("RibbonUsageDetailWork.text"));
+			assertEquals("Ist-Arbeit", manager.getString("RibbonUsageDetailActualWork.text"));
 			SwingRibbonModel model = manager.getRibbon(MenuManager.STANDARD_RIBBON, null);
 			JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
