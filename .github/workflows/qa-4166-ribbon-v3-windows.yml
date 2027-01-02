@@ -1,4 +1,4 @@
-name: QA 4166 exact V5 persisted Noto font and Robot
+name: QA 4166 exact V6 standard and custom reservation
 on:
   push:
     branches: [qa/4166-ribbon-v3-windows]
@@ -11,13 +11,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0b4d334925ac0b3608649520e7b83be6ea0046f3
+          ref: b826a90ec0db7bd8c5c9535f1e4f53590b0b749d
           persist-credentials: false
       - name: Exact immutable product head
         shell: pwsh
         run: |
           $actual = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $actual -ne '0b4d334925ac0b3608649520e7b83be6ea0046f3') { throw 'Wrong product head' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'b826a90ec0db7bd8c5c9535f1e4f53590b0b749d') { throw 'Wrong product head' }
           Write-Host "Product HEAD: $actual"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -41,18 +41,21 @@ jobs:
       - name: Resolve dependencies
         id: deps
         run: python scripts/resolve_dependencies.py
-      - name: Measured Noto 13pt and registry lifecycle (EN and JA)
+      - name: Measured Noto 13pt, registry lifecycle and custom width contract
         shell: pwsh
         run: |
           $screens = Join-Path $env:RUNNER_TEMP 'ribbon4166-screens'
           New-Item -ItemType Directory -Force -Path $screens | Out-Null
           $font = Join-Path $env:RUNNER_TEMP 'ribbon4166-fonts\NotoSansJP-Regular.otf'
           $env:JAVA_TOOL_OPTIONS = '-Dmicroproject.ribbon.testFontFamily="Noto Sans JP" -Dmicroproject.ribbon.testFontFile="' + $font + '" -Dmicroproject.ribbon.testScreenshotDir="' + $screens + '"'
-          .\gradlew.bat :microproject_ui:test --tests '*RibbonMeasuredPriorityCompactionTest' --max-workers=1 --console=plain -PtestTimeZone=UTC
+          .\gradlew.bat :microproject_ui:test --tests '*RibbonMeasuredPriorityCompactionTest' --tests '*ModernRibbonHeightRefreshTest' --max-workers=1 --console=plain -PtestTimeZone=UTC
           if ($LASTEXITCODE -ne 0) { throw 'Measured test failed' }
           $xmlPath = 'modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.RibbonMeasuredPriorityCompactionTest.xml'
           [xml]$receipt = Get-Content -Raw -LiteralPath $xmlPath
           if ($receipt.testsuite.tests -ne '6' -or $receipt.testsuite.skipped -ne '0' -or $receipt.testsuite.failures -ne '0' -or $receipt.testsuite.errors -ne '0') { throw 'Expected exactly six executed successful tests' }
+          $customXml = 'modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.ModernRibbonHeightRefreshTest.xml'
+          [xml]$customReceipt = Get-Content -Raw -LiteralPath $customXml
+          if ($customReceipt.testsuite.tests -ne '2' -or $customReceipt.testsuite.skipped -ne '0' -or $customReceipt.testsuite.failures -ne '0' -or $customReceipt.testsuite.errors -ne '0') { throw 'Expected exactly two custom reservation tests' }
           if (@(Get-ChildItem -LiteralPath $screens -Filter '*.png').Count -ne 6) { throw 'Expected six painted screenshots' }
       - name: Build desktop and exact Noto physical tab route
         if: ${{ !cancelled() && steps.fonts.outcome == 'success' && steps.deps.outcome == 'success' }}
@@ -70,10 +73,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-4166-ribbon-v5
+          name: qa-4166-ribbon-v6
           path: |
             ${{ runner.temp }}/ribbon4166-screens
             modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.RibbonMeasuredPriorityCompactionTest.xml
+            modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.ribbon.ModernRibbonHeightRefreshTest.xml
             modules/microproject_ui/build/test-results/guiTest
             modules/microproject_ui/build/reports/guiTest-artifacts
           if-no-files-found: warn
