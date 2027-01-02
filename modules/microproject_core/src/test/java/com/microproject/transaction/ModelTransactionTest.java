@@ -165,6 +165,39 @@ class ModelTransactionTest {
 		assertEquals(0, fixture.commits);
 	}
 
+	/** A caught restore failure during a non-writing phase may not proceed to apply. */
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"VALIDATE,false", "AUTHORIZE,false", "CAPTURE,false", "VALIDATE,true", "AUTHORIZE,true", "CAPTURE,true"})
+	void fatalRestoreLatchBeforeApplyStopsAllLaterSteps(String phase, boolean failAfterLatch) {
+		var fatal = new InternalError("nested restore fatal");
+		Error[] pending = { null };
+		var phases = new java.util.ArrayList<String>();
+		ModelTransaction.Steps<Integer, Integer> steps = new ModelTransaction.Steps<>() {
+			private void visit(String stage) {
+				phases.add(stage);
+				if (phase.equals(stage)) {
+					pending[0] = fatal;
+					if (failAfterLatch) throw new IllegalStateException("another refusal after nested failure");
+				}
+			}
+			@Override public void validate() { visit("VALIDATE"); }
+			@Override public void authorize() { visit("AUTHORIZE"); }
+			@Override public Integer capture() { visit("CAPTURE"); return 1; }
+			@Override public ModelTransaction.Mutation<Integer> apply() { visit("APPLY"); return ModelTransaction.Mutation.changed(2); }
+			@Override public void schedule() { visit("SCHEDULE"); }
+			@Override public void checkInvariants() { visit("INVARIANT"); }
+			@Override public void restore(Integer before) { visit("RESTORE"); }
+			@Override public void commit(Integer result) { visit("COMMIT"); }
+		};
+		ModelTransaction.RestoreBoundary boundary = new ModelTransaction.RestoreBoundary() {
+			@Override public Throwable failed(Throwable edit, Throwable restore) { return RestorationFailure.primary(edit, restore); }
+			@Override public Error pendingFatal() { return pending[0]; }
+		};
+		assertSame(fatal, assertThrows(Error.class, () -> ModelTransaction.execute(steps, boundary)));
+		var expected = java.util.List.of("VALIDATE", "AUTHORIZE", "CAPTURE");
+		assertEquals(expected.subList(0, expected.indexOf(phase) + 1), phases);
+	}
+
 	private static final class Fixture implements ModelTransaction.Steps<Integer, Integer> {
 		private final ModelTransaction.Stage failingStage;
 		private int value = 4;
