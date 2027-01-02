@@ -248,6 +248,11 @@ class CcpmManagementGuiAcceptanceTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ccpm-management", undo), undo);
 		project.initialize(false, false);
+		// A fresh project otherwise schedules weekend work on the next Monday, so today could not be completed.
+		var calendar = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		calendar.setWeekends(calendar.getDerivedWeekDay(java.util.Calendar.WEDNESDAY));
+		project.setWorkCalendar(calendar);
+		project.setStartDate(java.time.LocalDate.now().atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli());
 		for (int index = 0; index < 1; index++) {
 			NormalTask task = project.createScriptedTask();
 			task.setName("Prepare proposal " + index);
