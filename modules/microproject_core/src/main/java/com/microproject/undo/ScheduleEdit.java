@@ -143,7 +143,7 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	 * value back cannot restore those. Start, finish, duration and percent complete have edits of their own.
 	 */
 	private static final java.util.Set<String> DERIVING_FIELD_IDS = java.util.Set.of("Field.actualFinish",
-		"Field.actualWork", "Field.work", "Field.remainingWork", "Field.percentWorkComplete");
+		"Field.actualWork", "Field.work", "Field.remainingWork", "Field.percentWorkComplete", "Field.remainingDuration");
 
 	public static boolean needsTaskSnapshot(String fieldId) {
 		return fieldId != null && DERIVING_FIELD_IDS.contains(fieldId); // Set.of refuses null

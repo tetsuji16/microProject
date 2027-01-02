@@ -264,11 +264,20 @@ public class NodeListTransferable implements Transferable {
 		else throw new FieldParseException("Rows cannot be pasted into the "+category+" sheet");
 
 		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-		Iterator<Field> fieldsIterator=fields.iterator();
-		Iterator<String> cellIterator=cells.iterator();
-		while(cellIterator.hasNext()&&fieldsIterator.hasNext()){
-			String valueS=cellIterator.next();
-			Field field=fieldsIterator.next();
+		int count=Math.min(cells.size(),fields.size());
+		List<Integer> order=new ArrayList<>(count);
+		for (int i=0;i<count;i++)
+			order.add(i);
+		// An actual finish is judged against the actual start, so the start is written first.
+		int start=pastedColumn(cells,fields,count,"Field.actualStart");
+		int finish=pastedColumn(cells,fields,count,"Field.actualFinish");
+		if (start>=0&&finish>=0&&finish<start) {
+			order.remove(Integer.valueOf(finish));
+			order.add(order.indexOf(start)+1,finish);
+		}
+		for (int i:order){
+			String valueS=cells.get(i);
+			Field field=fields.get(i);
 			try {
 				field.setValue(node,model.getCache().getWalkersModel(),spreadsheet,valueS,model.getFieldContext());
 			} catch (FieldParseException e) {
@@ -277,6 +286,14 @@ public class NodeListTransferable implements Transferable {
 			}
 		}
 		return node;
+	}
+
+	/** The index of a non-blank cell of the field, or -1. */
+	private static int pastedColumn(List<String> cells,List<Field> fields,int count,String id){
+		for (int i=0;i<count;i++)
+			if (id.equals(fields.get(i).getId())&&!cells.get(i).isBlank())
+				return i;
+		return -1;
 	}
 
 	public static boolean pasteString(String s,SpreadSheet spreadsheet){

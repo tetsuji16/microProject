@@ -971,14 +971,62 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 */
 	public void setActualFinish(long actualFinish) {
 		long old = getActualFinish();
-		if (actualFinish == old)
+		if (actualFinish == old || refusesActualFinish(actualFinish))
 			return;
-		setEnd(actualFinish);
+		// A finished task has no remaining duration and its stop holds the old finish, so setEnd alone would
+		// clamp a correction or leave the task partly complete. Reopen it first.
+		boolean reopen = old != 0L && actualFinish > 0L && !isWbsParent() && !isZeroDuration();
+		long started = reopen ? getActualStart() : 0L;
+		if (reopen)
+			setPercentComplete(0.0);
+		// An actual start entered in the same batch has not moved the task yet, and reopening has dropped it.
+		long recorded = reopen ? started : getActualStart();
+		if (recorded != 0L && !isWbsParent() && getPercentComplete() == 0.0)
+			startAt(recorded);
+		if (recorded == 0L && finishesBeforeItStarts(actualFinish)) {
+			// Finished before it was planned to start: the work took as long as planned and ended on this date.
+			long end = getEffectiveWorkCalendar().adjustInsideCalendar(calculationContext().makeValidEnd(actualFinish, true), true);
+			startAt(getEffectiveWorkCalendar().add(end, -getDurationMillis(), false));
+			getCurrentSchedule().setFinish(end);
+		} else
+			setEnd(actualFinish);
 		// A manually scheduled task keeps a finish of its own, which would otherwise replace the recorded one
 		// at the next calculation and leave the assignments on another date (#3357).
 		if (actualFinish != 0L && isManuallyScheduled() && !isWbsParent())
 			manualFinish = Math.max(manualStart, getEnd());
 		setPercentComplete(1.0);
+		if (reopen && started != 0L && started <= actualFinish && getActualStart() != started)
+			setActualStart(started);
+	}
+	/** Moves a task without progress. Its assignments start at the dependency date when that is later, so it follows. */
+	private void startAt(long start) {
+		if (getCurrentSchedule().getDependencyDate() > start)
+			getCurrentSchedule().setDependencyDate(start);
+		// A manual task is placed by its own start, which entering an actual start does not move.
+		if (isManuallyScheduled())
+			manualStart = start;
+		if (start == getStart())
+			return;
+		long duration = getDurationMillis();
+		getCurrentSchedule().setStart(start);
+		getCurrentSchedule().setFinish(getEffectiveWorkCalendar().add(start, duration, false));
+	}
+
+	private boolean finishesBeforeItStarts(long actualFinish) {
+		return actualFinish > 0L && !isWbsParent() && !isZeroDuration() && getStart() != 0L
+			&& calculationContext().makeValidEnd(actualFinish, true) <= getStart();
+	}
+
+	/** A finish that does not come after the recorded actual start would leave no duration and no work. */
+	public boolean refusesActualFinish(long actualFinish) {
+		return refusesActualFinish(actualFinish, getActualStart());
+	}
+
+	/** As {@link #refusesActualFinish(long)}, for a finish entered together with the given actual start (0 for none). */
+	public boolean refusesActualFinish(long actualFinish, long actualStart) {
+		if (actualFinish <= 0L || isWbsParent() || isZeroDuration() || actualStart == 0L)
+			return false;
+		return calculationContext().makeValidEnd(actualFinish, true) <= actualStart;
 	}
 	public boolean isZeroDuration() {
 		return Duration.millis(getRawDuration()) == 0;

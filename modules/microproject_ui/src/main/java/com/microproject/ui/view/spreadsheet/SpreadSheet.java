@@ -1282,7 +1282,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 			@Override
 			public List<SheetCellResolver.Cell> filterClearable(List<SheetCellResolver.Cell> cells) {
-				return filterClearableTargets(cells, model);
+				return filterClearableTargets(cells, model, errors);
 			}
 
 			@Override
@@ -1305,7 +1305,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */
-	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model) {
+	private List<SheetCellResolver.Cell> filterClearableTargets(List<SheetCellResolver.Cell> targets, SpreadSheetModel model,
+			List<String> errors) {
 		List<SheetCellResolver.Cell> clearable = new ArrayList<>();
 		for (SheetCellResolver.Cell target : targets) {
 			try {
@@ -1313,6 +1314,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				clearable.add(target);
 			} catch (Exception exception) {
 				logger.log(Level.FINE, "Skipping field that cannot be cleared", exception);
+				// A recorded finish stays, but not silently: the message says how the task is reopened.
+				if ("Field.actualFinish".equals(target.field().getId()) && target.node().getImpl() instanceof Task task
+						&& task.getActualFinish() != 0L)
+					errors.add(Messages.getString("Message.actualFinishCannotBeCleared"));
 			}
 		}
 		return clearable;
