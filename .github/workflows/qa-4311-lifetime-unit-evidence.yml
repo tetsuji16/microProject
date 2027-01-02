@@ -1,4 +1,4 @@
-name: "QA #4311 Gantt command lifetime evidence V4"
+name: "QA #4311 Gantt command lifetime evidence V5"
 on:
   push:
     branches: [qa/4311-lifetime-unit-evidence]
@@ -23,7 +23,7 @@ jobs:
           path: red
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 71b033ea7a18a92b7caac6cdcd41d23fd5f2195f
+          ref: 0c6b979d97410e655fd07195e19daf83f9fba98b
           persist-credentials: false
           path: green
       - name: Run exact test-only revision
@@ -45,7 +45,7 @@ jobs:
         if: always()
         run: |
           set -eo pipefail
-          test "$(git rev-parse HEAD)" = "71b033ea7a18a92b7caac6cdcd41d23fd5f2195f"
+          test "$(git rev-parse HEAD)" = "0c6b979d97410e655fd07195e19daf83f9fba98b"
           git rev-parse HEAD
           set +e
           bash ./gradlew :microproject_ui:test --tests com.microproject.ui.frame.GanttCommandLifetimeTest --tests com.microproject.ui.frame.GanttAnnotationChooserOwnerTest --tests com.microproject.ui.frame.TaskFormDocumentCloseTest --console=plain --no-build-cache -PtestTimeZone=Asia/Tokyo > "$RUNNER_TEMP/green.log" 2>&1
@@ -65,7 +65,7 @@ jobs:
               path = pathlib.Path(phase) / 'modules/microproject_ui/build/test-results/test' / f'TEST-{fullname}.xml'
               root = ET.parse(path).getroot()
               cases = {c.attrib['name']: c for c in root.findall('testcase')}
-              expected = names | ({'modalScaleChoiceCannotAffectAnotherLiveDocument()', 'zoomButtonsFollowTheActualGanttUsageAndNoDocumentStates()'} if phase == 'green' else set())
+              expected = names | ({'modalScaleChoiceCannotAffectAnotherLiveDocument()', 'zoomButtonsFollowTheActualGanttAndUpperLowerUsageStates()'} if phase == 'green' else set())
               assert len(root.findall('testcase')) == len(expected) and set(cases) == expected, (phase, cases.keys())
               assert all(c.find('skipped') is None for c in cases.values()), phase
               for name, case in cases.items():
