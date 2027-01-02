@@ -301,6 +301,13 @@ public final class SheetCellResolver implements SheetCellAccess {
 			model.validateValueAt(value, now.modelRow(), now.modelColumn());
 	}
 
+	@Override
+	public void validateWithActualStart(Cell cell, Object value, Object actualStart) {
+		Cell now = current(cell);
+		if (now != null)
+			model.validateValueAt(value, now.modelRow(), now.modelColumn(), actualStart);
+	}
+
 	/**
 	 * Writes straight to the model; a parse or validation failure is thrown to the caller. A task or other
 	 * existing row is written through its node, never through a row index an earlier write may have moved

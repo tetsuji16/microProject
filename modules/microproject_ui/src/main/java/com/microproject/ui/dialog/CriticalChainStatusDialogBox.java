@@ -193,6 +193,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (!embeddedNetwork) {
 			long request = analysisContent.begin(configured);
 			if (configured) loadAnalysis(service, request);
+			else showRecordedWithoutPlan(request);
 		}
 
 		close = createCloseButton();
@@ -339,6 +340,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (!configured) {
 			bufferChart = null;
 			trendViews = null;
+			showRecordedWithoutPlan(request);
 		} else showHistoryOrMessage(request, "ccpm.analysisStale");
 	}
 
@@ -545,6 +547,14 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		} else {
 			analysisContent.display(request, surface, null, bufferView(null));
 		}
+	}
+
+	/** Without an applied plan nothing is measured, but observations recorded earlier stay readable. */
+	private void showRecordedWithoutPlan(long request) {
+		if (surface == Surface.NETWORK || project == null) return;
+		var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		if (history != null && !history.points().isEmpty())
+			analysisContent.display(request, surface, null, bufferView(null));
 	}
 
 	private boolean showingRecordedChart() {

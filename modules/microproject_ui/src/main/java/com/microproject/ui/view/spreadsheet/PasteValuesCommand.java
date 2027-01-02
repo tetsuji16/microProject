@@ -106,6 +106,7 @@ public final class PasteValuesCommand {
 		}
 		if (!validate(access, targets))
 			return false;
+		writeActualStartsFirst(targets);
 		Exception[] refusal = { null };
 		boolean applied = access.applyAllOrNothing(() -> host.applying(() -> {
 			refusal[0] = write(access, targets);
@@ -189,13 +190,42 @@ public final class PasteValuesCommand {
 		boolean ok = true;
 		for (Target target : targets) {
 			try {
-				access.validate(target.cell(), target.prepared());
+				Target start = isActualFinish(target) ? actualStartOfSameRow(targets, target) : null;
+				if (start == null)
+					access.validate(target.cell(), target.prepared());
+				else
+					access.validateWithActualStart(target.cell(), target.prepared(), start.prepared());
 			} catch (Exception e) {
 				logFailure(target, e);
 				ok = false;
 			}
 		}
 		return ok;
+	}
+
+	private static boolean isActualFinish(Target target) {
+		return target.cell().field() != null && "Field.actualFinish".equals(target.cell().field().getId());
+	}
+
+	/** The actual start pasted into the row of {@code finish}, or null when none or only a blank is. */
+	private static Target actualStartOfSameRow(List<Target> targets, Target finish) {
+		for (Target target : targets)
+			if (target.cell().node() == finish.cell().node() && target.cell().field() != null
+					&& "Field.actualStart".equals(target.cell().field().getId()) && !target.value().isBlank())
+				return target;
+		return null;
+	}
+
+	/** A finish needs its start in place, so a finish pasted left of its start is written right after it. */
+	private static void writeActualStartsFirst(List<Target> targets) {
+		for (Target finish : List.copyOf(targets)) {
+			if (!isActualFinish(finish)) continue;
+			Target start = actualStartOfSameRow(targets, finish);
+			if (start != null && targets.indexOf(start) > targets.indexOf(finish)) {
+				targets.remove(finish);
+				targets.add(targets.indexOf(start) + 1, finish);
+			}
+		}
 	}
 
 	/** Writes the resolved targets up to the first one the model refuses; null when all were written. */

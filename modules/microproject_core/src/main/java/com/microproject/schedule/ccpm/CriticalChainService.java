@@ -601,11 +601,15 @@ public final class CriticalChainService {
 		public boolean moved() { return start != proposedStart || finish != proposedFinish; }
 	}
 
+	/** What applying a proposal gives: every leaf task's dates and the chain and buffers the apply fixes. */
+	public record Outcome(List<Movement> movements, Analysis applied) { }
+
 	/**
-	 * The dates this exact proposal gives every leaf task, in outline order. The scheduler computes them in a trial
-	 * that is taken back, so links, constraints and calendars count as they will on apply. Throws when it is stale.
+	 * The dates this exact proposal gives every leaf task, in outline order, with the chain and buffers of that
+	 * schedule. The scheduler computes them in one trial that is taken back, so links, constraints and calendars
+	 * count as they will on apply. Throws when it is stale.
 	 */
-	public List<Movement> movements(Project project, Proposal proposal) {
+	public Outcome movements(Project project, Proposal proposal) {
 		Objects.requireNonNull(proposal);
 		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
 			if (project.isReadOnly()) throw new ReadOnlyPlanException();
@@ -615,18 +619,46 @@ public final class CriticalChainService {
 			List<Task> leaves = proposalTasks(project).stream()
 				.filter(task -> !task.isSummary() && !task.isSubproject()).toList();
 			List<long[]> before = leaves.stream().map(task -> new long[] { task.getStart(), task.getEnd() }).toList();
-			List<long[]> after = !plan.hasChanges() ? before : com.microproject.model.task.ScheduleTrial.evaluate(project,
-				() -> plan.apply((EditSupport) null),
-				() -> leaves.stream().map(task -> new long[] { task.getStart(), task.getEnd() }).toList());
+			var after = onProposedSchedule(project, proposal, () -> Map.entry(dates(leaves), appliedValues(project, proposal)));
 			var direct = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
 			direct.addAll(plan.affectedTasks());
 			List<Movement> movements = new ArrayList<>(leaves.size());
 			for (int index = 0; index < leaves.size(); index++) {
-				long[] now = before.get(index), then = after.get(index);
+				long[] now = before.get(index), then = after.getKey().get(index);
 				movements.add(new Movement(leaves.get(index), now[0], now[1], then[0], then[1], direct.contains(leaves.get(index))));
 			}
-			return List.copyOf(movements);
+			return new Outcome(List.copyOf(movements), after.getValue());
 		});
+	}
+
+	/**
+	 * The chain and buffers that applying this proposal fixes. The analysis of the proposal itself reads the schedule
+	 * before leveling, so it misses tasks that only join the chain once their predecessors have moved. Nothing is
+	 * changed. Throws when the proposal is stale.
+	 */
+	public Analysis appliedAnalysis(Project project, Proposal proposal) {
+		Objects.requireNonNull(proposal);
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (proposal.consumed) throw new StaleProposalException();
+			assertProposalCurrent(project, proposal);
+			return onProposedSchedule(project, proposal, () -> appliedValues(project, proposal));
+		});
+	}
+
+	private static <T> T onProposedSchedule(Project project, Proposal proposal, java.util.function.Supplier<T> read) {
+		var plan = proposal.analysis.levelingPlan();
+		return !plan.hasChanges() ? read.get() : com.microproject.model.task.ScheduleTrial.evaluate(project,
+			() -> plan.apply((EditSupport) null), read);
+	}
+
+	/** The same analysis apply takes the baseline from; a freshly fixed baseline has consumed none of its buffers. */
+	private Analysis appliedValues(Project project, Proposal proposal) {
+		Analysis value = analyze(project, proposal.analysis.levelingPlan(), proposal.settings, proposal.resources);
+		Map<Long, Buffer> feeding = LinkedHashMap.newLinkedHashMap(value.feedingBufferMillis().size());
+		value.feedingBufferMillis().forEach((id, planned) -> feeding.put(id, buffer(planned, 0L, BufferKind.FEEDING)));
+		return new Analysis(value.levelingPlan(), value.criticalTaskIds(), value.projectBufferMillis(),
+			value.feedingBufferMillis(), buffer(value.projectBufferMillis(), 0L), feeding, value.resourcePredecessors(),
+			value.graphEdges(), value.resourceBuffers());
 	}
 
 	/** Whether the displayed proposal still describes the document; a proposal is applied at most once. */

@@ -82,7 +82,7 @@ final class CcpmShorteningSection {
 		mode.getAccessibleContext().setAccessibleName(modeLabel.getText());
 		for (java.awt.Component component : new java.awt.Component[] { modeLabel, mode, uniformLabel, uniform,
 				shareLabel, share }) fields.add(component);
-		row = CcpmLevelingPanel.oneRow(fields);
+		row = com.microproject.ui.util.ToolbarRow.wrap(fields);
 
 		toggle.addActionListener(event -> {
 			row.setVisible(toggle.isSelected());

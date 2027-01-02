@@ -31,6 +31,7 @@ import java.awt.Component;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import javax.imageio.ImageIO;
 import javax.swing.JScrollBar;
@@ -43,8 +44,11 @@ import javax.swing.JToolTip;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.exchange.MpoFileImporter;
+import com.microproject.i18n.Messages;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
@@ -173,6 +177,74 @@ class TeamPlannerDialogGuiAcceptanceTest {
 					com.microproject.ui.privacy.PrivacyDisplayMode.toggle(owner);
 				frame.dispose();
 			});
+		}
+	}
+
+	/** The side panes carry the words of the ribbon check boxes that show them, never a bundle key (#4228). */
+	@ParameterizedTest
+	@CsvSource({"en-US,Unassigned Tasks,Unscheduled Tasks", "ja-JP,未割り当てのタスク,スケジュール未設定のタスク",
+		"de-DE,Nicht zugeordnete Vorgänge,Nicht geplante Vorgänge"})
+	void sidePaneTitlesFollowTheDisplayLanguage(String language, String unassigned, String unscheduled) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Locale original = Locale.getDefault(), display = Locale.getDefault(Locale.Category.DISPLAY),
+			format = Locale.getDefault(Locale.Category.FORMAT);
+		Project project = newProject("side-pane-titles");
+		NormalTask task = task(project, "Ordinary task");
+		project.recalculate();
+		project.getUndoController().clear();
+		project.setDirty(false);
+		project.setGroupDirty(false);
+		long start = task.getStart(), finish = task.getEnd();
+		javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Team Planner side panes"));
+		try {
+			Locale.setDefault(Locale.forLanguageTag(language));
+			Messages.reset();
+			javax.swing.JPanel panel = onEdt(() -> {
+				var view = TeamPlannerDialogBox.createEmbeddedPanel(frame, project, frame::dispose);
+				var planner = (TeamPlannerDialogBox) view.getClientProperty(TeamPlannerDialogBox.DIALOG_PROPERTY);
+				planner.getSettings().setShowUnassigned(true);
+				planner.getSettings().setShowUnscheduled(true);
+				planner.settingsChanged();
+				frame.setContentPane(view);
+				frame.setSize(1000, 500);
+				frame.setVisible(true);
+				return view;
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(panel::isShowing), "the embedded planner did not show");
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.waitForIdle();
+			var titles = new java.util.ArrayList<String>();
+			var names = new java.util.ArrayList<String>();
+			SwingUtilities.invokeAndWait(() -> sidePaneTexts(panel, titles, names));
+			Path evidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"), "issue-4228");
+			Files.createDirectories(evidence);
+			ImageIO.write(robot.createScreenCapture(screenBounds(panel)), "png",
+				evidence.resolve("side-panes-" + language + ".png").toFile());
+			assertEquals(java.util.List.of(unassigned, unscheduled), titles);
+			assertEquals(titles, names, "a screen reader reads the title of the pane");
+			assertEquals(unassigned, com.microproject.ui.menu.MenuManager.getMenuString("RibbonTeamPlannerUnassigned.text").trim());
+			assertEquals(unscheduled, com.microproject.ui.menu.MenuManager.getMenuString("RibbonTeamPlannerUnscheduled.text").trim());
+			assertEquals(start, task.getStart());
+			assertEquals(finish, task.getEnd());
+			assertFalse(project.getUndoController().canUndo());
+			assertFalse(project.needsSaving());
+		} finally {
+			SwingUtilities.invokeAndWait(frame::dispose);
+			Locale.setDefault(original);
+			Locale.setDefault(Locale.Category.DISPLAY, display);
+			Locale.setDefault(Locale.Category.FORMAT, format);
+			Messages.reset();
+		}
+	}
+
+	private static void sidePaneTexts(java.awt.Container parent, java.util.List<String> titles, java.util.List<String> names) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JPanel pane && pane.isShowing()
+					&& pane.getBorder() instanceof javax.swing.border.TitledBorder border)
+				titles.add(border.getTitle());
+			if (child instanceof javax.swing.JList<?> list && list.isShowing())
+				names.add(list.getAccessibleContext().getAccessibleName());
+			if (child instanceof java.awt.Container nested) sidePaneTexts(nested, titles, names);
 		}
 	}
 

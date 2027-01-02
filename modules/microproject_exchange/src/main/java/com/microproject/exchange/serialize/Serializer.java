@@ -869,8 +869,7 @@ public class Serializer {
     								logger.log(Level.FINE, "==== no cached start found {0}", task.getName());
 
     							} else {
-    								task.setActualStart(assignment.getCachedStart().getTime());
-    								task.setActualFinish(assignment.getCachedEnd().getTime());
+									applyCachedProgress(task, assignment.getCachedStart().getTime(), assignment.getCachedEnd().getTime());
     							}
     						}
     						assignment.setCachedStart(assignmentData.getCachedStart());
@@ -1419,6 +1418,16 @@ public class Serializer {
     			buildTaskDataHierarchy(taskData.getUniqueId(), prefix+"\t", taskMap, b);
     	}
     }
+
+	/**
+	 * The cached dates of an assignment kept without its own data become the progress of its task. With several
+	 * such assignments the latest finish stands, whatever their order.
+	 */
+	static void applyCachedProgress(Task task, long start, long finish) {
+		task.setActualStart(start);
+		if (finish > task.getActualFinish())
+			task.setActualFinish(finish);
+	}
 
     private static List<ResourceData> sortResourcesByChildPosition(Collection<ResourceData> resources) {
     	List<ResourceData> sortedResources = new ArrayList<>(resources);
