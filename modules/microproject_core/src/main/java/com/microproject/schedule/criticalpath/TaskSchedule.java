@@ -798,11 +798,16 @@ public final class TaskSchedule implements Cloneable {
 	 * point or another task's calendar. Preserve hard authored upper limits.
 	 */
 	private long normalizeIndependentProjectStart(CalculationContext context, long begin) {
-		if (begin != context.boundary || task == context.sentinel || !task.isNormal()
+		if (begin != context.boundary || task == context.sentinel || !(task instanceof NormalTask normal) || !task.isNormal()
 				|| task.isWbsParent() || task.isManuallyScheduled() || task.isInactiveTask()
 				|| task.isExternal() || task.isInSubproject() || task.isSubproject()
 				|| task.isMilestone() || task.getPercentComplete() != 0D)
 			return begin;
+		// The current task model can strip elapsed bits from its raw duration
+		// during editing, while retaining the authored duration unit. Until
+		// elapsed scheduling has its own complete contract (#4316), this
+		// working-time policy must not reinterpret that entered unit.
+		if (Duration.isElapsed(Duration.setAsTimeUnit(0L, normal.getDurationDisplayUnit()))) return begin;
 		ConstraintType.Kind kind = task.getConstraintTypeKind();
 		if (kind != ConstraintType.Kind.ASAP && kind != ConstraintType.Kind.SNLT && kind != ConstraintType.Kind.FNLT)
 			return begin;
