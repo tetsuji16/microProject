@@ -148,7 +148,7 @@ class GanttCommandLifetimeTest {
     }
 
     @Test
-    void zoomButtonsFollowTheActualGanttUsageAndNoDocumentStates() throws Exception {
+    void zoomButtonsFollowTheActualGanttAndUpperLowerUsageStates() throws Exception {
         try (var fixture = new HeadlessDocumentFixture("Task")) {
             HeadlessDocumentFixture.onEdt(() -> {
                 var manager = fixture.manager;
@@ -177,28 +177,11 @@ class GanttCommandLifetimeTest {
                 manager.setZoomButtons();
                 assertSame(chart, manager.getActiveGanttView());
                 assertTrue(enabled(manager, ACTION_SCROLL_TO_TODAY));
-                fixture.project.markSaved();
-                manager.closeProject(fixture.project);
-            });
-            com.microproject.ui.testsupport.TestAwait.awaitTrue(() -> {
-                var closed = new java.util.concurrent.atomic.AtomicBoolean();
-                try {
-                    HeadlessDocumentFixture.onEdt(() -> closed.set(fixture.manager.getCurrentFrame() == null
-                        && !com.microproject.model.task.ProjectFactory.getInstance().isProjectClosing(fixture.project.getUniqueId())));
-                } catch (Exception failure) {
-                    throw new AssertionError(failure);
-                }
-                return closed.get();
-            }, java.time.Duration.ofSeconds(20), "the document to close");
-            HeadlessDocumentFixture.onEdt(() -> {
-                assertZoomUnavailable(fixture.manager);
-                assertNull(fixture.manager.getActiveGanttView());
-                assertNull(new RibbonDropDownLists(fixture.manager).currentValue(GraphicManager.RIBBON_TIMESCALE_ID));
             });
         }
     }
 
-    private static void assertZoomUnavailable(GraphicManager manager) {
+    static void assertZoomUnavailable(GraphicManager manager) {
         manager.setZoomButtons();
         for (String action : java.util.List.of(ACTION_ZOOM_IN, ACTION_ZOOM_OUT, ACTION_ZOOM_SELECTED_TASKS,
                 ACTION_ZOOM_ENTIRE_PROJECT, ACTION_SCROLL_TO_TODAY, ACTION_FOLLOW_SELECTED_TASK))
