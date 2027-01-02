@@ -2357,9 +2357,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		ImportedAggregateWork aggregate = recordedTotals();
 		return aggregate == null ? detail.getActualFinish() : aggregate.actualFinish() == null ? 0L : aggregate.actualFinish();
 	}
+	/** A recorded task start also bounds an unstarted assignment on the usage sheet. */
+	public long actualStartForFinishEntry() {
+		long actual = getActualStart();
+		return actual != 0L || getTask() == null ? actual : getTask().getActualStart();
+	}
+
+	/** Finishing nonzero work needs a positive working span on this assignment's own calendar. */
+	public boolean refusesActualFinish(long finish, long start) {
+		return finish > 0L && start != 0L && getDurationMillis() > 0L
+			&& (finish <= start || getEffectiveWorkCalendar().compare(finish, start, false) <= 0L);
+	}
+
 	public void setActualFinish(long actualFinish) {
 		requireKnownWorkDistribution();
-		newDetail().setActualFinish(actualFinish);
+		if (!refusesActualFinish(actualFinish, actualStartForFinishEntry()))
+			newDetail().setActualFinish(actualFinish);
 	}
 	public long getResume() {
 		return detail.getResume();

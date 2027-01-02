@@ -836,25 +836,28 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	private void refuseUnrecordableActualFinish(Object target, Object value, FieldContext context) throws FieldParseException {
-		if ("Field.actualFinish".equals(id) && !FieldContext.isForceValue(context)
-				&& target instanceof com.microproject.model.task.Task task && value instanceof Long finish) {
-			long start = pairedActualStart(task, context);
-			if (task.refusesActualFinish(finish, start))
+		if (!"Field.actualFinish".equals(id) || FieldContext.isForceValue(context) || !(value instanceof Long finish))
+			return;
+		if (target instanceof com.microproject.model.task.Task task) {
+			if (task.refusesActualFinish(finish, pairedActualStart(task, task.getActualStart(), context)))
 				throw new FieldParseException(Messages.getString("Message.invalidDate"));
+		} else if (target instanceof com.microproject.model.assignment.Assignment assignment
+				&& assignment.refusesActualFinish(finish, pairedActualStart(assignment, assignment.actualStartForFinishEntry(), context))) {
+			throw new FieldParseException(Messages.getString("Message.assignmentFinishNotAfterStart"));
 		}
 	}
 
-	/** The actual start the task will have when the finish is written. */
-	private static long pairedActualStart(com.microproject.model.task.Task task, FieldContext context) throws FieldParseException {
+	/** The destination row's actual start when a paired start/finish entry is applied. */
+	private static long pairedActualStart(com.microproject.schedule.Schedule row, long current, FieldContext context) throws FieldParseException {
 		Object entered = context == null ? null : context.getPairedActualStart();
 		if (entered == null)
-			return task.getActualStart();
+			return current;
 		Field field = Configuration.getFieldFromId("Field.actualStart");
 		Object value = field.parseInput(null, entered, context);
 		if (field.hasExternalType())
 			value = FieldConverter.convert(value, field.internalType, context);
 		return value instanceof Long instant && instant != 0L
-			? task.getEffectiveWorkCalendar().adjustInsideCalendar(instant, false) : task.getActualStart();
+			? row.getEffectiveWorkCalendar().adjustInsideCalendar(instant, false) : current;
 	}
 
 	/** An actual finish is never removed by emptying it; say how the task is reopened instead. */

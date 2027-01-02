@@ -88,6 +88,49 @@ class ActualFinishCorrectionTest {
 		assertRefused(task, at("2030-03-28T17:00:00Z"));
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+	void rejectedAssignmentFinishLeavesTaskPeersAndHistoryIntact(int resources) throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("assignment-finish", undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = at("2030-04-01T08:00:00Z");
+		project.setStartDate(start);
+		var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(2L * 8L * 3_600_000L);
+		task.setEffortDriven(false);
+		project.recalculate();
+		for (int i = 0; i < resources; i++)
+			com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, pool.newResourceInstance(), 1D, 0L, this, true);
+		task.setActualStart(start);
+		project.recalculate();
+		var assignments = new java.util.ArrayList<com.microproject.model.assignment.Assignment>();
+		for (Object row : task.getAssignments())
+			assignments.add((com.microproject.model.assignment.Assignment) row);
+		assertEquals(resources, assignments.size());
+		var first = assignments.getFirst();
+		var field = Configuration.getFieldFromId("Field.actualFinish");
+		var context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		var before = state(task);
+		var work = assignments.stream().map(a -> a.getWork(null)).toList();
+		var durations = assignments.stream().map(a -> a.getDurationMillis()).toList();
+		var history = java.util.List.copyOf(undo.getEditNames());
+		for (long finish : new long[] {start, start - 86_400_000L}) {
+			var entered = new Date(finish);
+			assertThrows(FieldParseException.class, () -> field.validateValue(first, entered, context));
+			assertThrows(FieldParseException.class, () -> field.setValue(first, this, entered, context));
+			first.setActualFinish(finish);
+			assertEquals(before, state(task));
+			assertEquals(work, assignments.stream().map(a -> a.getWork(null)).toList());
+			assertEquals(durations, assignments.stream().map(a -> a.getDurationMillis()).toList());
+			assertEquals(history, undo.getEditNames());
+		}
+	}
+
 	private void assertRefused(NormalTask task, long finish) {
 		var before = state(task);
 		var field = Configuration.getFieldFromId("Field.actualFinish");
