@@ -241,7 +241,7 @@ class CriticalChainReplayTest {
 		assertEquals(100D, point.progressPercent());
 	}
 
-	private static PlanGenerations.Plan plan(long[] durations, int[] chain, long buffer) {
+	static PlanGenerations.Plan plan(long[] durations, int[] chain, long buffer) {
 		WorkingCalendar calendar = calendar();
 		Map<Long, PlanGenerations.Activity> activities = new LinkedHashMap<>();
 		List<Long> ids = new ArrayList<>();
@@ -271,7 +271,7 @@ class CriticalChainReplayTest {
 			FrozenCalendar.capture(calendar), links, resourcePredecessors);
 	}
 
-	private static PlanGenerations.Actual actual(long start, long finish) {
+	static PlanGenerations.Actual actual(long start, long finish) {
 		return new PlanGenerations.Actual(start, finish);
 	}
 
