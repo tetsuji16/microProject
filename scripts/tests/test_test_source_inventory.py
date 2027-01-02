@@ -184,6 +184,34 @@ class TestSourceInventoryTest(unittest.TestCase):
 			self.assertEqual(["real", "explicitQualified", "later"], [c["method"] for c in row["contracts"]])
 			self.assertEqual(3, row["junit_annotations"])
 
+	def test_jqwik_inherited_annotation_requires_unambiguous_qualification(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/p"
+			source.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			path = source / "Inheritance.java"
+			fixture = """package p;
+import net.jqwik.api.Property;
+class Parent { @interface Property {} }
+class Child extends Parent { @Property void custom() {} }
+class Real { @Property void real() {} }
+class Genuine extends Base { @Property void uncertain() {} }
+class Nested extends Base { class Inside { @Property void uncertainNested() {} } }
+class Qualified extends Base { @net.jqwik.api.Property void explicit() {} }
+"""
+			path.write_text(fixture, encoding="utf-8")
+			report = inventory.build_inventory(root)
+			row = report["sources"][0]
+			self.assertEqual(["real", "explicit"], [c["method"] for c in row["contracts"]])
+			self.assertEqual([{"line": line, "annotation": "Property"} for line in (4, 6, 7)], row["jqwik_ambiguities"])
+			self.assertEqual([row["path"]], report["missing_or_ambiguous_contracts"])
+			command = [sys.executable, str(REPO_ROOT / "scripts/test_source_inventory.py"), "--repo", str(root), "--check"]
+			self.assertEqual(1, subprocess.run(command, capture_output=True).returncode)
+			path.write_text(fixture.replace("@Property void custom", "@Parent.Property void custom")
+				.replace("@Property void uncertain", "@net.jqwik.api.Property void uncertain"), encoding="utf-8")
+			self.assertEqual(0, subprocess.run(command, capture_output=True).returncode)
+
 	def test_ribbon_selector_count_stays_jupiter_only(self):
 		self.assertEqual([], inventory.TEST_ANNOTATION.findall(
 			"import net.jqwik.api.*; @Property void a() {} @net.jqwik.api.Example void b() {}"))
