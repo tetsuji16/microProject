@@ -41,6 +41,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
+import com.microproject.ui.testsupport.GuiTimeoutDiagnostics;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
@@ -1081,12 +1082,12 @@ class CellInputGuiAcceptanceTest {
 	private static void awaitSaveIdle(GuiProjectWindow app) throws Exception {
 		GuiAcceptanceSupport.await(() -> !app.manager().getJobQueue().hasExecutingJobs()
 			&& onEdtUnchecked(() -> !app.manager().getJobQueue().hasExecutingJobs()),
-			"save and document callbacks did not finish");
+			"save and document callbacks did not finish", () -> GuiTimeoutDiagnostics.describe(app.manager().getJobQueue()));
 	}
 
 	private static void awaitSaved(GuiProjectWindow app, Project project, Path file) throws Exception {
 		GuiAcceptanceSupport.await(() -> Files.isRegularFile(file) && onEdtUnchecked(() -> !project.needsSaving()),
-			"save did not write and confirm the document");
+			"save did not write and confirm the document", () -> GuiTimeoutDiagnostics.describe(app.manager().getJobQueue()));
 		awaitSaveIdle(app);
 	}
 

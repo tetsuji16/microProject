@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.lang.reflect.Field;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.dependency.Dependency;
@@ -76,6 +78,77 @@ class MpoTransactionBoundaryTest {
 		} finally {
 			Files.deleteIfExists(target);
 			Files.deleteIfExists(target.resolveSibling(target.getFileName() + ".lock"));
+		}
+	}
+
+	/** Windows can refuse to replace a file while another program reads it, and that is usually a moment (#4140). */
+	@Test
+	void aBriefRefusalToReplaceTheDocumentDoesNotFailTheSave(@TempDir Path folder) throws Exception {
+		Project project = loadSample();
+		Path target = folder.resolve("busy.mpo");
+		export(new MpoFileImporter(), project, target);
+		((Task) project.getTaskOutlineIterator().next()).setName("Edited");
+		int[] moves = new int[1];
+		export(new MpoFileImporter() {
+			@Override protected void moveTemporary(Path temporary, Path destination) throws IOException {
+				if (++moves[0] <= 2) throw new AccessDeniedException(destination.toString());
+				super.moveTemporary(temporary, destination);
+			}
+		}, project, target);
+		assertEquals(3, moves[0]);
+		assertSavedName("Edited", target);
+	}
+
+	/** The same with a real reader; whether the system refuses the first move then is up to the platform. */
+	@Test
+	void aReaderThatHasTheDocumentOpenForAMomentDoesNotFailTheSave(@TempDir Path folder) throws Exception {
+		Project project = loadSample();
+		Path target = folder.resolve("read.mpo");
+		export(new MpoFileImporter(), project, target);
+		((Task) project.getTaskOutlineIterator().next()).setName("Edited");
+		int[] moves = new int[1];
+		export(new MpoFileImporter() {
+			@Override protected void moveTemporary(Path temporary, Path destination) throws IOException {
+				if (moves[0]++ > 0) {
+					super.moveTemporary(temporary, destination);
+					return;
+				}
+				try (var reader = Files.newByteChannel(destination)) {
+					super.moveTemporary(temporary, destination);
+				}
+			}
+		}, project, target);
+		assertSavedName("Edited", target);
+	}
+
+	@Test
+	void aLastingRefusalKeepsTheDocumentAndReportsTheRefusal(@TempDir Path folder) throws Exception {
+		Project project = loadSample();
+		Path target = folder.resolve("denied.mpo");
+		export(new MpoFileImporter(), project, target);
+		byte[] before = Files.readAllBytes(target);
+		((Task) project.getTaskOutlineIterator().next()).setName("Edited");
+		var denied = new MpoFileImporter() {
+			@Override protected void moveTemporary(Path temporary, Path destination) throws IOException {
+				throw new AccessDeniedException(destination.toString());
+			}
+		};
+		assertThrows(AccessDeniedException.class, () -> export(denied, project, target));
+		assertArrayEquals(before, Files.readAllBytes(target));
+		try (var files = Files.list(folder)) {
+			assertEquals(List.of(), files.filter(file -> file.toString().endsWith(".tmp")).toList(), "a staged archive was left");
+		}
+	}
+
+	private static void export(MpoFileImporter writer, Project project, Path target) throws Exception {
+		writer.setFileName(target.toString());
+		writer.setProject(project);
+		writer.exportFile();
+	}
+
+	private static void assertSavedName(String expected, Path target) throws Exception {
+		try (var in = Files.newInputStream(target)) {
+			assertEquals(expected, ((Task) new MpoFileImporter().loadProject(in).getTaskOutlineIterator().next()).getName());
 		}
 	}
 

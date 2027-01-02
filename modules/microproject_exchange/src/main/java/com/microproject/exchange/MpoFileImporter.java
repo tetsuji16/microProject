@@ -866,8 +866,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
 			} else {
 				reserveReplacement(captured, resolutionGeneration);
-				project.requireLastGoodFileKept(target);
-				moveTemporary(temporary.toPath(), target.toPath());
+				replaceWhenReadersAreDone(temporary.toPath(), target);
 			}
 			moved = true;
 		} finally {
@@ -1223,6 +1222,30 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	/** Test seam for proving that a failed atomic replacement is non-destructive. */
 	protected File createTemporaryFile(File target) throws IOException {
 		return File.createTempFile(target.getName() + ".", ".tmp", target.getAbsoluteFile().getParentFile());
+	}
+
+	/**
+	 * Windows can refuse to replace a file while another program reads it, such as a virus scanner, a sync client or an
+	 * indexer that looks at the document just saved (#2578, #4140). Such a reader is gone in a moment, so the save waits
+	 * for it up to a second. Only the move is repeated, with the same staged archive and under the same export lock.
+	 */
+	private void replaceWhenReadersAreDone(Path temporary, File target) throws IOException {
+		long deadline = System.nanoTime() + java.time.Duration.ofSeconds(1).toNanos();
+		while (true) {
+			project.requireLastGoodFileKept(target);
+			try {
+				moveTemporary(temporary, target.toPath());
+				return;
+			} catch (java.nio.file.AccessDeniedException refused) {
+				if (System.nanoTime() >= deadline) throw refused;
+				try {
+					Thread.sleep(50L);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw refused;
+				}
+			}
+		}
 	}
 
 	/** Replaces the destination only after the complete archive has been written. */
