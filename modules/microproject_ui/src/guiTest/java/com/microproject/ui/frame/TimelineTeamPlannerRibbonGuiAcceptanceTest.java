@@ -621,6 +621,20 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		org.junit.jupiter.api.Assertions.assertEquals(ganttScale,
 			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()));
 
+		// Retain a physical menu item's already-generated callback before switching back.
+		// Pick a legal Gantt index distinct from its current value; a stale unbound
+		// callback would really move the Gantt, rather than harmlessly hit a zoom limit.
+		int staleIndex = ganttScale == 3 ? 4 : 3;
+		org.junit.jupiter.api.Assertions.assertTrue(staleIndex < onEdt(ganttView::getScaleCount));
+		var staleUnit = com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.at(staleIndex);
+		String staleLabel = TimescaleCommands.teamPlannerTimescaleLabel(staleUnit);
+		click(robot, screenBounds(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTimescaleGallery")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ribbonPopupItem(staleLabel) != null), "the old planner popup item was not rendered");
+		javax.swing.JMenuItem retainedChoice = onEdt(() -> ribbonPopupItem(staleLabel));
+		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !retainedChoice.isShowing()), "planner popup did not close");
+
 		DocumentFrame document = onEdt(manager::getCurrentFrame);
 		int taskCount = onEdt(() -> project.getTasks().size());
 		boolean canUndo = onEdt(() -> project.getUndoController().canUndo());
@@ -635,6 +649,24 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		org.junit.jupiter.api.Assertions.assertEquals(ganttScale,
 			onEdt(() -> manager.getCurrentFrame().getGanttView().getScale()),
 			"returning to the Gantt chart must keep its timescale");
+
+		onEdt(() -> { retainedChoice.doClick(0); return null; });
+		org.junit.jupiter.api.Assertions.assertEquals(ganttScale, onEdt(ganttView::getScale),
+			"an old Team Planner popup choice cannot alter the Gantt chart");
+		org.junit.jupiter.api.Assertions.assertEquals(start, onEdt(planner::getTimescale),
+			"an inactive Planner cannot accept its old popup choice");
+		onEdt(() -> { manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TEAM_PLANNER).actionPerformed(
+			new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "TeamPlanner")); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTeamPlannerDialog() == planner),
+			"the same Planner owner did not reopen");
+		click(robot, screenBounds(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTimescaleGallery")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ribbonPopupItem(staleLabel) != null), "new planner popup was not rendered");
+		click(robot, screenBounds(onEdt(() -> ribbonPopupItem(staleLabel))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getTimescale() == staleUnit),
+			"new popup must apply the scale to its live Planner owner");
+		org.junit.jupiter.api.Assertions.assertEquals(ganttScale, onEdt(ganttView::getScale));
+		org.junit.jupiter.api.Assertions.assertEquals(taskCount, onEdt(() -> project.getTasks().size()));
+		org.junit.jupiter.api.Assertions.assertEquals(canUndo, onEdt(() -> project.getUndoController().canUndo()));
 	}
 
 	/** The visible item of the currently open ribbon popup with the given text, or null. */

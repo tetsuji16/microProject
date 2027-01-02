@@ -67,7 +67,7 @@ final class TimescaleCommands {
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
 			if (manager.isDocumentActive()) {
-				BaseView activeView = manager.getCurrentFrame().getActiveTopView();
+				BaseView activeView = manager.getCurrentFrame().activeCommandTopView();
 				if (activeView instanceof UsageDetailView usageView && usageView.canZoomToSelectedTasks())
 					usageView.zoomToSelectedTasks();
 				else if (activeView instanceof GanttView ganttView && ganttView.canZoomToSelectedTasks())
@@ -82,7 +82,7 @@ final class TimescaleCommands {
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
 			if (manager.isDocumentActive()) {
-				BaseView activeView = manager.getCurrentFrame().getActiveTopView();
+				BaseView activeView = manager.getCurrentFrame().activeCommandTopView();
 				if (activeView instanceof UsageDetailView usageView && usageView.canZoomToProject())
 					usageView.zoomToProject();
 				else if (activeView instanceof GanttView ganttView && ganttView.canZoomToProject())
@@ -100,7 +100,7 @@ final class TimescaleCommands {
 			GlobalPreferences prefs = manager.getPreferences();
 			prefs.setFollowSelectedTask(!prefs.isFollowSelectedTask());
 			if (prefs.isFollowSelectedTask() && manager.isDocumentActive()
-					&& manager.getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
+					&& manager.getCurrentFrame().activeCommandTopView() instanceof GanttView ganttView)
 				ganttView.startFollowingSelectedTask();
 			manager.setZoomButtons();
 		}
@@ -110,7 +110,7 @@ final class TimescaleCommands {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
-			if (manager.isDocumentActive() && manager.getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
+			if (manager.isDocumentActive() && manager.getCurrentFrame().activeCommandTopView() instanceof GanttView ganttView)
 				ganttView.scrollToToday();
 		}
 	}
@@ -162,10 +162,17 @@ final class TimescaleCommands {
 		String[] labels = DocumentStatusBar.formatScaleChoices(menu.getString("RibbonTimescale.text"),
 			scaleCount, ganttView::getTimeScale);
 		int selectedIndex = chooseTimescaleIndex(labels, ganttView.getScale());
-		if (selectedIndex >= 0) {
-			ganttView.setScale(selectedIndex);
-			manager.setZoomButtons();
-		}
+		chooseGanttScale(ganttView, selectedIndex);
+	}
+
+	/** A chooser retains the exact chart it opened for. Never apply an old choice to a retired or different chart. */
+	boolean chooseGanttScale(GanttView owner, int index) {
+		if (owner == null || manager.getActiveGanttView() != owner || index < 0 || index >= owner.getScaleCount())
+			return false;
+		manager.setMeAsLastGraphicManager();
+		owner.setScale(index);
+		manager.setZoomButtons();
+		return true;
 	}
 
 	/**
@@ -174,7 +181,7 @@ final class TimescaleCommands {
 	 */
 	private void showTeamPlannerTimescaleChooser(com.microproject.ui.dialog.TeamPlannerDialogBox planner) {
 		int selectedIndex = chooseTimescaleIndex(teamPlannerTimescaleLabels(), planner.getTimescale().ordinal());
-		if (chooseTeamPlannerTimescale(planner, selectedIndex))
+		if (manager.getActiveTeamPlannerDialog() == planner && chooseTeamPlannerTimescale(planner, selectedIndex))
 			manager.setZoomButtons();
 	}
 
