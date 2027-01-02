@@ -326,15 +326,28 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		}
 		String projectLabel = Messages.getString("Field.project");
 		String workLabel = Messages.getString("Field.work");
-		dataset.addValue(work, workLabel, projectLabel);
-		dataset.addValue(actualWork, Messages.getString("Field.actualWork"), projectLabel);
-		dataset.addValue(remainingWork, Messages.getString("Field.remainingWork"), projectLabel);
+		dataset.addValue(work, "Field.work", projectLabel);
+		dataset.addValue(actualWork, "Field.actualWork", projectLabel);
+		dataset.addValue(remainingWork, "Field.remainingWork", projectLabel);
 		String hoursLabel = com.microproject.datatype.DurationFormat.formatTypeUnit(
 			com.microproject.datatype.TimeUnit.HOURS, false, false, false, false, 2);
 		if (!hoursLabel.isEmpty())
 			hoursLabel = hoursLabel.substring(0, 1).toUpperCase(java.util.Locale.getDefault()) + hoursLabel.substring(1);
-		return ChartHelper.useUiFont(ChartFactory.createBarChart(workLabel, "", hoursLabel, dataset,
-			PlotOrientation.VERTICAL, true, true, false));
+		var labels = java.util.Map.of("Field.work", workLabel,
+			"Field.actualWork", Messages.getString("Field.actualWork"),
+			"Field.remainingWork", Messages.getString("Field.remainingWork"));
+		JFreeChart chart = ChartFactory.createBarChart(workLabel, "", hoursLabel, dataset,
+			PlotOrientation.VERTICAL, true, true, false);
+		var renderer = (org.jfree.chart.renderer.category.AbstractCategoryItemRenderer) chart.getCategoryPlot().getRenderer();
+		renderer.setLegendItemLabelGenerator((values, row) -> labels.get(values.getRowKey(row)));
+		renderer.setDefaultToolTipGenerator(new org.jfree.chart.labels.StandardCategoryToolTipGenerator() {
+			@Override protected Object[] createItemArray(org.jfree.data.category.CategoryDataset values, int row, int column) {
+				Object[] items = super.createItemArray(values, row, column);
+				items[0] = labels.get(values.getRowKey(row));
+				return items;
+			}
+		});
+		return ChartHelper.useUiFont(chart);
 	}
 
 

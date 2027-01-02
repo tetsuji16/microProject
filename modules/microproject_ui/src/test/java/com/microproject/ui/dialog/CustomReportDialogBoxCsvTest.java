@@ -218,9 +218,9 @@ class CustomReportDialogBoxCsvTest {
 	void chartTemplateBuildsTheMicrosoftProjectWorkSeries() {
 		CategoryDataset dataset = CustomReportDialogBox.createWorkChart(List.of()).getCategoryPlot().getDataset();
 		assertEquals(3, dataset.getRowCount());
-		assertEquals(com.microproject.i18n.Messages.getString("Field.work"), dataset.getRowKey(0));
-		assertEquals(com.microproject.i18n.Messages.getString("Field.actualWork"), dataset.getRowKey(1));
-		assertEquals(com.microproject.i18n.Messages.getString("Field.remainingWork"), dataset.getRowKey(2));
+		assertEquals("Field.work", dataset.getRowKey(0));
+		assertEquals("Field.actualWork", dataset.getRowKey(1));
+		assertEquals("Field.remainingWork", dataset.getRowKey(2));
 		assertEquals(0D, dataset.getValue(0, 0).doubleValue());
 		assertEquals(0D, dataset.getValue(1, 0).doubleValue());
 		assertEquals(0D, dataset.getValue(2, 0).doubleValue());
@@ -248,11 +248,32 @@ class CustomReportDialogBoxCsvTest {
 		assertEquals(12D, aggregation.summaryOwnFixedCost(), 0.001D);
 		assertEquals(36D, aggregation.summaryOwnFixedCost() + aggregation.tasks().stream()
 			.mapToDouble(task -> ((NormalTask) task).getCost(null)).sum(), 0.001D);
-		var dataset = CustomReportDialogBox.createWorkChart(List.of(summary, nested, first, second))
-			.getCategoryPlot().getDataset();
-		assertEquals(12D, dataset.getValue(0, 0).doubleValue(), 0.000001D);
-		assertEquals(3D, dataset.getValue(1, 0).doubleValue(), 0.000001D);
-		assertEquals(9D, dataset.getValue(2, 0).doubleValue(), 0.000001D);
+		var previous = java.util.Locale.getDefault();
+		try {
+			for (String tag : List.of("en", "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja", "kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh-CN", "zh-TW")) {
+				java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag));
+				com.microproject.i18n.Messages.reset();
+				var plot = CustomReportDialogBox.createWorkChart(List.of(summary, nested, first, second)).getCategoryPlot();
+				var dataset = plot.getDataset();
+				assertEquals(List.of("Field.work", "Field.actualWork", "Field.remainingWork"), dataset.getRowKeys(), tag);
+				assertEquals(12D, dataset.getValue(0, 0).doubleValue(), 0.000001D, tag);
+				assertEquals(3D, dataset.getValue(1, 0).doubleValue(), 0.000001D, tag);
+				assertEquals(9D, dataset.getValue(2, 0).doubleValue(), 0.000001D, tag);
+				var legend = plot.getLegendItems();
+				assertEquals(3, legend.getItemCount(), tag);
+				var unique = new java.util.HashSet<String>();
+				for (int row = 0; row < 3; row++) {
+					String display = legend.get(row).getLabel();
+					assertTrue(unique.add(display), tag + " duplicate series wording");
+					String tooltip = plot.getRenderer().getDefaultToolTipGenerator().generateToolTip(dataset, row, 0);
+					assertTrue(tooltip.contains(display), tag + ": " + tooltip);
+					assertFalse(tooltip.contains("Field."), tooltip);
+				}
+			}
+		} finally {
+			java.util.Locale.setDefault(previous);
+			com.microproject.i18n.Messages.reset();
+		}
 	}
 
 	@Test

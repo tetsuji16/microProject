@@ -83,7 +83,7 @@ class CustomReportChartFontTest {
 				for (Object entity : info.getEntityCollection().getEntities())
 					if (entity instanceof org.jfree.chart.entity.LegendItemEntity item)
 						legendKeys.add(item.getSeriesKey().toString());
-				assertEquals(labels.subList(1, 4), legendKeys,
+				assertEquals(List.of("Field.work", "Field.actualWork", "Field.remainingWork"), legendKeys,
 					"each translated series must actually have a rendered legend item");
 				if ("de".equals(labels.getFirst())) {
 					// The rotated axis is drawn as vector outlines by JFreeChart, rather
