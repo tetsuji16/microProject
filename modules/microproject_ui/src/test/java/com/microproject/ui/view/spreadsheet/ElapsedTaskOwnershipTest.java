@@ -101,6 +101,30 @@ class ElapsedTaskOwnershipTest {
         } finally { project.dispose(); }
     }
 
+    @ParameterizedTest
+    @CsvSource({"1d,8,9,false","0d,0,0,false","1d?,8,9,true"})
+    void workingZeroAndEstimatedDurationKeepTheirMeaning(String input,int workingHours,int wallHours,boolean estimated) throws Exception {
+        var undo = new DataFactoryUndoController();
+        var project=Project.createProject(ResourcePool.createRourcePool("elapsed-control",undo),undo);
+        project.initialize(false,false);
+        project.setStart(START);
+        project.setStartConstraint(START);
+        var target=(NormalTask)project.createLocalTaskNode(null).getImpl();
+        target.setDuration(8*HOUR);
+        target.setManuallyScheduled(true);
+        target.setManualDates(START,START+9*HOUR);
+        project.recalculate();
+        try {
+            edit(sheet(project),target,input);
+            assertAll(
+                () -> assertEquals(START,target.getStart()),
+                () -> assertEquals(START+wallHours*HOUR,target.getEnd()),
+                () -> assertEquals(workingHours*HOUR,taskDisplayMillis(target)),
+                () -> assertEquals(estimated,target.isEstimated()),
+                () -> assertEquals(workingHours==0,target.isMilestone()));
+        } finally { project.dispose(); }
+    }
+
     @Test
     void genuineManualZeroLaborDoesNotTurnIntoSyntheticWorkAfterElapsedEdit() throws Exception {
         Path source = Path.of("..","microproject_exchange","testdata","mpxj","project2019","task-links-project2019-mpp14.mpp");
