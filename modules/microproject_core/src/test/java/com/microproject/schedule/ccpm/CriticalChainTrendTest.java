@@ -74,8 +74,29 @@ class CriticalChainTrendTest {
 		assertEquals(120D, forecast.ratePercent());
 		assertEquals(DAY, forecast.overrunMillis());
 		assertEquals(5 * DAY, forecast.consumedMillis());
-		assertEquals(4 * DAY, forecast.changeMillis());
+		assertEquals(5 * DAY, forecast.changeMillis(), "the overrun day is consumed as well");
 		assertEquals(100D, forecast.progressPercent());
+	}
+
+	@Test
+	void changesCountTheOverrunDays() {
+		// The first three completions leave the plan 5, then 7, then 5 days late on a 5 day buffer.
+		var longer = CriticalChainReplayTest.plan(
+			new long[]{DAY, DAY, 3 * DAY, DAY, 5 * DAY}, new int[]{0, 1, 2, 3}, 5 * DAY);
+		Map<Long, PlanGenerations.Actual> late = new LinkedHashMap<>();
+		late.put(1L, actual(START, START + 6 * DAY));
+		late.put(2L, actual(START + 6 * DAY, START + 9 * DAY));
+		late.put(3L, actual(START + 9 * DAY, START + 10 * DAY));
+		late.put(4L, actual(0L, 0L));
+		late.put(5L, actual(0L, 0L));
+
+		var points = CriticalChainTrend.build(new PlanGenerations.Archive(longer, late, List.of(), List.of()),
+			false, null, Instant.ofEpochMilli(START), DAY, ZoneOffset.UTC).reconstructed();
+
+		assertEquals(Arrays.asList(100D, 140D, 100D),
+			points.stream().map(CriticalChainTrend.Sample::ratePercent).toList());
+		assertEquals(Arrays.asList(5 * DAY, 2 * DAY, -2 * DAY),
+			points.stream().map(CriticalChainTrend.Sample::changeMillis).toList());
 	}
 
 	@Test

@@ -54,7 +54,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private final Surface surface;
 	private CriticalChainBufferChartPanel bufferChart;
 	private CriticalChainTrendViews trendViews;
-	private java.util.function.Consumer<java.util.List<Long>> taskSelectionListener = ignored -> { };
+	/** Today's project buffer as measured for the shown analysis, or null without one. */
+	private CriticalChainService.Buffer measuredBuffer;
 	private JButton recordObservation;
 	private CriticalChainBufferHistory.Point pendingObservation;
 	private java.util.function.BooleanSupplier measurementCurrent = () -> false;
@@ -134,21 +135,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	public enum Surface { BUFFER_STATUS, NETWORK }
 
 	public static void show(Frame owner, Project project, Surface surface) {
-		show(owner, project, surface, null);
-	}
-
-	/** Also reports the unique ids of the tasks behind a point, bar or row of the plan views. */
-	public static void show(Frame owner, Project project, Surface surface,
-			java.util.function.Consumer<java.util.List<Long>> taskSelectionListener) {
 		if (java.awt.GraphicsEnvironment.isHeadless()) return;
-		var dialog = new CriticalChainStatusDialogBox(owner, project, surface, false);
-		dialog.setTaskSelectionListener(taskSelectionListener);
-		dialog.setVisible(true);
-	}
-
-	public void setTaskSelectionListener(java.util.function.Consumer<java.util.List<Long>> listener) {
-		taskSelectionListener = listener == null ? ignored -> { } : listener;
-		if (trendViews != null) trendViews.setTaskSelectionListener(taskSelectionListener);
+		new CriticalChainStatusDialogBox(owner, project, surface, false).setVisible(true);
 	}
 
 	private CriticalChainStatusDialogBox(Frame owner, Project project, Surface surface, boolean embeddedNetwork) {
@@ -528,7 +516,6 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 				updateObservationNavigation();
 			});
 			trendViews = new CriticalChainTrendViews(project, bufferChart);
-			trendViews.setTaskSelectionListener(taskSelectionListener);
 			// The impact list belongs to the recorded chart; the plan views need its height.
 			trendViews.setTabListener(() -> {
 				if (impact != null) impact.setVisible(showingRecordedChart());
@@ -542,8 +529,16 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		measurementCurrent = () -> false;
 		if (recordObservation != null) recordObservation.setEnabled(pendingObservation != null && !alreadyRecorded(pendingObservation));
 		updateRetractionEnabled();
-		trendViews.reload(measurement == null ? null : measurement.projectBuffer());
+		measuredBuffer = measurement == null ? null : measurement.projectBuffer();
+		reloadViews(null, trendViews, measuredBuffer);
 		return trendViews;
+	}
+
+	/** Shows the current history in the recorded chart, when given, and rereads the plan views. */
+	static void reloadViews(CriticalChainBufferChartPanel recorded, CriticalChainTrendViews plans,
+			CriticalChainService.Buffer buffer) {
+		if (recorded != null) recorded.reloadHistory();
+		if (plans != null) plans.reload(buffer);
 	}
 
 	// A different buffer policy yields a recommendation, not measured consumption.
@@ -581,7 +576,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (!result.changed()) return;
 		pendingObservation = null;
 		recordObservation.setEnabled(false);
-		bufferChart.reloadHistory();
+		reloadViews(bufferChart, trendViews, measuredBuffer);
 		feedback.setText(UsabilityStrings.text("ccpm.observationRecorded"));
 		updateRetractionEnabled();
 	}
@@ -624,7 +619,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			updateRetractionEnabled();
 			return;
 		}
-		bufferChart.reloadHistory();
+		reloadViews(bufferChart, trendViews, measuredBuffer);
 		feedback.setText(MessageFormat.format(UsabilityStrings.text("ccpm.retractSuccess"),
 			reason.getText().trim(), DateTimeFormatter.ISO_INSTANT.format(Instant.now())));
 		updateRetractionEnabled();

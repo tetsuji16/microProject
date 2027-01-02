@@ -19,7 +19,6 @@ import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
@@ -60,9 +59,8 @@ class CcpmTrendGuiAcceptanceTest {
 		boolean dirty = project.needsSaving();
 		boolean undo = project.getUndoController().canUndo();
 
-		List<List<Long>> selections = new CopyOnWriteArrayList<>();
 		SwingUtilities.invokeLater(() -> CriticalChainStatusDialogBox.show(null, project,
-			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, selections::add));
+			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> find("ccpm.trend.tabs") != null), "plan views did not appear");
 		var dialog = onEdt(CcpmTrendGuiAcceptanceTest::dialog);
 		SwingUtilities.invokeAndWait(() -> { dialog.setAlwaysOnTop(true); dialog.toFront(); });
@@ -89,8 +87,9 @@ class CcpmTrendGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> table.getSelectedRow() >= 0), name + " did not select a row");
 			capture(robot, dialog, name);
 		}
-		assertFalse(selections.isEmpty(), "a selected bar must report its tasks");
-		assertFalse(selections.getLast().isEmpty());
+		var bars = (JTable) onEdt(() -> find("ccpm.trend.task.table"));
+		assertFalse(onEdt(() -> bars.getValueAt(bars.getSelectedRow(), 1).toString()).isEmpty(),
+			"a selected bar must name its tasks");
 		assertTrue(onEdt(() -> service.findBaseline(project) != null));
 		assertEquals(revision, project.getMutationState().revision());
 		assertEquals(dirty, project.needsSaving());

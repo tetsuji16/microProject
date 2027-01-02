@@ -17,6 +17,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
+import java.text.MessageFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -56,6 +57,7 @@ final class CriticalChainTrendChart extends JPanel {
 	private final Function<Sample, String> describe;
 	private final Function<Sample, String> label;
 	private final Function<Long, String> days;
+	private final Function<Long, String> amount;
 	private Consumer<Sample> listener = ignored -> { };
 	private CriticalChainTrend trend;
 	private List<CriticalChainTrend.Bucket> buckets = List.of();
@@ -66,13 +68,15 @@ final class CriticalChainTrendChart extends JPanel {
 	 * @param describe all facts of a sample, for the tooltip and assistive technology
 	 * @param label the short row label of a completion group
 	 * @param days a signed number of working days with its unit
+	 * @param amount an unsigned number of working days with its unit
 	 */
 	CriticalChainTrendChart(Mode mode, Function<Sample, String> describe, Function<Sample, String> label,
-			Function<Long, String> days) {
+			Function<Long, String> days, Function<Long, String> amount) {
 		this.mode = mode;
 		this.describe = describe;
 		this.label = label;
 		this.days = days;
+		this.amount = amount;
 		setOpaque(true);
 		setBackground(ThemeColor.of(CriticalChainBufferChartPanel::backgroundColor));
 		setName("ccpm.trend." + mode.name().toLowerCase(java.util.Locale.ROOT));
@@ -262,6 +266,40 @@ final class CriticalChainTrendChart extends JPanel {
 		return result;
 	}
 
+	/** A drawn connection; dashed when it leads to today's forecast. */
+	record Segment(Point from, Point to, boolean forecast) { }
+
+	/** The lines between fever points, broken at a missing measurement, or the dash to the dated forecast. */
+	List<Segment> lines(int width, int height) {
+		List<Segment> result = new ArrayList<>();
+		Map<Sample, Point> marks = marks(width, height);
+		if (mode == Mode.FEVER && trend != null) {
+			Point previous = null;
+			for (Sample sample : trend.samples()) {
+				if (sample.basis() == Basis.OBSERVED || sample.basis() == Basis.RETRACTED) continue;
+				Point point = marks.get(sample);
+				if (previous != null && point != null)
+					result.add(new Segment(previous, point, sample.basis() == Basis.FORECAST));
+				previous = point;
+			}
+		} else if (mode == Mode.DATE && trend != null && marks.containsKey(trend.forecast())
+				&& !trend.reconstructed().isEmpty()) {
+			Sample last = trend.reconstructed().getLast();
+			// Starts at the real completion time, not at the middle of its period, so it never runs
+			// backwards. A forecast dated before the last completion is shown as a mark only.
+			if (value(last) != null && !trend.forecast().time().isBefore(last.time()))
+				result.add(new Segment(new Point(timeX(last.time().toEpochMilli(), width), y(value(last), height)),
+					marks.get(trend.forecast()), true));
+		}
+		return result;
+	}
+
+	/** The overrun written in a completion row, or null without one. */
+	String overrunText(Sample sample) {
+		return sample.overrunMillis() == null || sample.overrunMillis() <= 0L ? null
+			: "! " + MessageFormat.format(CcpmTrendStrings.text("note.overrun"), amount.apply(sample.overrunMillis()));
+	}
+
 	@Override protected void paintComponent(Graphics graphics) {
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {
@@ -333,18 +371,12 @@ final class CriticalChainTrendChart extends JPanel {
 			g.drawString(value + "%", x(value, width) - 10, TOP + plotHeight(height) + 16);
 		}
 		g.drawString(CcpmTrendStrings.text("axis.chain"), LEFT, height - 8);
-		Point previous = null;
-		for (var mark : marks.entrySet()) {
-			Point point = mark.getValue();
-			boolean forecast = mark.getKey().basis() == Basis.FORECAST;
-			if (previous != null) {
-				g.setColor(seriesColor());
-				g.setStroke(forecast ? dashed() : new BasicStroke(2F));
-				g.drawLine(previous.x, previous.y, point.x, point.y);
-			}
-			paintMark(g, mark.getKey(), point);
-			previous = point;
+		g.setColor(seriesColor());
+		for (Segment line : lines(width, height)) {
+			g.setStroke(line.forecast() ? dashed() : new BasicStroke(2F));
+			g.drawLine(line.from().x, line.from().y, line.to().x, line.to().y);
 		}
+		marks.forEach((sample, point) -> paintMark(g, sample, point));
 	}
 
 	private void paintDates(Graphics2D g, Map<Sample, Point> marks) {
@@ -371,16 +403,9 @@ final class CriticalChainTrendChart extends JPanel {
 			g.drawLine(left, level, timeX(midnight(bucket.end().plusDays(1)), width), level);
 			previous = level;
 		}
-		if (trend.forecast() != null && marks.containsKey(trend.forecast())) {
-			Point to = marks.get(trend.forecast());
-			Point from = null;
-			for (var mark : marks.entrySet())
-				if (mark.getKey().basis() == Basis.RECONSTRUCTED) from = mark.getValue();
-			// A forecast dated before the last completion is shown as a mark only.
-			if (from != null && to.x >= from.x) {
-				g.setStroke(dashed());
-				g.drawLine(from.x, from.y, to.x, to.y);
-			}
+		for (Segment line : lines(width, height)) {
+			g.setStroke(dashed());
+			g.drawLine(line.from().x, line.from().y, line.to().x, line.to().y);
 		}
 		marks.forEach((sample, point) -> paintMark(g, sample, point));
 	}
@@ -482,6 +507,10 @@ final class CriticalChainTrendChart extends JPanel {
 			}
 			g.setColor(CriticalChainBufferChartPanel.textColor());
 			g.drawString(text, recovery ? left - metrics.stringWidth(text) - 6 : centre + bar + 6, middle + 4);
+			// Written on the side of the axis the bar leaves free.
+			String overrun = overrunText(sample);
+			if (overrun != null)
+				g.drawString(overrun, recovery ? centre + 6 : centre - metrics.stringWidth(overrun) - 6, middle + 4);
 		}
 	}
 }

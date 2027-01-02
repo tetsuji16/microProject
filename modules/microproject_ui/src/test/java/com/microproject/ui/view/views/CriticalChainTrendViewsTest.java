@@ -39,6 +39,7 @@ import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.schedule.ccpm.CriticalChainService;
+import com.microproject.schedule.ccpm.CriticalChainTrend;
 import com.microproject.schedule.ccpm.FrozenCalendar;
 import com.microproject.schedule.ccpm.PlanGenerations;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
@@ -60,6 +61,7 @@ class CriticalChainTrendViewsTest {
 		SwingUtilities.invokeAndWait(() -> {
 			var views = new CriticalChainTrendViews(project, new JPanel());
 			views.reload(null);
+			showPlanViews(views);
 			for (String view : List.of("fever", "date", "task")) {
 				JTable table = (JTable) find(views, "ccpm.trend." + view + ".table");
 				List<String> rates = new ArrayList<>();
@@ -80,6 +82,7 @@ class CriticalChainTrendViewsTest {
 		SwingUtilities.invokeAndWait(() -> {
 			var views = new CriticalChainTrendViews(project, new JPanel());
 			views.reload(null);
+			showPlanViews(views);
 			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
 			((JComboBox<?>) find(views, "ccpm.trend.unit")).setSelectedIndex(1);
 			chart.setSize(600, 300);
@@ -106,6 +109,7 @@ class CriticalChainTrendViewsTest {
 		SwingUtilities.invokeAndWait(() -> {
 			var views = new CriticalChainTrendViews(project, new JPanel());
 			views.reload(null);
+			showPlanViews(views);
 			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
 			chart.setSize(600, 300);
 			var trend = com.microproject.schedule.ccpm.CriticalChainTrend.of(project, archive.plan().id(), null,
@@ -149,8 +153,6 @@ class CriticalChainTrendViewsTest {
 		SwingUtilities.invokeAndWait(() -> {
 			var views = new CriticalChainTrendViews(project, new JPanel());
 			views.reload(null);
-			List<List<Long>> selections = new ArrayList<>();
-			views.setTaskSelectionListener(selections::add);
 			var tabs = (JTabbedPane) find(views, "ccpm.trend.tabs");
 			assertTrue(views.showingRecorded());
 			for (int tab = 1; tab < 4; tab++) tabs.setSelectedIndex(tab);
@@ -162,10 +164,10 @@ class CriticalChainTrendViewsTest {
 				.actionPerformed(new ActionEvent(chart, ActionEvent.ACTION_PERFORMED, "end"));
 			JTable table = (JTable) find(views, "ccpm.trend.task.table");
 			assertEquals(4, table.getSelectedRow(), "the table follows the keyboard selection");
-			assertEquals(List.of(List.of(5L)), selections);
+			assertEquals(List.of(5L), chart.selected().taskIds());
 			assertTrue(chart.getAccessibleContext().getAccessibleDescription().contains("-2 d"));
 			table.setRowSelectionInterval(0, 0);
-			assertEquals(List.of(1L), selections.getLast());
+			assertEquals(List.of(1L), chart.selected().taskIds());
 			for (String name : List.of("fever", "date", "task")) paint((CriticalChainTrendChart) find(views,
 				"ccpm.trend." + name));
 			((JComboBox<?>) find(views, "ccpm.trend.unit")).setSelectedIndex(1);
@@ -183,6 +185,119 @@ class CriticalChainTrendViewsTest {
 		assertEquals(revision, project.getMutationState().revision());
 		assertEquals(dirty, project.needsSaving());
 		assertEquals(undo, project.getUndoController().canUndo());
+	}
+
+	@Test
+	void planViewsAreReplayedOnlyWhenOneIsShownAndKeepTheSelectionOnReload() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			JTable table = (JTable) find(views, "ccpm.trend.date.table");
+			assertEquals(0, table.getRowCount(), "nothing is replayed behind the recorded chart");
+
+			var tabs = (JTabbedPane) find(views, "ccpm.trend.tabs");
+			tabs.setSelectedIndex(2);
+			assertEquals(7, table.getRowCount());
+			table.setRowSelectionInterval(2, 2);
+
+			var history = new com.microproject.schedule.ccpm.CriticalChainBufferHistoryService();
+			history.record(project, new CriticalChainBufferHistory.Point(Instant.ofEpochMilli(at(14)), "a", "a",
+				50D, 20D, "GREEN", "later"));
+			views.reload(null);
+			assertEquals(2, tabs.getSelectedIndex());
+			assertEquals(2, table.getSelectedRow());
+		});
+	}
+
+	@Test
+	void anObservationRetractedAfterReplanningIsRetractedOnceInItsGeneration() throws Exception {
+		Project project = project();
+		var generation = PlanGenerations.read(project).archived().getFirst();
+		var observation = generation.observations().getFirst();
+		var history = new com.microproject.schedule.ccpm.CriticalChainBufferHistoryService();
+		assertTrue(history.record(project, observation).changed());
+		assertTrue(history.retract(project, observation.observationId(), "entered twice", "a", "a").changed());
+
+		var trend = CriticalChainTrend.of(project, generation.plan().id(), null, Instant.now(), UNIT,
+			java.time.ZoneId.systemDefault());
+
+		assertTrue(trend.observations().stream().noneMatch(sample -> sample.basis() == CriticalChainTrend.Basis.OBSERVED));
+		assertEquals(1, trend.observations().stream().filter(sample -> "entered twice".equals(sample.retractionReason())).count());
+		assertEquals(2, trend.observations().size(), "the retraction made before re-planning stays");
+		assertEquals(1, PlanGenerations.read(project).archived().getFirst().observations().size(), "storage is unchanged");
+	}
+
+	@Test
+	void linesBreakAtAMissingMeasurement() throws Exception {
+		Project project = project();
+		var archive = PlanGenerations.read(project).archived().getFirst();
+		var actuals = new LinkedHashMap<>(archive.actuals());
+		// Only the third completion cannot be measured; the fourth and fifth can again.
+		actuals.put(3L, new PlanGenerations.Actual(at(6), at(5)));
+		new PlanGenerations(null, List.of(new PlanGenerations.Archive(archive.plan(), actuals, List.of(), List.of())))
+			.restore(project);
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			showPlanViews(views);
+			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.fever");
+			chart.setSize(600, 300);
+			var trend = CriticalChainTrend.of(project, archive.plan().id(), null, Instant.now(), UNIT,
+				java.time.ZoneId.systemDefault());
+			var points = trend.reconstructed();
+			long measuredPairs = java.util.stream.IntStream.range(1, points.size())
+				.filter(i -> points.get(i - 1).ratePercent() != null && points.get(i).ratePercent() != null).count();
+
+			assertTrue(points.stream().anyMatch(sample -> sample.ratePercent() == null));
+			assertEquals(measuredPairs, chart.lines(600, 300).size());
+		});
+	}
+
+	@Test
+	void aForecastEarlyInTheLastCompletionsMonthKeepsItsDashedLine() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var archive = PlanGenerations.read(project).archived().getFirst();
+			new PlanGenerations(archive.plan(), List.of()).restore(project);
+			var buffer = new CriticalChainService.Buffer(5 * UNIT, 6 * UNIT, 0L, 1.2D,
+				CriticalChainService.BufferStatus.RED);
+			var source = CriticalChainTrend.of(project, archive.plan().id(), null, Instant.now(), UNIT,
+				java.time.ZoneOffset.UTC);
+			assertTrue(source != null);
+			var chart = new CriticalChainTrendChart(CriticalChainTrendChart.Mode.DATE, sample -> "", sample -> "",
+				String::valueOf, String::valueOf);
+			var completion = sample(at(2), CriticalChainTrend.Basis.RECONSTRUCTED, 0L);
+			var forecast = sample(at(3), CriticalChainTrend.Basis.FORECAST, UNIT);
+			var trend = new CriticalChainTrend(source.generation(), source.baselineId(), buffer.plannedMillis(), UNIT,
+				List.of(completion), forecast, List.of(), Map.of(), null);
+			chart.show(trend, trend.buckets(CriticalChainTrend.Period.MONTH, java.time.DayOfWeek.MONDAY), false);
+
+			var lines = chart.lines(600, 300);
+			assertEquals(1, lines.size());
+			assertTrue(lines.getFirst().from().x < lines.getFirst().to().x);
+		});
+	}
+
+	@Test
+	void anOverrunIsWrittenInTheCompletionRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var chart = new CriticalChainTrendChart(CriticalChainTrendChart.Mode.TASK, sample -> "", sample -> "",
+				String::valueOf, millis -> millis / UNIT + " d");
+
+			assertEquals("! " + java.text.MessageFormat.format(CcpmTrendStrings.text("note.overrun"), "2 d"),
+				chart.overrunText(sample(at(1), CriticalChainTrend.Basis.RECONSTRUCTED, 2 * UNIT)));
+			assertEquals(null, chart.overrunText(sample(at(1), CriticalChainTrend.Basis.RECONSTRUCTED, 0L)));
+		});
+	}
+
+	private static CriticalChainTrend.Sample sample(long time, CriticalChainTrend.Basis basis, long overrun) {
+		return new CriticalChainTrend.Sample(Instant.ofEpochMilli(time), List.of(), basis, 50D, UNIT, 4 * UNIT,
+			overrun, 0L, 20D, false, null, null);
+	}
+
+	private static void showPlanViews(CriticalChainTrendViews views) {
+		((JTabbedPane) find(views, "ccpm.trend.tabs")).setSelectedIndex(1);
 	}
 
 	private static void paint(CriticalChainTrendChart chart) {

@@ -19,7 +19,7 @@ import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Consumer;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import javax.swing.DefaultComboBoxModel;
@@ -59,10 +59,11 @@ public final class CriticalChainTrendViews extends JPanel {
 	/** Why the whole reconstruction of the chosen generation is incomplete, if it is. */
 	private final JLabel incomplete = new JLabel();
 	private final List<View> views = new ArrayList<>();
-	private Consumer<List<Long>> taskSelectionListener = ignored -> { };
 	private Runnable tabListener = () -> { };
 	private CriticalChainService.Buffer current;
 	private CriticalChainTrend trend;
+	/** The data changed since the plan views were built; replaying waits until one of them is shown. */
+	private boolean stale;
 	private boolean updating;
 
 	/** One chart with the accessible table holding the same facts. */
@@ -77,7 +78,8 @@ public final class CriticalChainTrendViews extends JPanel {
 			super(new BorderLayout(0, 2));
 			String key = mode.name().toLowerCase(Locale.ROOT);
 			chart = new CriticalChainTrendChart(mode, CriticalChainTrendViews.this::describe,
-				sample -> time(sample) + "  " + tasks(sample), CriticalChainTrendViews.this::signedDays);
+				sample -> time(sample) + "  " + tasks(sample), CriticalChainTrendViews.this::signedDays,
+				CriticalChainTrendViews.this::amount);
 			model = new DefaultTableModel(columns(), 0) {
 				private static final long serialVersionUID = 1L;
 				@Override public boolean isCellEditable(int row, int column) { return false; }
@@ -93,12 +95,8 @@ public final class CriticalChainTrendViews extends JPanel {
 				int row = table.getSelectedRow();
 				Sample sample = row < 0 ? null : rows.get(table.convertRowIndexToModel(row));
 				chart.select(sample);
-				notifyTasks(sample);
 			});
-			chart.setSelectionListener(sample -> {
-				selectRow(sample);
-				notifyTasks(sample);
-			});
+			chart.setSelectionListener(this::selectRow);
 			JPanel head = new JPanel(new BorderLayout());
 			JLabel legend = new JLabel(CcpmTrendStrings.text("legend." + key));
 			legend.setToolTipText(CcpmTrendStrings.text("legend." + key) + " " + CcpmTrendStrings.text("units"));
@@ -190,6 +188,7 @@ public final class CriticalChainTrendViews extends JPanel {
 		add(top, BorderLayout.NORTH);
 		add(tabs, BorderLayout.CENTER);
 		tabs.addChangeListener(event -> {
+			if (!showingRecorded() && stale) rebuild();
 			generations.setEnabled(!showingRecorded());
 			showIncomplete();
 			tabListener.run();
@@ -204,11 +203,6 @@ public final class CriticalChainTrendViews extends JPanel {
 		label.setLabelFor(field);
 		field.getAccessibleContext().setAccessibleName(CcpmTrendStrings.text(key));
 		return label;
-	}
-
-	/** Receives the stable unique ids of the tasks behind the selected point, bar or row. */
-	public void setTaskSelectionListener(Consumer<List<Long>> listener) {
-		taskSelectionListener = listener == null ? ignored -> { } : listener;
 	}
 
 	/** Runs when the user moves between the recorded chart and the plan views. */
@@ -230,7 +224,8 @@ public final class CriticalChainTrendViews extends JPanel {
 		for (int index = 0; selected != null && index < model.getSize(); index++)
 			if (model.getElementAt(index).id().equals(selected.id())) generations.setSelectedIndex(index);
 		updating = false;
-		rebuild();
+		stale = true;
+		if (!showingRecorded()) rebuild();
 	}
 
 	public void refreshPrivacyDisplay() {
@@ -239,6 +234,10 @@ public final class CriticalChainTrendViews extends JPanel {
 
 	private void rebuild() {
 		var generation = (CriticalChainTrend.Generation) generations.getSelectedItem();
+		// A selection belongs to its generation.
+		if (trend != null && (generation == null || !trend.generation().id().equals(generation.id())))
+			views.forEach(view -> view.chart.select(null));
+		stale = false;
 		trend = generation == null ? null : CriticalChainTrend.of(project, generation.id(), current, Instant.now(),
 			CalendarOption.getInstance().getMillisPerDay(), ZoneId.systemDefault());
 		redraw();
@@ -263,8 +262,10 @@ public final class CriticalChainTrendViews extends JPanel {
 			Sample selected = view.chart.selected();
 			view.fill(rows);
 			view.chart.show(trend, buckets, inDays);
-			view.selectRow(selected);
-			view.chart.select(selected != null && rows.contains(selected) ? selected : null);
+			Sample kept = selected == null ? null
+				: rows.stream().filter(row -> samePoint(row, selected)).findFirst().orElse(null);
+			view.selectRow(kept);
+			view.chart.select(kept);
 		}
 		showIncomplete();
 	}
@@ -283,8 +284,10 @@ public final class CriticalChainTrendViews extends JPanel {
 		return MessageFormat.format(CcpmTrendStrings.text("note.missing"), text);
 	}
 
-	private void notifyTasks(Sample sample) {
-		taskSelectionListener.accept(sample == null ? List.of() : sample.taskIds());
+	/** The same point after a reload; values may have changed, and the forecast is dated anew each time. */
+	private static boolean samePoint(Sample first, Sample second) {
+		return first.basis() == second.basis() && first.taskIds().equals(second.taskIds())
+			&& (first.basis() == CriticalChainTrend.Basis.FORECAST || Objects.equals(first.time(), second.time()));
 	}
 
 	private String title(CriticalChainTrend.Generation generation) {

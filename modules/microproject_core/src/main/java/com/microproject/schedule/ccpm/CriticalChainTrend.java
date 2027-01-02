@@ -41,7 +41,7 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 
 	/**
 	 * One point, bar or table row. Unknown measurements are null. The rate is (consumed + overrun)
-	 * / buffer, so it exceeds 100 only on overrun. For a retraction the time is when it was retracted.
+	 * / buffer, so it exceeds 100 only on overrun. The change is that of consumed + overrun too. For a retraction the time is when it was retracted.
 	 */
 	public record Sample(Instant time, List<Long> taskIds, Basis basis, Double progressPercent,
 			Long consumedMillis, Long remainingMillis, Long overrunMillis, Long changeMillis,
@@ -91,8 +91,23 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 			return build(generations.snapshot(project), true, current, now, workingDayMillis, zone);
 		for (PlanGenerations.Archive archive : generations.archived())
 			if (archive.plan().id().equals(generationId))
-				return build(archive, false, null, now, workingDayMillis, zone);
+				return build(withLaterRetractions(project, archive), false, null, now, workingDayMillis, zone);
 		return null;
+	}
+
+	/** An archive holds copies, so observations retracted after re-planning are retracted here for display. */
+	private static PlanGenerations.Archive withLaterRetractions(Project project, PlanGenerations.Archive archive) {
+		CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		if (history == null) return archive;
+		Set<UUID> held = new LinkedHashSet<>();
+		archive.observations().forEach(point -> held.add(point.observationId()));
+		List<CriticalChainBufferHistory.Retraction> later = history.retractions().stream()
+			.filter(retraction -> held.remove(retraction.observationId())).toList();
+		if (later.isEmpty()) return archive;
+		List<CriticalChainBufferHistory.Retraction> retractions = new ArrayList<>(archive.retractions());
+		retractions.addAll(later);
+		return new PlanGenerations.Archive(archive.plan(), archive.actuals(),
+			archive.observations().stream().filter(point -> held.contains(point.observationId())).toList(), retractions);
 	}
 
 	static CriticalChainTrend build(PlanGenerations.Archive archive, boolean active,
@@ -105,10 +120,12 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 		Sample previous = null;
 		for (CriticalChainReplay.Point point : replay.points()) {
 			List<Long> ids = point.completedTaskIds().stream().sorted().toList();
-			// A change is only meaningful against a measured neighbour.
-			Long change = previous != null && previous.consumedMillis() == null ? null : point.deltaConsumedMillis();
-			Double rate = point.consumedMillis() == null ? null
-				: 100D * (point.consumedMillis() + point.overrunMillis()) / buffer;
+			Long used = point.consumedMillis() == null ? null
+				: Long.valueOf(point.consumedMillis() + point.overrunMillis());
+			// A change is only meaningful against a measured neighbour; the first one is against nothing used.
+			Long change = used == null || previous != null && previous.consumedMillis() == null ? null
+				: Long.valueOf(used - (previous == null ? 0L : used(previous)));
+			Double rate = used == null ? null : 100D * used / buffer;
 			previous = new Sample(point.observedAt(), ids, Basis.RECONSTRUCTED, point.progressPercent(),
 				point.consumedMillis(), point.remainingMillis(), point.overrunMillis(), change, rate,
 				false, null, point.missing());
@@ -124,7 +141,7 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 			long planned = current.plannedMillis();
 			long consumed = Math.min(planned, current.consumedMillis());
 			Long change = previous == null || previous.consumedMillis() == null ? null
-				: Long.valueOf(consumed - previous.consumedMillis());
+				: Long.valueOf(current.consumedMillis() - used(previous));
 			forecast = new Sample(wallClock(now, zone), List.of(), Basis.FORECAST,
 				CriticalChainReplay.progress(plan, completed), consumed, planned - consumed,
 				Math.max(0L, current.consumedMillis() - planned), change,
@@ -150,6 +167,10 @@ public record CriticalChainTrend(Generation generation, String baselineId, long 
 		plan.activities().forEach((id, activity) -> names.put(id, Objects.toString(activity.name(), "")));
 		return new CriticalChainTrend(generation(plan, active), baselineId, buffer, workingDayMillis,
 			reconstructed, forecast, observations, names, replay.missing());
+	}
+
+	private static long used(Sample measured) {
+		return measured.consumedMillis() + (measured.overrunMillis() == null ? 0L : measured.overrunMillis());
 	}
 
 	private static Instant wallClock(Instant instant, ZoneId zone) {
