@@ -106,6 +106,22 @@ final class MpoAssignmentExactValues {
 		return null;
 	}
 
+	/** Exact assignment data is independent evidence and must agree with a repaired legacy moment. */
+	static void validateLegacyMoments(java.util.Set<NormalTask> repaired, byte[] bytes) throws IOException {
+		if (repaired.isEmpty() || bytes == null) return;
+		var ids = new java.util.HashSet<Long>();
+		for (NormalTask task : repaired)
+			for (Object value : task.getAssignments())
+				ids.add(((Assignment) value).getUniqueId());
+		for (JsonNode node : MpoFileImporter.readTree(bytes).path("assignments")) {
+			if (!ids.contains(node.path("assignmentUid").longValue())) continue;
+			var saved = storedValues(node);
+			if (saved.duration() != 0L || saved.percentComplete() != 0D
+					|| saved.delay() != 0L || saved.levelingDelay() != 0L || node.has("contour"))
+				throw new IOException("Conflicting exact values in repaired legacy zero-duration assignment");
+		}
+	}
+
 	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */
 	static void restore(Project project, byte[] bytes, byte[] projectXml) throws IOException {
 		if (bytes == null) return;

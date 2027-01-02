@@ -153,7 +153,10 @@ public class ContourBucketIntervalGenerator implements IntervalGenerator {
 				didFirstPart = false;
 			}
 		}
-		end = workCalendar.add(end,bucketDuration,true);
+		// A zero-length bucket occupies a point. Normalizing its two boundaries independently
+		// can invent a whole working day when the point is outside the calendar.
+		if (bucketDuration == 0L) start = end;
+		else end = workCalendar.add(end,bucketDuration,true);
 
 		return true;
 	}
