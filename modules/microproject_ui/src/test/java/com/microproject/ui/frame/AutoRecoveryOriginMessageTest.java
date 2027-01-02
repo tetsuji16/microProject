@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +31,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.application.AutoRecoveryStore;
 
@@ -45,6 +48,30 @@ class AutoRecoveryOriginMessageTest {
 		for (String message : new String[] { AutoRecoveryManager.offerMessage(entry), AutoRecoveryManager.discardMessage(entry) }) {
 			assertTrue(message.contains("Plan.mpo"), message);
 			assertTrue(message.contains("C:\\work\\alpha"), message);
+			assertFalse(message.contains("7.recovery"), message);
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+		"C:\\Plan.mpo | C:\\",
+		"C:/Plan.mpo | C:/",
+		"\\\\?\\C:\\Plan.mpo | \\\\?\\C:\\",
+		"\\\\.\\d:\\Plan.mpo | \\\\.\\d:\\",
+		"/Plan.mpo | /",
+		"\\Plan.mpo | \\",
+		"C:\\work\\Plan.mpo | C:\\work",
+		"\\\\server\\share\\Plan.mpo | \\\\server\\share",
+		"/work/Plan.mpo | /work"
+	})
+	void recoveryAndDiscardUseTheRecordedParent(String original, String parent) {
+		var candidate = entry(original);
+		assertEquals("Plan.mpo", candidate.originalDocumentName());
+		assertEquals(parent, AutoRecoveryManager.originDescription(candidate));
+		for (String message : new String[] { AutoRecoveryManager.offerMessage(candidate),
+				AutoRecoveryManager.discardMessage(candidate) }) {
+			assertTrue(message.lines().anyMatch(line -> line.endsWith(parent)), message);
+			assertTrue(message.contains("Plan.mpo"), message);
 			assertFalse(message.contains("7.recovery"), message);
 		}
 	}

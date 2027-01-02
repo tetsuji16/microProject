@@ -114,9 +114,23 @@ public final class AutoRecoveryStore {
 		public String originalDocumentFolder() {
 			if (originalFileName == null || originalDocumentName() == null) return null;
 			int cut = Math.max(originalFileName.lastIndexOf('/'), originalFileName.lastIndexOf('\\'));
-			if (cut <= 0) return null;
+			if (cut < 0) return null;
+			// A root separator names a directory; removing it makes "/" unknown and
+			// "C:\" drive-relative. Interpret the stored spelling, not the host OS.
+			if (cut == 0 || isDriveRoot(originalFileName, cut))
+				return originalFileName.substring(0, cut + 1);
 			String folder = originalFileName.substring(0, cut);
 			return folder.isBlank() ? null : folder;
+		}
+
+		private static boolean isDriveRoot(String path, int cut) {
+			// The extended Windows forms also require the separator after the colon.
+			int drive = cut == 2 ? 0 : 4;
+			if (drive == 4 && (cut != 6 || !(path.startsWith("\\\\?\\") || path.startsWith("\\\\.\\"))))
+				return false;
+			char letter = path.charAt(drive);
+			return path.charAt(drive + 1) == ':'
+				&& ((letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z'));
 		}
 	}
 
