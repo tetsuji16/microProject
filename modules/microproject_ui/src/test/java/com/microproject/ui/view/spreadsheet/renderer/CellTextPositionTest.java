@@ -64,6 +64,126 @@ class CellTextPositionTest {
 		});
 	}
 
+	/** Date fields own a composite editor with an arrow and inner, frameless text field (#4273). */
+	@Test
+	void editingDateCellsKeepsThePrimaryTextBaselineAcrossFontsAndRowHeights() throws Exception {
+		withTaskSheet(sheet -> {
+			var originalFont = sheet.getFont();
+			var saved = new java.util.LinkedHashMap<String, Object>();
+			String[] fontKeys = {"defaultFont", "Label.font", "TextField.font", "FormattedTextField.font", "Table.font", "Button.font"};
+			for (String key : fontKeys) saved.put(key, javax.swing.UIManager.get(key));
+			int originalHeight = sheet.getRowHeight(0);
+			try {
+				org.junit.jupiter.api.Assertions.assertAll("date font cases", dateRegressionFonts().stream()
+					.map(font -> (org.junit.jupiter.api.function.Executable) () -> {
+					for (String key : fontKeys) javax.swing.UIManager.put(key, new javax.swing.plaf.FontUIResource(font));
+					SwingUtilities.updateComponentTreeUI(sheet);
+					sheet.setFont(font);
+					int baseHeight = Math.max(originalHeight, sheet.getFontMetrics(font).getHeight() + 2);
+					for (int height : new int[] {baseHeight, baseHeight + 1, baseHeight + 8, baseHeight}) {
+						sheet.setRowHeight(0, height);
+						for (String field : List.of("Field.start", "Field.finish")) {
+							int col = column(sheet, field);
+							sheet.getColumnModel().getColumn(col).setWidth(240);
+							Object value = sheet.getValueAt(0, col);
+							assertTrue(value instanceof java.util.Date, field + " must contain a real date");
+							Rectangle cell = sheet.getCellRect(0, col, false);
+							Component renderer = rendered(sheet, col, false);
+							assertTrue(renderer instanceof javax.swing.JLabel, "date renderer type");
+							var label = (javax.swing.JLabel) renderer;
+							assertEquals(font.getFamily(), label.getFont().getFamily(), "renderer actual family");
+							assertEquals(font.getSize2D(), label.getFont().getSize2D(), "renderer actual size");
+							String originalText = label.getText();
+							assertTrue(originalText != null && !originalText.isBlank(), "rendered date");
+							label.setBounds(0, 0, cell.width, cell.height);
+							layout(label);
+							Rectangle plain = dateTextInk(label, cell, 0, 0, cell.width - 2);
+							assertTrue(sheet.editCellAt(0, col), field);
+							try {
+								Component editor = sheet.getEditorComponent();
+								assertTrue(editor instanceof com.microproject.ui.view.spreadsheet.editor.DateEditor.ExtDateField);
+								var date = (com.microproject.ui.view.spreadsheet.editor.DateEditor.ExtDateField) editor;
+								date.setBounds(0, 0, cell.width, cell.height);
+								layout(date);
+								JTextField text = date.getTextField();
+								text.select(0, 0);
+								text.getCaret().setVisible(false);
+								assertEquals(font.getFamily(), text.getFont().getFamily(), "editor actual family");
+								assertEquals(font.getSize2D(), text.getFont().getSize2D(), "editor actual size");
+								assertEquals(originalText, text.getText(), "same date text before measuring");
+								Rectangle textRect = SwingUtilities.convertRectangle(text.getParent(), text.getBounds(), date);
+								assertTrue(textRect.width > 0 && textRect.height > 0 && cell.width > textRect.getMaxX(),
+									"date text and calendar popup have separate visible regions");
+								Rectangle editing = dateTextInk(text, cell, textRect.x, textRect.y, (int)textRect.getMaxX());
+								String description = field + " " + font.getFamily() + " " + font.getSize2D()
+									+ " row=" + height + " plain=" + plain + " editor=" + editing;
+								System.out.println("date-baseline " + description);
+								assertEquals(plain.y, editing.y, description + " top edge");
+								assertEquals(plain.x, editing.x, 1, description + " left edge");
+								assertEquals(plain.x + plain.width, editing.x + editing.width, 1, description + " right edge");
+							} finally {
+								sheet.getCellEditor().cancelCellEditing();
+							}
+							assertEquals(value, sheet.getValueAt(0, col), "cancel leaves date untouched");
+						}
+					}
+				}));
+			} finally {
+				saved.forEach(javax.swing.UIManager::put);
+				SwingUtilities.updateComponentTreeUI(sheet);
+				sheet.setFont(originalFont);
+				sheet.setRowHeight(0, originalHeight);
+			}
+		});
+	}
+
+	private static List<java.awt.Font> dateRegressionFonts() throws Exception {
+		var fonts = new ArrayList<java.awt.Font>();
+		String first = System.getProperty("microproject.date.testFontFile");
+		String second = System.getProperty("microproject.date.testFontFile2");
+		if (first != null) fonts.add(readDateFont(first, "Noto Sans JP"));
+		if (second != null) fonts.add(readDateFont(second, "Noto Sans CJK JP"));
+		fonts.add(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 12));
+		fonts.add(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 16));
+		return fonts;
+	}
+
+	private static java.awt.Font readDateFont(String path, String family) throws Exception {
+		var face = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new java.io.File(path)).deriveFont(12f);
+		assertEquals(family, face.getFamily(), "the supplied actual reproduction face must match");
+		return face;
+	}
+
+	/** Paint the actual text child at its cell-relative location, excluding
+	 * the separate calendar popup (its pixels are not date text). */
+	private static Rectangle dateTextInk(Component text, Rectangle cell, int x, int y, int right) {
+		var image = new BufferedImage(cell.width, cell.height, BufferedImage.TYPE_INT_RGB);
+		Graphics2D graphics = image.createGraphics();
+		Color fg = text.getForeground(), bg = text.getBackground();
+		try {
+			graphics.setColor(Color.WHITE);
+			graphics.fillRect(0, 0, cell.width, cell.height);
+			graphics.translate(x, y);
+			text.setForeground(Color.BLACK);
+			text.setBackground(Color.WHITE);
+			text.paint(graphics);
+		} finally {
+			text.setForeground(fg);
+			text.setBackground(bg);
+			graphics.dispose();
+		}
+		Rectangle result = null;
+		for (int py = 2; py < cell.height - 2; py++)
+			for (int px = 2; px < Math.min(right, cell.width - 2); px++)
+				if (differs(image.getRGB(px, py), Color.WHITE.getRGB())) {
+					if (result == null) result = new Rectangle(px, py, 1, 1);
+					else result.add(new Rectangle(px, py, 1, 1));
+				}
+		assertTrue(result != null, "no actual primary date text was painted");
+		assertTrue(result.x + result.width < right, "date ink must not be clipped");
+		return result;
+	}
+
 	private static void collapseSelection(Component component) {
 		if (component instanceof JTextField text)
 			text.select(0, 0);

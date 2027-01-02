@@ -62,6 +62,7 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	public DateEditor() {
 	}
 	public static class ExtDateField extends com.microproject.ui.dialog.util.MicroProjectDateField implements KeyboardFocusable {
+		private final javax.swing.JLabel baselineReference = new javax.swing.JLabel();
 		public ExtDateField(DateFormat df) {
 			super(df);
 			useTableCellStyle();
@@ -71,6 +72,13 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 			useTableCellStyle();
 			addMouseListener();
 		}
+		@Override
+		public void doLayout() {
+			super.doLayout();
+			com.microproject.ui.view.spreadsheet.renderer.CellUtility.alignCompositeEditorText(
+				this, getTextField(), baselineReference);
+		}
+
 		private void addMouseListener() {
 			getTextField().addMouseListener(new MouseAdapter() {
 				public void mousePressed(MouseEvent e) {
