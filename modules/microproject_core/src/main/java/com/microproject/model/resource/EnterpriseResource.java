@@ -470,6 +470,18 @@ public class EnterpriseResource implements Resource {
 		hasKey.setUniqueId(id);
 	}
 
+	/** Its file had no UID that identifies it elsewhere, so another old document can only name it. */
+	private transient boolean knownByNameOnly;
+
+	void replaceUnsavableUniqueId(long id) {
+		setUniqueId(id);
+		knownByNameOnly = true;
+	}
+
+	boolean isKnownByNameOnly() {
+		return knownByNameOnly || getUniqueId() <= 0L;
+	}
+
 	/**
 	 * @param start
 	 * @param end
@@ -812,6 +824,7 @@ public class EnterpriseResource implements Resource {
 			EnterpriseResource resource=(EnterpriseResource)super.clone();
 			resource.typeChange = null; // undo history belongs only to the original resource
 			resource.hasKey=new HasKeyImpl(isLocal(),resource);
+			resource.knownByNameOnly = false;
 			resource.setName(getName());
 			if (notes!=null) resource.notes = notes;
 			if (group!=null)resource.group = group;

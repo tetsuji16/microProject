@@ -19,15 +19,19 @@ final class NativeUsageSaveIdentity implements AutoCloseable {
 	private final Object previousSession;
 
 	NativeUsageSaveIdentity(boolean negativeIds) throws ReflectiveOperationException {
-		// The old POD loader resets the session seed to a negative range. Exercise
-		// that real ID generator state without altering the suite's shared session.
+		// Tasks of an old POD can have negative IDs, and so can objects of earlier versions.
+		// Exercise them without altering the suite's shared session.
 		factory = SessionFactory.getInstance();
 		sessionField = SessionFactory.class.getDeclaredField("localSession");
 		sessionField.setAccessible(true);
 		previousSession = sessionField.get(factory);
 		var ownedSession = new LocalSession();
 		ownedSession.setJobQueue(factory.getJobQueue());
-		if (negativeIds) ownedSession.resetLocalSeed();
+		if (negativeIds) {
+			Field seed = LocalSession.class.getDeclaredField("localSeed");
+			seed.setAccessible(true);
+			seed.setLong(ownedSession, -1_000_000_000L);
+		}
 		sessionField.set(factory, ownedSession);
 	}
 

@@ -367,7 +367,7 @@ public final class SharedResourcePoolService {
 			// distinct persisted identities must remain distinct even when users
 			// gave them the same name; otherwise their assignments are silently
 			// merged and pool over-allocation becomes incorrect.
-			if (poolResource == null && sharerResource.getUniqueId() <= 0L
+			if (poolResource == null && isKnownByNameOnly(sharerResource)
 					&& sourceNameCounts.getOrDefault(sharerResource.getName(), 0) == 1) {
 				Resource byName = findByName(pool, sharerResource.getName());
 				// Never consume a row already claimed by a different exact-ID source
@@ -391,6 +391,11 @@ public final class SharedResourcePoolService {
 			}
 		}
 		return replacements;
+	}
+
+	private static boolean isKnownByNameOnly(Resource resource) {
+		return resource instanceof ResourceImpl implementation ? implementation.getGlobalResource().isKnownByNameOnly()
+			: resource.getUniqueId() <= 0L;
 	}
 
 	private Resource findByName(ResourcePool pool, String name) {

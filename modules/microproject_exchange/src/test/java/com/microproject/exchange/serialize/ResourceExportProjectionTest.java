@@ -11,8 +11,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.nio.file.Path;
-import com.microproject.exchange.LocalFileImporter;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.CalendarService;
@@ -57,11 +55,10 @@ class ResourceExportProjectionTest {
 
 	@Test
 	void bothXmlWritersPreserveCanonicalResourceOrderAndDetachedAssignmentIdentity() throws Exception {
-		var imported = new LocalFileImporter();
-		imported.setFileName(Path.of("..", "..", "samples", "Commercial construction project plan2.pod").toAbsolutePath().toString());
-		imported.importFile(); // genuine legacy open resets the local ID allocator
 		var f = fixture();
-		assertTrue(f.outline().getUniqueId() < 0 && f.detached().getUniqueId() < 0);
+		// As earlier versions numbered resources after they had opened an old POD file.
+		f.outline().setUniqueId(-999_999_976L);
+		f.detached().setUniqueId(-999_999_978L);
 		assertNotEquals(f.outline().getUniqueId(), f.detached().getUniqueId());
 		var pool = f.project().getResourcePool();
 		var retained = pool.newResourceInstance();

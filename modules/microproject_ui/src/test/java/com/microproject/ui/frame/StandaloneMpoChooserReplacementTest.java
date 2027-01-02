@@ -1058,7 +1058,7 @@ final class StandaloneMpoChooserReplacementTest {
 		var inheritedLocal = new LocalSession();
 		var inheritedQueue = new JobQueue("prior local session", false);
 		inheritedLocal.setJobQueue(inheritedQueue);
-		inheritedLocal.resetLocalSeed();
+		field(LocalSession.class, "localSeed").setLong(inheritedLocal, -1_000_000_000L);
 		inheritedLocal.getId();
 		Path descriptor = Files.writeString(root.resolve("prior descriptor.mpo"), "test-owned descriptor");
 		long id = inheritedLocal.registerProjectFile(descriptor.toString());

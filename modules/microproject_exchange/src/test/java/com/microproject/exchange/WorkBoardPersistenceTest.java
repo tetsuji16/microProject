@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.zip.ZipFile;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +32,8 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.model.workboard.WorkBoardData;
+import com.microproject.session.LocalSession;
+import com.microproject.session.SessionFactory;
 import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -37,6 +42,24 @@ class WorkBoardPersistenceTest {
 	private static final long MONDAY = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
 	@RegisterExtension final OpenedProjectContext opened = new OpenedProjectContext();
 	@TempDir Path directory;
+	private long previousSeed;
+
+	@BeforeEach
+	void rememberSessionSeed() throws ReflectiveOperationException {
+		previousSeed = localSeed().getLong(SessionFactory.getInstance().getLocalSession());
+	}
+
+	@AfterEach
+	void restoreSessionSeed() throws ReflectiveOperationException {
+		localSeed().setLong(SessionFactory.getInstance().getLocalSession(), previousSeed);
+	}
+
+	/** These tests use negative IDs, as the objects of an old document can have them. */
+	private static Field localSeed() throws ReflectiveOperationException {
+		Field seed = LocalSession.class.getDeclaredField("localSeed");
+		seed.setAccessible(true);
+		return seed;
+	}
 
 	@Test
 	void applicationAssignedIdsAreWrittenAsSerializedIds() throws Exception {
@@ -223,7 +246,7 @@ class WorkBoardPersistenceTest {
 
 	private Project created() throws Exception {
 		var undo = new DataFactoryUndoController();
-		com.microproject.session.SessionFactory.getInstance().getLocalSession().resetLocalSeed();
+		localSeed().setLong(SessionFactory.getInstance().getLocalSession(), -1_000_000_000L);
 		ResourcePool pool = ResourcePool.createRourcePool("work-board-ids", undo);
 		pool.setLocal(true);
 		Project project = Project.createProject(pool, undo);

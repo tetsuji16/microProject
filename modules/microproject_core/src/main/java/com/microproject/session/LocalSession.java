@@ -33,10 +33,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
 import java.util.ServiceConfigurationError;
@@ -53,9 +55,12 @@ import com.microproject.port.SaveFailureFeedback;
 import com.microproject.node.model.DefaultNodeModel;
 import com.microproject.job.Job;
 import com.microproject.job.JobRunnable;
+import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.LocalProjectFileAdmission;
@@ -115,25 +120,65 @@ public class LocalSession extends AbstractSession{
 	private final Map<Long, String> descriptorFiles = Collections.synchronizedMap(new HashMap<>());
 	
 	
-	protected long localSeed;
-	public synchronized long getId(){
-		return localSeed++;
+	private static final long DOCUMENT_LOAD_SEED = -1_000_000_000L;
+	// Zero means "no ID" to a document and its resources.
+	protected long localSeed = 1L;
+	/** IDs of opened files that the counter has not passed yet; new objects must not get them too. */
+	private final Set<Long> loadedIds = new HashSet<>();
+	private final ThreadLocal<DocumentLoadIds> documentLoadIds = new ThreadLocal<>();
+
+	public long getId(){
+		DocumentLoadIds load = documentLoadIds.get();
+		return load == null ? newPersistentId() : load.next++;
 	}
-    /**
-     * Issue #227/#268: reset the local id counter to a fixed deterministic base.
-     * Internal/scaffolding objects (standard calendars, the scheduling algorithm's
-     * task, the unassigned resource, default assignments, void nodes) mint their
-     * identity from this counter during document load. Because the counter is
-     * persistent across loads, those minted ids used to drift into the saved .pod,
-     * making round-trips non-deterministic. Resetting to a constant base at the
-     * start of each local document load makes every load produce identical ids
-     * (the load creates the same internal objects in the same order), so the
-     * serialized output is stable. Real (file-stored) object ids are taken from the
-     * file and are unaffected.
-     */
-    public synchronized void resetLocalSeed() {
-        localSeed = -1_000_000_000L;
-    }
+
+	/** An ID that a native file keeps unchanged: never negative, and not one that an opened file already uses. */
+	public synchronized long newPersistentId() {
+		long id;
+		do {
+			id = localSeed++;
+		} while (loadedIds.remove(id));
+		return id;
+	}
+
+	private synchronized void reserveId(long id) {
+		if (id >= localSeed) loadedIds.add(id);
+	}
+
+	/**
+	 * Issue #227/#268: internal objects (standard calendars, the scheduling algorithm's task, the
+	 * unassigned resource, default assignments) mint their identity while a serialized document loads.
+	 * They count from a fixed base so that every load produces the same IDs. Only the loading thread
+	 * sees these negative IDs, and only until the returned scope is closed: a native file cannot keep
+	 * them, so nothing the user creates afterwards may get one (#4126).
+	 */
+	public DocumentLoadIds openDocumentLoadIds() {
+		return new DocumentLoadIds();
+	}
+
+	public final class DocumentLoadIds implements AutoCloseable {
+		private final DocumentLoadIds outer = documentLoadIds.get();
+		private long next = DOCUMENT_LOAD_SEED;
+
+		private DocumentLoadIds() {
+			documentLoadIds.set(this);
+		}
+
+		@Override public void close() {
+			if (outer == null) documentLoadIds.remove();
+			else documentLoadIds.set(outer);
+		}
+	}
+
+	/** Keeps the IDs that resources read from a file have, or get when they are saved, away from later objects. */
+	public void reserveIds(ResourcePool pool) {
+		for (Resource resource : pool.getResourceList()) {
+			reserveId(resource.getUniqueId());
+			// A save writes the external ID as the UID when there is one.
+			if (resource instanceof ResourceImpl implementation) reserveId(implementation.getExternalId());
+		}
+	}
+
     public Job getCloseProjectsJob(final Collection<Project> projects){
     	Job job=new Job(jobQueue,"closeProjects","Closing...",false);
     	job.addRunnable(new JobRunnable("LocalAccess: closeProjects",0.1f){
@@ -415,6 +460,8 @@ public class LocalSession extends AbstractSession{
 				project.setSavedUniqueId(project.getUniqueId());
 				if (opt.getId() > 0L)
 					project.setUniqueId(opt.getId());
+				for (Task task : project.getTaskList()) reserveId(task.getUniqueId());
+				reserveIds(project.getResourcePool());
 					if (MICROSOFT_PROJECT_IMPORTER.equals(opt.getImporter()))
 	    				project.getResourcePool().setName(project.getName());
 					project.setMaster(true); //local project is always master

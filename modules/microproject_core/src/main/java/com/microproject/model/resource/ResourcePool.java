@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -232,6 +233,21 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 			if (changed) {
 				idMap = null;
 				advanceCoordinationRevisionCoordinated();
+			}
+		});
+	}
+
+	/**
+	 * Old documents can hold negative resource UIDs, which a native file renumbers. A resource shared with an open
+	 * document would then come back from its own file as another one (#4126).
+	 */
+	public void replaceUnsavableUniqueIds(LongSupplier newIds) {
+		ProjectMutationState.coordinated(() -> {
+			for (Resource resource : resourceList) {
+				if (!(resource instanceof ResourceImpl implementation) || implementation.isDefault()
+						|| resource.getUniqueId() >= 0L) continue;
+				implementation.getGlobalResource().replaceUnsavableUniqueId(newIds.getAsLong());
+				idMap = null;
 			}
 		});
 	}

@@ -707,9 +707,17 @@ class MpoFileImporterTest {
 		Path dir = temporary.toRealPath();
 		Path file = dir.resolve("host.mpo");
 		Project peer = externalPeer(dir.resolve("peer.mpo"));
-		for (int row = 2; row <= 6; row++) peer.createScriptedTask().setName("Unrelated " + row);
+		firstTask(peer).setUniqueId(1);
+		for (int row = 2; row <= 6; row++) {
+			Task unrelated = peer.createScriptedTask();
+			unrelated.setName("Unrelated " + row);
+			unrelated.setUniqueId(row);
+		}
 		saveExternalModel(peer, dir.resolve("peer.mpo"));
 		Project host = linkedHost(scope, dir);
+		// The placeholder gets the next UID, which the peer uses for an unrelated task.
+		long uid = 1;
+		for (Task task : host.getTaskList()) task.setUniqueId(uid++);
 		linkToPeer(peer, host);
 		long start = firstTask(peer).getStart(), finish = firstTask(peer).getEnd();
 		long targetStart = findByName(host, "Target").getStart();

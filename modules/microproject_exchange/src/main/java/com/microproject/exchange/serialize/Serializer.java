@@ -604,9 +604,10 @@ public class Serializer {
     //deserialization
 
     public Project deserializeLocalDocument(DocumentData documentData) throws IOException, ClassNotFoundException {
-    	Session local = SessionFactory.getInstance().getLocalSession();
-    	if (local instanceof LocalSession) ((LocalSession) local).resetLocalSeed(); // issue #227/#268: deterministic local ids
-    	return deserializeProject((ProjectData)documentData,false,local,null,null);
+		LocalSession local = SessionFactory.getInstance().getLocalSession();
+		try (var _ = local.openDocumentLoadIds()) { // issue #227/#268: deterministic local ids
+			return deserializeProject((ProjectData)documentData,false,local,null,null);
+		}
     }
 
     /**
@@ -693,6 +694,11 @@ public class Serializer {
      			resourceNodeMap.put(resourceData.getEnterpriseResource(),NodeFactory.getInstance().createNode(resource));
     		}
     	project.setResourcePool(resourcePool);
+		// Assignments are not linked yet, so nothing refers to a resource by its old UID.
+		if (reindex instanceof LocalSession local) {
+			local.reserveIds(resourcePool);
+			resourcePool.replaceUnsavableUniqueIds(local::newPersistentId);
+		}
 
     	//resource outline
     	if (resources!=null){
