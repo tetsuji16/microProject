@@ -106,16 +106,35 @@ class NonworkingProjectStartTest {
         } finally { project.dispose(); }
     }
 
-    @Test
-    void fixedStartIsNotReinterpretedAsAnAutomaticDeadline() {
+    @ParameterizedTest
+    @CsvSource({"2026-06-07T18:00:00Z","2026-06-08T09:00:00Z"})
+    void fixedStartIsNotReinterpretedAsAnAutomaticDeadline(String authored) {
         var project = project(SUNDAY);
         try {
             var fixed = task(project, "Fixed", HOUR);
-            fixed.setScheduleConstraint(ConstraintType.Kind.MSO.code(), MONDAY + HOUR);
+            long date = at(authored);
+            fixed.setScheduleConstraint(ConstraintType.Kind.MSO.code(), date);
             project.recalculate();
-            assertEquals(MONDAY + HOUR, fixed.getStart());
-            assertEquals(MONDAY + HOUR, fixed.getConstraintDate());
+            assertEquals(date, fixed.getStart());
+            assertEquals(date, fixed.getConstraintDate());
             assertEquals(ConstraintType.Kind.MSO, fixed.getConstraintTypeKind());
+        } finally { project.dispose(); }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value=ConstraintType.Kind.class, names={"SNLT","FNLT"})
+    void impossibleDeadlineIsNotSilentlyMovedToTheNextWorkingDay(ConstraintType.Kind kind) {
+        var project = project(SUNDAY);
+        try {
+            var target = task(project, "Infeasible", HOUR);
+            long limit = SUNDAY + HOUR;
+            target.setScheduleConstraint(kind.code(), limit);
+            project.recalculate();
+            // This is the existing required-date priority of the scheduler,
+            // not a promise that an impossible task is feasible.
+            assertEquals(kind, target.getConstraintTypeKind());
+            assertEquals(limit, target.getConstraintDate());
+            assertTrue((kind == ConstraintType.Kind.SNLT ? target.getStart() : target.getEnd()) <= limit);
         } finally { project.dispose(); }
     }
 
