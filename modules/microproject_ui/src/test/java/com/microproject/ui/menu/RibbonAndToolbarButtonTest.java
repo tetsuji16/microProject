@@ -683,6 +683,34 @@ class RibbonAndToolbarButtonTest {
 	}
 
 	@Test
+	void commandsThatShareAnActionNeverForwardToEachOther() throws Exception {
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		Action command = new AbstractAction("gantt") {
+			@Override public void actionPerformed(java.awt.event.ActionEvent event) { calls.incrementAndGet(); }
+		};
+		ProjectMenuActionMap actions = new ProjectMenuActionMap() {
+			@Override public Action getAction(String key) { return command; }
+			@Override public String getStringFromAction(Action action) { return "GanttAction"; }
+		};
+		MenuRibbonCommandSource source = new MenuRibbonCommandSource(
+			new ExtToolBarFactory(actions, ribbonBundles(Locale.ROOT)));
+		SwingUtilities.invokeAndWait(() -> {
+			// A popup button takes the Action of the first registered button, which may belong to the other command.
+			AbstractButton gantt = source.createButton("RibbonGantt");
+			source.createButton("RibbonTaskViewGantt");
+			AbstractButton taskViewPopup = source.createTransientButton("RibbonTaskViewGantt");
+			source.unregisterButtons(java.util.List.of(gantt));
+			AbstractButton ganttPopup = source.createTransientButton("RibbonGantt");
+			command.putValue(Action.SELECTED_KEY, Boolean.TRUE);
+			assertTrue(taskViewPopup.isSelected() && ganttPopup.isSelected());
+			taskViewPopup.doClick(0);
+			assertEquals(1, calls.get());
+			ganttPopup.doClick(0);
+			assertEquals(2, calls.get());
+		});
+	}
+
+	@Test
 	void buttonLookupReturnsStableSnapshotDuringRibbonRebuild() throws Exception {
 		ExtToolBarFactory factory = new ExtToolBarFactory(
 			MenuActionMapSupport.noopActionMap(), ribbonBundles(Locale.ROOT));

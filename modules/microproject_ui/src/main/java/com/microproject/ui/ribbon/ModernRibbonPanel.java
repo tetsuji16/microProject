@@ -152,6 +152,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private static final int SURFACE_TOP_INSET = 0;
 	private static final int SURFACE_BOTTOM_INSET = 6;
 	private static final int BAND_ROW_HORIZONTAL_INSET = 8;
+	private static final int SHELL_VERTICAL_INSETS = 3;
 	private final SwingRibbonModel model;
 	private final RibbonCommandSource commandSource;
 	private final ResourceBundle[] bundles;
@@ -169,6 +170,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		int surfaceHeight, int largeHeight, int inlineHeight, int titleHeight, int buttonInset,
 		int horizontalInset, java.awt.geom.AffineTransform deviceTransform) {}
 	private HeightGeometry measuredHeightGeometry;
+	/** One group in one presentation; both parts compare by identity. */
+	private record BandPresentation(SwingRibbonModel.RibbonBand band, RibbonDensity density) {}
+	/** The preferred size of a group: its width, and the heights of its commands and of its caption with the margins. */
+	private record BandMeasure(int width, int contentHeight, int captionHeight) {}
+	/** Sizes of the groups built so far with the typography of {@link #bandMeasureGeometry}; they do not depend on the width. */
+	private final Map<BandPresentation, BandMeasure> bandMeasures = new java.util.HashMap<>();
+	private HeightGeometry bandMeasureGeometry;
 	private int provisionalBandHeight;
 	private final List<Consumer<RibbonDisplayMode>> displayModeListeners = new ArrayList<>();
 	private final List<AbstractButton> taskBarProxies = new ArrayList<>();
@@ -2158,8 +2166,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), outerInset,
 			BAND_ROW_HORIZONTAL_INSET);
 
-		int tallestContent = 0;
-		int tallestBand = 0;
 		GridBagConstraints bandConstraints = new GridBagConstraints();
 		bandConstraints.gridx = 0;
 		bandConstraints.gridy = 0;
@@ -2174,50 +2180,14 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		bandConstraints.weightx = 0.0;
 		bandConstraints.weighty = 1.0;
 		bandConstraints.insets = new Insets(0, 0, 0, BAND_GAP);
-		List<RibbonDensity> presentations = uniformPresentation(tab.getBands().size(), RibbonDensity.FULL);
-		List<RibbonBandPanel> bandPanels = addBands(bandRow, bandConstraints, tab.getBands(), presentations);
-		for (RibbonDensity candidate : List.of(RibbonDensity.COMPACT)) {
-			if (availableBandWidth <= 0 || fitsInWidth(bandPanels, availableBandWidth, bandRow)) break;
-			presentations = uniformPresentation(tab.getBands().size(), candidate);
-			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
-		}
-		// A measured partial group preserves its primary commands and the overflow
-		// for secondary commands. Try that before replacing a whole group with a
-		// launcher, in the same auxiliary-before-kept order used for collapse.
-		bandPanels = compactMixedPriorityGroups(bandRow, bandConstraints, tab.getBands(), presentations,
-			bandPanels, availableBandWidth);
-		// Office collapses only as many command groups as necessary.  Replacing
-		// every group with a proxy wasted the available ribbon width and could leave
-		// a single lonely button visible.  Preserve the left-hand groups and replace
-		// trailing groups one at a time until the row fits.  A group that declares a
-		// keep rank is kept on purpose, so before the first of them collapses, the
-		// remaining groups shed their secondary commands; otherwise a wide kept group
-		// would push another kept group's primary command off the ribbon.
-		boolean secondaryCommandsReduced = false;
-		for (int index : collapseOrder(tab.getBands())) {
-			if (availableBandWidth <= 0 || fitsInWidth(bandPanels, availableBandWidth, bandRow)) break;
-			if (!secondaryCommandsReduced && tab.getBands().get(index).getKeepRank() > 0) {
-				secondaryCommandsReduced = true;
-				bandPanels = reduceSecondaryCommands(bandRow, bandConstraints, tab.getBands(), presentations,
-					bandPanels, availableBandWidth);
-				if (fitsInWidth(bandPanels, availableBandWidth, bandRow)) break;
-			}
-			presentations.set(index, RibbonDensity.COLLAPSED);
-			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
-		}
-		bandPanels = reduceSecondaryCommands(bandRow, bandConstraints, tab.getBands(), presentations,
-			bandPanels, availableBandWidth);
-		// At an extremely narrow width no direct group can remain usable.  Collapse
-		// the left-most group only as the final fallback; RibbonBandViewport keeps
-		// the resulting group menus reachable from the visible left edge.
-		if (!tab.getBands().isEmpty() && availableBandWidth > 0 && !fitsInWidth(bandPanels, availableBandWidth, bandRow)) {
-			presentations.set(0, RibbonDensity.COLLAPSED);
-			bandPanels = rebuildBands(bandRow, bandConstraints, tab.getBands(), presentations, bandPanels);
-		}
+		discardMeasuresOfOtherTypography();
+		List<RibbonBandPanel> bandPanels = buildBands(tab.getBands(), availableBandWidth);
+		addBands(bandRow, bandConstraints, bandPanels);
+		int tallestContent = 0;
 		for (RibbonBandPanel bandPanel : bandPanels) {
 			tallestContent = Math.max(tallestContent, bandPanel.getContentPreferredHeight());
-			tallestBand = Math.max(tallestBand, bandPanel.getPreferredSize().height);
 		}
+		int tallestBand = 0;
 		for (RibbonBandPanel bandPanel : bandPanels) {
 			bandPanel.applyContentHeight(tallestContent);
 			tallestBand = Math.max(tallestBand, bandPanel.getPreferredSize().height);
@@ -2225,11 +2195,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		for (int index = 0; index < bandPanels.size(); index++) {
 			bandPanels.get(index).setShowSeparator(index < bandPanels.size() - 1);
 		}
-		// Band captions use the configured title font plus one top pixel in their border.
-		int captionHeight = Math.max(theme.bandTitleHeight(), getFontMetrics(theme.bandTitleFont()).getHeight() + 1);
-		int minimumBandHeight = theme.largeButtonHeight() + captionHeight + 2;
-		int bandRowHeight = Math.max(theme.surfaceHeight(), Math.max(tallestBand + 6, minimumBandHeight + 6));
-		int shellHeight = bandRowHeight + 3;
+		int bandRowHeight = bandRowHeight(tallestBand);
+		int shellHeight = bandRowHeight + SHELL_VERTICAL_INSETS;
 		recordBandHeight(tabId, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET);
 		int requiredWidth = requiredWidth(bandPanels, bandRow);
 		bandRow.setPreferredSize(new Dimension(requiredWidth, bandRowHeight));
@@ -2241,6 +2208,63 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		surfaceInset.add(shell, BorderLayout.CENTER);
 		surfaceInset.setPreferredSize(new Dimension(0, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET));
 		return surfaceInset;
+	}
+
+	private int bandRowHeight(int tallestBand) {
+		// Band captions use the configured title font plus one top pixel in their border.
+		int captionHeight = Math.max(theme.bandTitleHeight(), getFontMetrics(theme.bandTitleFont()).getHeight() + 1);
+		int minimumBandHeight = theme.largeButtonHeight() + captionHeight + 2;
+		return Math.max(theme.surfaceHeight(), Math.max(tallestBand + 6, minimumBandHeight + 6));
+	}
+
+	/** The body height that {@link #buildTabBody} gives the tab at the current width, from the measured groups alone. */
+	private int measuredBodyHeight(SwingRibbonModel.RibbonTab tab) {
+		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), theme.horizontalInset(),
+			BAND_ROW_HORIZONTAL_INSET);
+		List<RibbonDensity> presentations = RibbonBandLayoutPolicy.presentations(tab.getBands(), availableBandWidth,
+			BAND_GAP, (band, density) -> measure(new BandPresentation(band, density)).width());
+		int tallestContent = 0;
+		int tallestCaption = 0;
+		for (int index = 0; index < presentations.size(); index++) {
+			BandMeasure measure = measure(new BandPresentation(tab.getBands().get(index), presentations.get(index)));
+			tallestContent = Math.max(tallestContent, measure.contentHeight());
+			tallestCaption = Math.max(tallestCaption, measure.captionHeight());
+		}
+		return bandRowHeight(tallestContent + tallestCaption) + SHELL_VERTICAL_INSETS
+			+ SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET;
+	}
+
+	/** Builds a group only when this presentation of it has not been measured since the typography changed. */
+	private BandMeasure measure(BandPresentation presentation) {
+		BandMeasure known = bandMeasures.get(presentation);
+		if (known != null) return known;
+		RibbonBandPanel panel = buildBand(presentation);
+		unregisterButtons(List.of(panel));
+		return bandMeasures.get(presentation);
+	}
+
+	private RibbonBandPanel buildBand(BandPresentation presentation) {
+		RibbonBandPanel panel = bandFactory.buildBand(presentation.band(), presentation.density());
+		Dimension size = panel.getPreferredSize();
+		int contentHeight = panel.getContentPreferredHeight();
+		bandMeasures.put(presentation, new BandMeasure(size.width, contentHeight, size.height - contentHeight));
+		return panel;
+	}
+
+	/** Builds each group in the presentation that the width allows, and no group twice in one presentation. */
+	private List<RibbonBandPanel> buildBands(List<SwingRibbonModel.RibbonBand> bands, int availableBandWidth) {
+		Map<BandPresentation, RibbonBandPanel> built = new LinkedHashMap<>();
+		List<RibbonDensity> presentations = RibbonBandLayoutPolicy.presentations(bands, availableBandWidth, BAND_GAP,
+			(band, density) -> built.computeIfAbsent(new BandPresentation(band, density), this::buildBand)
+				.getPreferredSize().width);
+		List<RibbonBandPanel> result = new ArrayList<>(bands.size());
+		for (int index = 0; index < bands.size(); index++) {
+			var presentation = new BandPresentation(bands.get(index), presentations.get(index));
+			RibbonBandPanel panel = built.remove(presentation);
+			result.add(panel == null ? buildBand(presentation) : panel);
+		}
+		unregisterButtons(built.values());
+		return result;
 	}
 
 	private JPanel createTabBody(String tabId) {
@@ -2258,86 +2282,18 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return RibbonBandLayoutPolicy.collapseOrder(bands);
 	}
 
-	/**
-	 * If a remaining primary group is still too wide, reduce that group's secondary
-	 * commands, right to left, only until the row fits.  Never apply this to every
-	 * group at once: that was the source of the row of icon-and-ellipsis placeholders.
-	 */
-	private List<RibbonBandPanel> reduceSecondaryCommands(JPanel row, GridBagConstraints constraints,
-		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations,
-		List<RibbonBandPanel> bandPanels, int availableWidth) {
-		List<RibbonBandPanel> result = bandPanels;
-		for (int index = bands.size() - 1;
-			index >= 0 && availableWidth > 0 && !fitsInWidth(result, availableWidth, row);
-			index--) {
-			RibbonDensity current = presentations.get(index);
-			if (current == RibbonDensity.COLLAPSED || current == RibbonDensity.PRIORITY_COMPACT) continue;
-			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
-			result = rebuildBands(row, constraints, bands, presentations, result);
-		}
-		return result;
-	}
-
-	private List<RibbonBandPanel> compactMixedPriorityGroups(JPanel row, GridBagConstraints constraints,
-		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations,
-		List<RibbonBandPanel> bandPanels, int availableWidth) {
-		List<RibbonBandPanel> result = bandPanels;
-		for (int index : collapseOrder(bands)) {
-			if (availableWidth <= 0 || fitsInWidth(result, availableWidth, row)) break;
-			var band = bands.get(index);
-			if (band.isCustomBand() || band.getButtons().stream().noneMatch(button ->
-				!RibbonDensity.PRIORITY_COMPACT.collapses(button.getCollapsePriority()))
-				|| band.getButtons().stream().noneMatch(button ->
-					RibbonDensity.PRIORITY_COMPACT.collapses(button.getCollapsePriority()))) continue;
-			RibbonDensity previous = presentations.get(index);
-			int previousWidth = requiredWidth(result, row);
-			presentations.set(index, RibbonDensity.PRIORITY_COMPACT);
-			result = rebuildBands(row, constraints, bands, presentations, result);
-			// An overflow control may be wider than the commands it replaces. Never
-			// retain a presentation that failed to save space.
-			if (requiredWidth(result, row) >= previousWidth) {
-				presentations.set(index, previous);
-				result = rebuildBands(row, constraints, bands, presentations, result);
-			}
-		}
-		return result;
-	}
-
-	private static boolean fitsInWidth(List<RibbonBandPanel> bandPanels, int availableWidth, Container container) {
-		return requiredWidth(bandPanels, container) <= availableWidth;
-	}
-
 	private static int requiredWidth(List<RibbonBandPanel> bandPanels, Container container) {
 		int rowInsets = container.getInsets().left + container.getInsets().right;
 		return RibbonBandLayoutPolicy.requiredWidth(bandPanels, band -> band.getPreferredSize().width,
 			rowInsets, BAND_GAP);
 	}
 
-	private static List<RibbonDensity> uniformPresentation(int bandCount, RibbonDensity presentation) {
-		List<RibbonDensity> result = new ArrayList<>(bandCount);
-		for (int index = 0; index < bandCount; index++) result.add(presentation);
-		return result;
-	}
-
-	private List<RibbonBandPanel> rebuildBands(JPanel row, GridBagConstraints constraints,
-		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations, List<RibbonBandPanel> previous) {
-		unregisterButtons(previous);
-		row.removeAll();
-		constraints.gridx = 0;
-		return addBands(row, constraints, bands, presentations);
-	}
-
-	private List<RibbonBandPanel> addBands(Container row, GridBagConstraints constraints,
-		List<SwingRibbonModel.RibbonBand> bands, List<RibbonDensity> presentations) {
-		List<RibbonBandPanel> result = new ArrayList<>(bands.size());
-		for (int index = 0; index < bands.size(); index++) {
-			SwingRibbonModel.RibbonBand band = bands.get(index);
-			RibbonBandPanel panel = bandFactory.buildBand(band, presentations.get(index));
-			result.add(panel);
+	private static void addBands(Container row, GridBagConstraints constraints, List<RibbonBandPanel> bandPanels) {
+		for (int index = 0; index < bandPanels.size(); index++) {
 			GridBagConstraints bandConstraints = (GridBagConstraints) constraints.clone();
 			// requiredWidth counts the gaps between groups; one more behind the last group would squeeze them all.
-			if (index == bands.size() - 1) bandConstraints.insets = new Insets(0, 0, 0, 0);
-			row.add(panel, bandConstraints);
+			if (index == bandPanels.size() - 1) bandConstraints.insets = new Insets(0, 0, 0, 0);
+			row.add(bandPanels.get(index), bandConstraints);
 			constraints.gridx++;
 		}
 		// GridBagLayout centres a grid with no weighted column.  A trailing glue
@@ -2352,7 +2308,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		glueConstraints.fill = GridBagConstraints.HORIZONTAL;
 		glueConstraints.insets = new Insets(0, 0, 0, 0);
 		row.add(Box.createHorizontalGlue(), glueConstraints);
-		return result;
 	}
 
 	private void showDisplayModePopup(java.awt.event.MouseEvent event) {
@@ -2385,17 +2340,41 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			provisionalBandHeight = Math.max(provisionalBandHeight, height);
 			return;
 		}
-		var configuration = getGraphicsConfiguration();
-		var geometry = new HeightGeometry(getWidth(), theme.buttonFont(), theme.bandTitleFont(),
-			theme.surfaceHeight(), theme.largeButtonHeight(), theme.inlineButtonHeight(), theme.bandTitleHeight(),
-			theme.buttonVerticalInset(), theme.horizontalInset(),
-			configuration == null ? null : configuration.getDefaultTransform());
+		var geometry = heightGeometry(getWidth());
 		if (!geometry.equals(measuredHeightGeometry)) {
 			// Width, typography and monitor scale can change natural group heights.
 			bandHeights.clear();
 			measuredHeightGeometry = geometry;
+			// Reserve the height of every tab now. A taller tab opened later, or a contextual
+			// tab that appears later, must not move the document (#4166).
+			for (SwingRibbonModel.RibbonTab tab : model.getTabs()) {
+				if (!isBackstageTab(tab.getId()) && !tab.getId().equals(tabId))
+					bandHeights.put(tab.getId(), measuredBodyHeight(tab));
+			}
 		}
 		bandHeights.put(tabId, height);
+	}
+
+	private HeightGeometry heightGeometry(int width) {
+		return new HeightGeometry(width, theme.buttonFont(), theme.bandTitleFont(),
+			theme.surfaceHeight(), theme.largeButtonHeight(), theme.inlineButtonHeight(), theme.bandTitleHeight(),
+			theme.buttonVerticalInset(), theme.horizontalInset(), deviceTransform());
+	}
+
+	/** Before the ribbon is in a window, Swing measures text for the default screen. */
+	private java.awt.geom.AffineTransform deviceTransform() {
+		var configuration = getGraphicsConfiguration();
+		if (configuration == null && !java.awt.GraphicsEnvironment.isHeadless())
+			configuration = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+				.getDefaultConfiguration();
+		return configuration == null ? null : configuration.getDefaultTransform();
+	}
+
+	private void discardMeasuresOfOtherTypography() {
+		var geometry = heightGeometry(0);
+		if (geometry.equals(bandMeasureGeometry)) return;
+		bandMeasures.clear();
+		bandMeasureGeometry = geometry;
 	}
 
 	private void updatePreferredHeight() {
