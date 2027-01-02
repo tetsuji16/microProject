@@ -120,12 +120,57 @@ class ModelTransactionTest {
 		assertEquals(1, fixture.restores);
 	}
 
+	/** #4272: a fatal restore error is not a checked transaction failure. Made in advance; no real VM damage. */
+	@ParameterizedTest
+	@ValueSource(classes = { OutOfMemoryError.class, InternalError.class, ThreadDeath.class })
+	void fatalRestoreErrorIsPrimaryAfterOrdinaryApplyFailure(Class<? extends Error> kind) throws Exception {
+		Fixture fixture = new Fixture(ModelTransaction.Stage.INVARIANT);
+		Error fatal = kind.getConstructor().newInstance();
+		fixture.restoreFatal = fatal;
+		Error thrown = assertThrows(Error.class, () -> ModelTransaction.execute(fixture));
+		assertSame(fatal, thrown);
+		assertEquals(java.util.List.of(fixture.failure), java.util.List.of(thrown.getSuppressed()));
+		assertEquals(0, fixture.commits);
+		assertEquals(1, fixture.restores);
+	}
+
+	@Test
+	void fatalApplyErrorWithSuccessfulRestoreIsNotAReportedRestoreFailure() {
+		var fixture = new Fixture(null);
+		fixture.failure = new InternalError("fatal apply with normal restore");
+		fixture.failApply = true;
+		var reports = new java.util.concurrent.atomic.AtomicInteger();
+		assertSame(fixture.failure, assertThrows(Error.class, () -> ModelTransaction.execute(fixture, (edit, restore) -> {
+			reports.incrementAndGet();
+			return RestorationFailure.primary(edit, restore);
+		})));
+		assertEquals(0, reports.get());
+		assertEquals(1, fixture.restores);
+		assertEquals(4, fixture.value);
+		assertEquals(0, fixture.commits);
+	}
+
+	@Test
+	void distinctFatalRestoreErrorSupersedesFatalApplyWithoutCycles() {
+		var fixture = new Fixture(null);
+		var apply = new InternalError("apply");
+		var restore = new OutOfMemoryError("restore");
+		fixture.failure = apply;
+		fixture.failApply = true;
+		fixture.restoreFatal = restore;
+		assertSame(restore, assertThrows(Error.class, () -> ModelTransaction.execute(fixture)));
+		assertEquals(java.util.List.of(apply), java.util.List.of(restore.getSuppressed()));
+		assertEquals(0, apply.getSuppressed().length);
+		assertEquals(1, fixture.restores);
+		assertEquals(0, fixture.commits);
+	}
+
 	private static final class Fixture implements ModelTransaction.Steps<Integer, Integer> {
 		private final ModelTransaction.Stage failingStage;
 		private int value = 4;
 		private int commits;
 		private boolean failRestore;
-		private AssertionError restoreFatal;
+		private Error restoreFatal;
 		private int restores;
 		private boolean failCommit;
 		private boolean failApply;
