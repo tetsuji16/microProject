@@ -140,6 +140,34 @@ class TestSourceInventoryTest(unittest.TestCase):
 					self.assertTrue(all(c["gates"] == ["test"] for c in row["contracts"]))
 			self.assertEqual([], report["missing_or_ambiguous_contracts"])
 
+	def test_jqwik_wildcard_respects_package_annotation_types(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			files = {
+				"core/src/test/java/p/Local.java": "package p; @interface Property {}",
+				"core/src/test/java/p/Wild.java": "package p; import net.jqwik.api.*; class Wild { @Property void custom() {} @Example void real() {} }",
+				"core/src/test/java/p/Explicit.java": "package p; import net.jqwik.api.Property; class Explicit { @Property void real() {} }",
+				"core/src/test/java/p/Qualified.java": "package p; class Qualified { @net.jqwik.api.Property void real() {} }",
+				"core/src/test/java/q/Other.java": "package q; import net.jqwik.api.*; class Other { @Property void real() {} }",
+				"core/src/main/java/q/Nested.java": "package q; class Nested { @interface Property {} } // @interface Example {}",
+				"core/src/main/java/r/Custom.java": "package r; public @ /* comment */ interface Example {}",
+				"core/src/test/java/r/MainShadow.java": "package r; import net.jqwik.api.*; class MainShadow { @Example void custom() {} }",
+				"core/src/guiTest/java/p/GuiShadow.java": "package p; import net.jqwik.api.*; class GuiShadow { @Property void custom() {} }",
+				"core/src/guiTest/java/q/GuiOnly.java": "package q; @interface Property {}",
+				"other/src/test/java/p/SeparateModule.java": "package p; import net.jqwik.api.*; class SeparateModule { @Property void real() {} }",
+			}
+			for relative, content in files.items():
+				path = root / "modules" / relative
+				path.parent.mkdir(parents=True, exist_ok=True)
+				path.write_text(content, encoding="utf-8")
+			rows = {Path(row["path"]).stem: row for row in inventory.test_sources(root)}
+			for name, expected in {"Wild": ["real"], "Explicit": ["real"], "Qualified": ["real"],
+					"Other": ["real"], "MainShadow": [], "GuiShadow": [], "SeparateModule": ["real"]}.items():
+				with self.subTest(name=name):
+					self.assertEqual(expected, [c["method"] for c in rows[name]["contracts"]])
+					self.assertEqual(len(expected), rows[name]["junit_annotations"])
+					self.assertEqual("test" if expected else "support", rows[name]["classification"])
+
 	def test_ribbon_selector_count_stays_jupiter_only(self):
 		self.assertEqual([], inventory.TEST_ANNOTATION.findall(
 			"import net.jqwik.api.*; @Property void a() {} @net.jqwik.api.Example void b() {}"))

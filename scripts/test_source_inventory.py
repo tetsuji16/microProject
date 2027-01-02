@@ -49,20 +49,21 @@ DIAGNOSTICS = {"GuiRunReport", "ScreenReviewSheets"}
 METHOD = re.compile(r"\b(?:void|[\w.]+(?:<[^;{}()]+>)?(?:\[\])?)\s+(\w+)\s*\(")
 
 
-def jqwik_names(searchable: str) -> set[str]:
+def jqwik_names(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()) -> set[str]:
     """Return the simple annotation names that mean jqwik's own in this file."""
     return {
         name for name in ("Property", "Example")
         if not re.search(rf"@\s*interface\s+{name}\b", searchable)
         and (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
-             or re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
+             or name not in package_annotations
+             and re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
              and not re.search(rf"\bimport\s+[\w.\s]+\.\s*{name}\s*;", searchable))
     }
 
 
-def test_annotations(searchable: str) -> list[re.Match[str]]:
+def test_annotations(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()) -> list[re.Match[str]]:
     """Return the Jupiter and jqwik test annotations in source order."""
-    names = jqwik_names(searchable)
+    names = jqwik_names(searchable, package_annotations)
     return sorted(
         [*TEST_ANNOTATION.finditer(searchable),
          *(match for match in JQWIK_ANNOTATION.finditer(searchable)
@@ -71,11 +72,12 @@ def test_annotations(searchable: str) -> list[re.Match[str]]:
     )
 
 
-def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[dict[str, object]]:
+def contracts(source: str, searchable: str, source_set: str, stem: str,
+              package_annotations: set[str] | frozenset[str] = frozenset()) -> list[dict[str, object]]:
     # java_views masks comments and strings without moving source offsets.
     cases = []
     previous = 0
-    for annotation in test_annotations(searchable):
+    for annotation in test_annotations(searchable, package_annotations):
         method = METHOD.search(searchable, annotation.end())
         if not method:
             continue
@@ -92,24 +94,55 @@ def contracts(source: str, searchable: str, source_set: str, stem: str) -> list[
     return cases
 
 
+def java_package(searchable: str) -> str:
+    match = re.search(r"\bpackage\s+([\w.\s]+)\s*;", searchable)
+    return re.sub(r"\s+", "", match[1]) if match else ""
+
+
+def package_annotation_index(modules: Path) -> dict[tuple[str, str, str], set[str]]:
+    """Index visible top-level, same-package source annotations; nested types are not package members."""
+    index: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    tokens = re.compile(r"[{}]|@\s*interface\s+(Property|Example)\b")
+    for source_set in ("main", "test", "guiTest"):
+        for path in modules.glob(f"*/src/{source_set}/java/**/*.java"):
+            text = path.read_text(encoding="utf-8")
+            if "interface" not in text or not ("Property" in text or "Example" in text):
+                continue
+            searchable, _ = java_views(text)
+            depth = 0
+            for token in tokens.finditer(searchable):
+                if token[0] == "{":
+                    depth += 1
+                elif token[0] == "}":
+                    depth -= 1
+                elif depth == 0:
+                    index[path.relative_to(modules).parts[0], source_set, java_package(searchable)].add(token[1])
+    return index
+
 def test_sources(repo: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     modules = repo / "modules"
+    package_index = package_annotation_index(modules)
     for source_set in ("test", "guiTest"):
         for path in sorted(modules.glob(f"*/src/{source_set}/java/**/*.java")):
             text = path.read_text(encoding="utf-8")
             searchable, comment_free = java_views(text)
-            annotations = test_annotations(searchable)
+            module = path.relative_to(modules).parts[0]
+            package = java_package(searchable)
+            visible_sets = ("main", "test", "guiTest") if source_set == "guiTest" else ("main", "test")
+            package_annotations = set().union(*(package_index.get((module, visible, package), set())
+                                                 for visible in visible_sets))
+            annotations = test_annotations(searchable, package_annotations)
             classes = CLASS_DECLARATION.findall(searchable)
             rows.append(
                 {
                     "path": path.relative_to(repo).as_posix(),
-                    "module": path.relative_to(modules).parts[0],
+                    "module": module,
                     "source_set": source_set,
                     "classification": "test" if annotations else (
                         "diagnostic" if path.stem in DIAGNOSTICS else "support"
                     ),
-                    "contracts": contracts(text, searchable, source_set, path.stem),
+                    "contracts": contracts(text, searchable, source_set, path.stem, package_annotations),
                     "class_names": classes,
                     "junit_annotations": len(annotations),
                 }
