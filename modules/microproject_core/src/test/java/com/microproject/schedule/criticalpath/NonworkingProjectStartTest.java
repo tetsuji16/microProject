@@ -1,0 +1,146 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2027 microProject
+ *******************************************************************************/
+package com.microproject.schedule.criticalpath;
+
+import static org.junit.jupiter.api.Assertions.*;
+import java.time.Instant;
+import com.microproject.datatype.Duration;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.schedule.ConstraintType;
+import com.microproject.undo.DataFactoryUndoController;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * Regression candidate for #4256/#4106. Fixture dates follow the same
+ * fixed UTC project calendar convention as NonworkingProjectStartImportTest.
+ * The assertions describe planned behavior, not native MSP measurements.
+ */
+class NonworkingProjectStartTest {
+    private static final long SUNDAY = at("2026-06-07T18:00:00Z");
+    private static final long MONDAY = at("2026-06-08T08:00:00Z");
+    private static final long HOUR = 3_600_000L;
+    private static long at(String text) { return Instant.parse(text).toEpochMilli(); }
+
+    private static Project project(long start) {
+        var history = new DataFactoryUndoController();
+        var pool = ResourcePool.createRourcePool("planned-boundary", history);
+        pool.setLocal(true);
+        var project = Project.createProject(pool, history);
+        project.initialize(false, false);
+        project.setStart(start);
+        project.setStartConstraint(start);
+        return project;
+    }
+
+    private static NormalTask task(Project project, String name, long duration) {
+        var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+        task.setName(name);
+        task.setDuration(duration);
+        return task;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ASAP,false","SNLT,false","FNLT,false",
+                "ASAP,true","SNLT,true","FNLT,true"})
+    void feasibleDeadlineDoesNotMakeTheFirstWorkingStartNonworking(
+            ConstraintType.Kind kind, boolean dependent) throws Exception {
+        var project = project(SUNDAY);
+        try {
+            var first = dependent ? task(project, "Predecessor", HOUR) : null;
+            var target = task(project, "Target", HOUR);
+            long limit = at("2026-06-09T17:00:00Z");
+            target.setScheduleConstraint(kind.code(), kind == ConstraintType.Kind.ASAP ? 0L : limit);
+            if (dependent)
+                DependencyService.getInstance().newDependency(first, target,
+                    DependencyType.Kind.FS, 0L, project);
+            project.recalculate();
+            long start = MONDAY + (dependent ? HOUR : 0);
+            assertAll(
+                () -> assertEquals(start, target.getStart()),
+                () -> assertEquals(start + HOUR, target.getEnd()),
+                () -> assertEquals(HOUR, target.getDurationMillis()),
+                () -> assertEquals(0L, target.getActualStart()),
+                () -> assertEquals(kind, target.getConstraintTypeKind()),
+                () -> assertEquals(kind == ConstraintType.Kind.ASAP ? 0L : limit, target.getConstraintDate()),
+                () -> assertEquals(SUNDAY, project.getStartConstraint()));
+            if (dependent) assertEquals(start, first.getEnd());
+            project.recalculate();
+            assertEquals(start, target.getStart(), "recalculation must not reintroduce the nonworking boundary");
+        } finally { project.dispose(); }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value=ConstraintType.Kind.class, names={"ASAP","SNLT","FNLT"})
+    void alreadyWorkingStartIsNotShifted(ConstraintType.Kind kind) {
+        var project = project(MONDAY);
+        try {
+            var target = task(project, "Working start", HOUR);
+            long limit = at("2026-06-09T17:00:00Z");
+            target.setScheduleConstraint(kind.code(), kind == ConstraintType.Kind.ASAP ? 0L : limit);
+            project.recalculate();
+            assertEquals(MONDAY, target.getStart());
+            assertEquals(MONDAY + HOUR, target.getEnd());
+            assertEquals(kind, target.getConstraintTypeKind());
+        } finally { project.dispose(); }
+    }
+
+    @Test
+    void explicitManualDatesAreNotMoved() {
+        var project = project(SUNDAY);
+        try {
+            var manual = task(project, "Manual", HOUR);
+            manual.setManuallyScheduled(true);
+            manual.setManualDates(SUNDAY, SUNDAY + HOUR);
+            project.recalculate();
+            assertEquals(SUNDAY, manual.getStart());
+            assertEquals(SUNDAY + HOUR, manual.getEnd());
+        } finally { project.dispose(); }
+    }
+
+    @Test
+    void fixedStartIsNotReinterpretedAsAnAutomaticDeadline() {
+        var project = project(SUNDAY);
+        try {
+            var fixed = task(project, "Fixed", HOUR);
+            fixed.setScheduleConstraint(ConstraintType.Kind.MSO.code(), MONDAY + HOUR);
+            project.recalculate();
+            assertEquals(MONDAY + HOUR, fixed.getStart());
+            assertEquals(MONDAY + HOUR, fixed.getConstraintDate());
+            assertEquals(ConstraintType.Kind.MSO, fixed.getConstraintTypeKind());
+        } finally { project.dispose(); }
+    }
+
+    @Test
+    void recordedActualStartIsNotMoved() {
+        var project = project(SUNDAY);
+        try {
+            var actual = task(project, "Started", 2 * HOUR);
+            actual.setActualStart(MONDAY + HOUR);
+            project.recalculate();
+            assertEquals(MONDAY + HOUR, actual.getActualStart());
+            assertEquals(MONDAY + HOUR, actual.getStart());
+        } finally { project.dispose(); }
+    }
+
+    @Test
+    void zeroAndElapsedDoNotEnterThePositiveWorkingDurationPolicy() {
+        var project = project(SUNDAY);
+        try {
+            var point = task(project, "Point", 0L);
+            var elapsed = task(project, "Elapsed", Duration.setAsElapsedHours(HOUR));
+            project.recalculate();
+            assertEquals(SUNDAY, point.getStart());
+            assertEquals(SUNDAY, elapsed.getStart());
+            assertEquals(SUNDAY + HOUR, elapsed.getEnd());
+        } finally { project.dispose(); }
+    }
+}
