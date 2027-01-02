@@ -78,7 +78,9 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 		v.applyTransformer();
 		v.publishProjectionIndex(modelRevision);
 
-		applyUpdates(oldList, visibleElements, updates, v.getEvents(), this);
+		List<CacheEvent> batch = new ArrayList<>();
+		applyUpdates(oldList, visibleElements, updates, batch, this);
+		v.addEvents(batch);
 
 	}
 
@@ -227,26 +229,15 @@ public class NodeCache extends CellCache<GraphicNode, VisibleNodes> {
 	        element.fireGraphicNodesCompositeEvent(source,nodeEvents,edgeEvents);
 	}
 	public void fireEvents(Object source, VisibleNodes nodes) {
-	    List<CacheEvent> nodeEvents=nodes.getEvents();
-	    List<CacheEvent> edgeEvents=nodes.getVisibleDependencies().getEvents();
-        if (nodeEvents.size()>0||edgeEvents.size()>0){
-		    nodes.fireGraphicNodesCompositeEvent(source,nodeEvents,edgeEvents);
-	        nodes.clearEvents();
-	        nodes.getVisibleDependencies().clearEvents();
-	
-        }
+		// Detach pending updates before calling listeners: a listener may close its
+		// view, create another one, or queue a new edit during table notification.
+		List<CacheEvent> nodeEvents = nodes.drainEvents();
+		List<CacheEvent> edgeEvents = nodes.getVisibleDependencies().drainEvents();
+		if (!nodeEvents.isEmpty() || !edgeEvents.isEmpty())
+			nodes.fireGraphicNodesCompositeEvent(source, nodeEvents, edgeEvents);
 	}
 	public void fireEvents(Object source) {
-	    for (VisibleNodes v : visibleElements) {
-	        List<CacheEvent> nodeEvents=v.getEvents();
-	        List<CacheEvent> edgeEvents=v.getVisibleDependencies().getEvents();
-	        if (nodeEvents.size()>0||edgeEvents.size()>0){
-	            v.fireGraphicNodesCompositeEvent(source,nodeEvents,edgeEvents);
-	            v.clearEvents();
-	            v.getVisibleDependencies().clearEvents();
-	        }
-	    }
+		for (VisibleNodes view : visibleElements)
+			fireEvents(source, view);
 	}
-
 }
-

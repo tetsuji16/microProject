@@ -78,6 +78,50 @@ class NodeCacheEventTraversalTest {
 		assertTrue(second.getElements().isEmpty());
 	}
 
+	@Test
+	void closingAViewDuringDispatchDoesNotSkipTheFollowingView() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			NodeCache cache = new NodeCache();
+			VisibleNodes first = visibleNodes("first");
+			VisibleNodes next = visibleNodes("next");
+			List<String> delivered = new ArrayList<>();
+			first.addNodeModelListener(event -> {
+				delivered.add("first");
+				cache.removeVisibleElements(first);
+			});
+			next.addNodeModelListener(event -> delivered.add("next"));
+			cache.addVisibleElements(first);
+			cache.addVisibleElements(next);
+			cache.fireEvents(this);
+			assertEquals(List.of("first", "next"), delivered);
+		});
+	}
+
+	@Test
+	void closingAndEditingDuringNotificationCannotMutateTheDeliveredBatch() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			NodeCache cache = new NodeCache();
+			VisibleNodes nodes = visibleNodes("initial");
+			CacheEvent first = nodes.getEvents().getFirst();
+			CacheEvent other = new CacheEvent(this, CacheEvent.NODES_CHANGED, List.of("other"), List.of());
+			nodes.addEvent(other);
+			List<CacheEvent> seen = new ArrayList<>();
+			nodes.addNodeModelListener(event -> {
+				for (CacheEvent entry : event.getNodeEvents()) {
+					seen.add(entry);
+					if (entry == first) {
+						nodes.clearEvents();
+						nodes.addEvent(other);
+					}
+				}
+			});
+			cache.fireEvents(this, nodes);
+			assertEquals(List.of(first, other), seen);
+			cache.fireEvents(this, nodes);
+			assertEquals(List.of(first, other, other), seen);
+		});
+	}
+
 	private static VisibleNodes visibleNodes(String name) {
 		VisibleNodes nodes = new VisibleNodes(name, ignored -> { });
 		nodes.setVisibleDependencies(new VisibleDependencies(name));

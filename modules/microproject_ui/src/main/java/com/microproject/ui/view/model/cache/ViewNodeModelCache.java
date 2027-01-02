@@ -318,9 +318,9 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		((NodeCacheTransformer) visibleNodes.getTransformer()).getTransformer().removeViewTransformerListener(this);
 		reference.unbindView(visibleNodes, visibleDependencies);
 		visibleNodes.clear();
-		visibleNodes.getEvents().clear();
+		visibleNodes.clearEvents();
 		visibleDependencies.clear();
-		visibleDependencies.getEvents().clear();
+		visibleDependencies.clearEvents();
 		if (ownsReference)
 			reference.close();
     }

@@ -36,7 +36,7 @@ import com.microproject.ui.view.model.transform.CacheTransformer;
 public abstract class VisibleElements<T>{
 	protected ArrayList<T> elements;
     protected CacheTransformer<T> transformer;
-    protected List<CacheEvent> events;
+    private final List<CacheEvent> events;
     protected String viewName;
 
 	public VisibleElements(String viewName,CacheTransformer<T> transformer) {
@@ -97,13 +97,23 @@ public abstract class VisibleElements<T>{
 	}
     
     
-    public List<CacheEvent> getEvents() {
-        return events;
+    public synchronized List<CacheEvent> getEvents() {
+        return List.copyOf(events);
     }
-    public void addEvent(CacheEvent event) {
+    public synchronized void addEvent(CacheEvent event) {
         events.add(event);
     }
-    public void clearEvents() {
+    synchronized void addEvents(List<CacheEvent> batch) {
+        events.addAll(batch);
+    }
+
+    synchronized List<CacheEvent> drainEvents() {
+        List<CacheEvent> batch = List.copyOf(events);
+        events.clear();
+        return batch;
+    }
+
+    public synchronized void clearEvents() {
         events.clear();
     }
 

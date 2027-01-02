@@ -36,7 +36,7 @@ import java.util.Map;
  */
 public abstract class CellCache<E, V extends VisibleElements<?>>{
 	protected ArrayList<E> cache;
-	protected ArrayList<V> visibleElements;
+	protected final java.util.concurrent.CopyOnWriteArrayList<V> visibleElements;
 	protected Map<Object, E> baseIndex;
 	
 	/**
@@ -44,7 +44,7 @@ public abstract class CellCache<E, V extends VisibleElements<?>>{
 	 */
 	public CellCache() {
 		cache=new ArrayList<>();
-		visibleElements=new ArrayList<>();
+		visibleElements=new java.util.concurrent.CopyOnWriteArrayList<>();
 		baseIndex = new HashMap<>();
 	}
 		
@@ -72,7 +72,7 @@ public abstract class CellCache<E, V extends VisibleElements<?>>{
 	
 	
 	public ArrayList<V> getVisibleElements() {
-        return visibleElements;
+        return new ArrayList<>(visibleElements);
     }
 	public void addVisibleElements(V elements){
         visibleElements.add(elements);
