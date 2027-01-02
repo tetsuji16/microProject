@@ -27,6 +27,7 @@ import javax.swing.BoxLayout;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -41,6 +42,7 @@ import javax.swing.TransferHandler;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.field.FieldParseException;
+import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
@@ -121,6 +123,11 @@ public final class TaskBoard extends JPanel {
 	/** Gives a card list the keyboard focus; replaceable because headless tests have no focus. */
 	transient java.util.function.Consumer<JList<String>> focusRequester = JList::requestFocusInWindow;
 
+	private final JButton limitButton = new JButton(limitText("limitButton"));
+	private final JComboBox<OrderChoice> orderBox = new JComboBox<>();
+	private BoardInsight.Order order = BoardInsight.Order.MANUAL;
+	private transient BoardInsight insight;
+
 	/** Shows a message to the user. */
 	transient java.util.function.Consumer<String> notifier = text -> JOptionPane.showMessageDialog(this, text);
 
@@ -189,7 +196,211 @@ public final class TaskBoard extends JPanel {
 		bar.add(settings);
 		bar.add(undoButton);
 		bar.add(redoButton);
-		return bar;
+		limitButton.setName("taskBoardWipLimit");
+		limitButton.addActionListener(e -> promptWipLimit());
+		JPanel second = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		JLabel orderLabel = new JLabel(limitText("order"));
+		orderLabel.setLabelFor(orderBox);
+		orderBox.setName("taskBoardOrder");
+		orderBox.addActionListener(e -> {
+			if (orderBox.getSelectedItem() instanceof OrderChoice choice && choice.order() != order) {
+				order = choice.order();
+				refresh();
+			}
+		});
+		second.add(limitButton);
+		second.add(orderLabel);
+		second.add(orderBox);
+		JPanel rows = new JPanel();
+		rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+		rows.add(bar);
+		rows.add(second);
+		return rows;
+	}
+
+	/** Offers the orders the plan can give; consumption order needs buffers. */
+	private void updateOrderChoices() {
+		List<BoardInsight.Order> offered = new ArrayList<>(List.of(BoardInsight.Order.MANUAL, BoardInsight.Order.RECOMMENDED));
+		if (insight.hasBuffers()) offered.add(BoardInsight.Order.BUFFER);
+		if (!offered.contains(order)) order = BoardInsight.Order.MANUAL;
+		if (orderBox.getItemCount() != offered.size()) {
+			BoardInsight.Order chosen = order;
+			orderBox.removeAllItems();
+			offered.forEach(value -> orderBox.addItem(new OrderChoice(value)));
+			order = chosen;
+		}
+		orderBox.setSelectedIndex(offered.indexOf(order));
+	}
+
+	private record OrderChoice(BoardInsight.Order order) {
+		@Override public String toString() {
+			return limitText("order." + order);
+		}
+	}
+
+	/** Shows the cards in this order. The stored board and the plan keep theirs. */
+	void setOrder(BoardInsight.Order chosen) {
+		order = chosen;
+		refresh();
+	}
+
+	static String limitText(String key, Object... arguments) {
+		String pattern = java.util.ResourceBundle.getBundle("com.microproject.ui.taskboard.BoardLimits").getString(key);
+		return arguments.length == 0 ? pattern : java.text.MessageFormat.format(pattern, arguments);
+	}
+
+	// ----- WIP limits -----
+
+	/** Every card of the column, also the ones the filter hides. */
+	private int cardCount(String columnId) {
+		int count = 0;
+		for (Task task : project.getTaskList())
+			if (!task.isSummary() && task.getUniqueId() != 0L && columnOf(task.getUniqueId()).equals(columnId)) count++;
+		return count;
+	}
+
+	/** The one check of every route that puts a card into a column; says why when it refuses. */
+	private boolean admits(String columnId, boolean alreadyThere) {
+		for (WorkBoardData.Column column : columns()) {
+			if (!column.id().equals(columnId)) continue;
+			if (BoardLimits.admits(column.wipLimit(), cardCount(columnId), alreadyThere)) return true;
+			notifier.accept(limitText("refused", shownName(column), column.wipLimit()));
+			return false;
+		}
+		return true;
+	}
+
+	/** Sets the most cards a column takes, or removes the limit with null. */
+	public boolean setWipLimit(String columnId, Integer limit) {
+		if (project.isReadOnly() || limit != null && (limit < 1 || limit > BoardLimits.MAX_LIMIT)) return false;
+		WorkBoardData data = normalized();
+		List<WorkBoardData.Column> columns = new ArrayList<>(data.columns().size());
+		boolean changed = false;
+		for (WorkBoardData.Column column : data.columns()) {
+			if (column.id().equals(columnId) && !java.util.Objects.equals(column.wipLimit(), limit)) {
+				columns.add(new WorkBoardData.Column(column.id(), column.name(), column.visible(), limit));
+				changed = true;
+			} else columns.add(column);
+		}
+		return changed && apply(withColumns(data, columns));
+	}
+
+	private String shownName(WorkBoardData.Column column) {
+		return PrivacyDisplayMode.isMasked(project)
+				? java.text.MessageFormat.format(TaskDiscussion.text("maskedColumn"), columns().indexOf(column) + 1)
+				: column.name();
+	}
+
+	private void promptWipLimit() {
+		List<WorkBoardData.Column> columns = visibleColumns();
+		JComboBox<String> column = new JComboBox<>(columns.stream().map(this::shownName).toArray(String[]::new));
+		column.setName("taskBoardLimitColumn");
+		javax.swing.JTextField value = new javax.swing.JTextField(6);
+		value.setName("taskBoardLimitValue");
+		column.addActionListener(e -> {
+			Integer limit = columns.get(column.getSelectedIndex()).wipLimit();
+			value.setText(limit == null ? "" : limit.toString());
+		});
+		column.setSelectedIndex(0);
+		JPanel panel = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
+		JLabel columnLabel = new JLabel(limitText("limitColumn"));
+		columnLabel.setLabelFor(column);
+		JLabel valueLabel = new JLabel(limitText("limitValue"));
+		valueLabel.setLabelFor(value);
+		panel.add(columnLabel);
+		panel.add(column);
+		panel.add(valueLabel);
+		panel.add(value);
+		if (JOptionPane.showConfirmDialog(this, panel, limitText("limitTitle"), JOptionPane.OK_CANCEL_OPTION,
+				JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+		String entered = value.getText().trim();
+		Integer limit = null;
+		if (!entered.isEmpty()) {
+			try {
+				limit = Integer.valueOf(entered);
+			} catch (NumberFormatException refused) {
+				limit = Integer.valueOf(0);
+			}
+			if (limit < 1 || limit > BoardLimits.MAX_LIMIT) {
+				notifier.accept(limitText("limitInvalid", Integer.toString(BoardLimits.MAX_LIMIT)));
+				return;
+			}
+		}
+		setWipLimit(columns.get(column.getSelectedIndex()).id(), limit);
+	}
+
+	// ----- delay trial -----
+
+	/** What a delay of the task would do, in words; the document stays as it is. */
+	String delayReport(long taskId, int workingDays) {
+		Task task = findTask(taskId);
+		if (task == null) return limitText("delayUnsupported");
+		BoardLimits.DelayTrial trial;
+		try {
+			trial = BoardLimits.tryDelay(project, task, workingDays);
+		} catch (IllegalArgumentException | IllegalStateException refused) {
+			return limitText("delayFailed", refused.getMessage());
+		}
+		StringBuilder text = new StringBuilder(limitText("delayNothing")).append("\n\n")
+				.append(limitText("delayCase", PrivacyDisplayMode.taskName(project, task), Integer.toString(workingDays)))
+				.append('\n');
+		text.append(trial.movedMillis() == 0L ? limitText("delaySame", date(trial.finish()))
+				: limitText("delayFinish", date(trial.finish()), date(trial.trialFinish()),
+						UsabilityStrings.ccpmDuration(trial.movedMillis())));
+		if (trial.start() != trial.trialStart())
+			text.append('\n').append(limitText("delayStart", date(trial.start()), date(trial.trialStart())));
+		var now = trial.buffer();
+		var then = trial.trialBuffer();
+		text.append('\n').append(now == null || then == null ? limitText("delayNoBuffer")
+				: limitText("delayBuffer", UsabilityStrings.ccpmDuration(now.remainingMillis()),
+						UsabilityStrings.ccpmDuration(then.remainingMillis()), used(now), used(then)));
+		return text.toString();
+	}
+
+	private static String used(BoardLimits.ProjectBuffer buffer) {
+		return buffer.plannedMillis() <= 0L ? "—" : Math.round(100.0 * buffer.consumedMillis() / buffer.plannedMillis()) + "%";
+	}
+
+	private void promptDelay(long taskId) {
+		Task task = findTask(taskId);
+		if (task == null) return;
+		javax.swing.JSpinner days = new javax.swing.JSpinner(
+				new javax.swing.SpinnerNumberModel(1, 1, BoardLimits.MAX_DELAY_DAYS, 1));
+		days.setName("taskBoardDelayDays");
+		JPanel panel = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
+		JLabel label = new JLabel();
+		label.putClientProperty("html.disable", Boolean.TRUE);
+		label.setText(limitText("delayDays", PrivacyDisplayMode.taskName(project, task)));
+		label.setLabelFor(days);
+		panel.add(label);
+		panel.add(days);
+		if (JOptionPane.showConfirmDialog(this, panel, limitText("delayTitle"), JOptionPane.OK_CANCEL_OPTION,
+				JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+		JTextArea report = new JTextArea(delayReport(taskId, ((Number) days.getValue()).intValue()));
+		report.setName("taskBoardDelayReport");
+		report.setEditable(false);
+		report.setOpaque(false);
+		report.setLineWrap(true);
+		report.setWrapStyleWord(true);
+		report.setColumns(44);
+		JOptionPane.showMessageDialog(this, report, limitText("delayTitle"), JOptionPane.PLAIN_MESSAGE);
+	}
+
+	/** The block reasons and buffer of a card, one line each. */
+	private String insightText(long taskId) {
+		StringBuilder text = new StringBuilder();
+		var reasons = insight.blocks(taskId);
+		if (!reasons.isEmpty()) {
+			var labels = java.util.ResourceBundle.getBundle("com.microproject.ui.view.views.CcpmManagement");
+			text.append("\n").append(limitText("blocked", reasons.stream()
+					.map(reason -> labels.getString("daily.reason." + reason))
+					.collect(java.util.stream.Collectors.joining(" · "))));
+		}
+		var buffer = insight.buffer(taskId);
+		if (buffer != null)
+			text.append("\n").append(limitText("buffer." + buffer.kind(),
+					UsabilityStrings.ccpmDuration(buffer.remainingMillis())));
+		return text.toString();
 	}
 
 	// ----- model operations -----
@@ -245,7 +456,7 @@ public final class TaskBoard extends JPanel {
 		WorkBoardData data = normalized();
 		if (data.columns().stream().noneMatch(column -> column.id().equals(targetColumnId))) return false;
 		String current = columnOf(taskId);
-		if (current.equals(targetColumnId)) return false;
+		if (current.equals(targetColumnId) || !admits(targetColumnId, false)) return false;
 		List<WorkBoardData.TaskDetails> tasks = new ArrayList<>(data.tasks().size() + 1);
 		boolean replaced = false;
 		for (WorkBoardData.TaskDetails details : data.tasks()) {
@@ -307,6 +518,7 @@ public final class TaskBoard extends JPanel {
 		WorkBoardData data = normalized();
 		List<WorkBoardData.Column> columns = data.columns();
 		String target = columns.stream().anyMatch(column -> column.id().equals(columnId)) ? columnId : columns.getFirst().id();
+		if (!admits(target, false)) return 0L;
 		var support = project.getUndoController() == null ? null : project.getUndoController().getEditSupport();
 		long taskId = 0L;
 		// The new task and its column are one undo step.
@@ -525,13 +737,13 @@ public final class TaskBoard extends JPanel {
 			if (focused) break;
 		}
 		shownTaskIds.clear();
+		insight = BoardInsight.capture(project);
 		columnsPanel.removeAll();
 		cardLists.clear();
 		listModels.clear();
 		for (WorkBoardData.Column column : visibleColumns()) {
 			addColumnPanel(column);
-			List<Long> ids = cardsFor(column.id()).stream().map(Task::getUniqueId).toList();
-			shownTaskIds.put(column.id(), ids);
+			List<Long> ids = shownTaskIds.get(column.id());
 			JList<String> list = cardLists.get(column.id());
 			if (selected == 0L || !ids.contains(selected)) continue;
 			list.setSelectedIndex(ids.indexOf(selected));
@@ -545,6 +757,8 @@ public final class TaskBoard extends JPanel {
 		settingsButton.setEnabled(editable);
 		undoButton.setEnabled(editable && canUndo);
 		redoButton.setEnabled(editable && canRedo);
+		limitButton.setEnabled(editable);
+		updateOrderChoices();
 		columnsPanel.revalidate();
 		columnsPanel.repaint();
 	}
@@ -569,14 +783,22 @@ public final class TaskBoard extends JPanel {
 		panel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
 		DefaultListModel<String> model = new DefaultListModel<>();
 		List<Long> ids = new ArrayList<>();
-		for (Task task : cardsFor(column.id())) {
-			model.addElement(cardText(task));
+		for (Task task : insight.sort(cardsFor(column.id()), order)) {
+			model.addElement(cardText(task) + insightText(task.getUniqueId()));
 			ids.add(Long.valueOf(task.getUniqueId()));
 		}
+		shownTaskIds.put(column.id(), List.copyOf(ids));
 		JList<String> list = new JList<>(model);
 		list.setName("taskBoardCards-" + column.id());
 		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		list.setCellRenderer(new CardRenderer());
+		list.addComponentListener(new java.awt.event.ComponentAdapter() {
+			@Override public void componentResized(java.awt.event.ComponentEvent e) {
+				// The list keeps the card heights; measure them again for the new width.
+				list.setFixedCellHeight(1);
+				list.setFixedCellHeight(-1);
+			}
+		});
 		if (!java.awt.GraphicsEnvironment.isHeadless()) list.setDragEnabled(!project.isReadOnly());
 		list.setTransferHandler(new CardTransferHandler(column.id(), ids));
 		bindKeys(list, ids);
@@ -587,12 +809,12 @@ public final class TaskBoard extends JPanel {
 			}
 		});
 		JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-		String visibleName = PrivacyDisplayMode.isMasked(project)
-				? java.text.MessageFormat.format(TaskDiscussion.text("maskedColumn"), columns().indexOf(column) + 1)
-				: column.name();
+		String visibleName = shownName(column);
+		int count = cardCount(column.id());
 		JLabel name = new JLabel();
 		name.putClientProperty("html.disable", Boolean.TRUE);
-		name.setText(visibleName + " (" + model.size() + ")");
+		name.setText(visibleName + " ("
+				+ (column.wipLimit() == null ? Integer.toString(model.size()) : count + " / " + column.wipLimit()) + ")");
 		name.setName("taskBoardColumnName-" + column.id());
 		JButton add = new JButton(Messages.getString("TaskBoard.addCard"));
 		add.setName("taskBoardAddCard-" + column.id());
@@ -612,8 +834,39 @@ public final class TaskBoard extends JPanel {
 			if (task == null) return;
 			showDiscussion(taskId, task);
 		});
-		panel.add(discussion, BorderLayout.SOUTH);
-		panel.add(header, BorderLayout.NORTH);
+		JButton delay = new JButton(limitText("delayButton"));
+		delay.setName("taskBoardDelay-" + column.id());
+		delay.setEnabled(false);
+		delay.setToolTipText(limitText("delaySelect"));
+		list.addListSelectionListener(e -> {
+			int selected = list.getSelectedIndex();
+			Task task = selected < 0 || selected >= ids.size() ? null : findTask(ids.get(selected));
+			BoardLimits.TrialBlock block = task == null ? null : BoardLimits.trialBlock(project, task);
+			delay.setEnabled(block == BoardLimits.TrialBlock.NONE);
+			delay.setToolTipText(block == null ? limitText("delaySelect") : switch (block) {
+				case NONE -> null;
+				case COMPLETED -> limitText("delayCompleted");
+				case UNSUPPORTED -> limitText("delayUnsupported");
+			});
+		});
+		delay.addActionListener(e -> {
+			int selected = list.getSelectedIndex();
+			if (selected >= 0 && selected < ids.size()) promptDelay(ids.get(selected));
+		});
+		JPanel footer = new JPanel(new java.awt.GridLayout(0, 1, 0, 2));
+		footer.add(discussion);
+		footer.add(delay);
+		panel.add(footer, BorderLayout.SOUTH);
+		JPanel top = new JPanel(new BorderLayout());
+		top.add(header, BorderLayout.CENTER);
+		BoardLimits.Level level = BoardLimits.level(column.wipLimit(), count);
+		if (level != BoardLimits.Level.FREE) {
+			JLabel state = new JLabel(limitText(level == BoardLimits.Level.REACHED ? "limitReached" : "limitExceeded"));
+			state.setName("taskBoardColumnLimit-" + column.id());
+			state.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 0));
+			top.add(state, BorderLayout.SOUTH);
+		}
+		panel.add(top, BorderLayout.NORTH);
 		JScrollPane scroll = new JScrollPane(list);
 		scroll.setPreferredSize(new Dimension(220, 360));
 		panel.add(scroll, BorderLayout.CENTER);
@@ -648,6 +901,8 @@ public final class TaskBoard extends JPanel {
     }
 
     /** Draws each card on several lines: the selected card fields stay readable. */
+	private static final int CARD_WIDTH = 200;
+
 	private static final class CardRenderer extends JTextArea implements ListCellRenderer<String> {
 		private static final long serialVersionUID = 1L;
 
@@ -663,6 +918,8 @@ public final class TaskBoard extends JPanel {
 				int index, boolean isSelected, boolean cellHasFocus) {
 			setText(value == null ? "" : value);
 			setFont(list.getFont());
+			// Wrapped lines need the width before the list asks for the height.
+			setSize(list.getWidth() > 0 ? list.getWidth() : CARD_WIDTH, Short.MAX_VALUE);
 			setForeground(isSelected ? list.getSelectionForeground() : list.getForeground());
 			setBackground(isSelected ? list.getSelectionBackground() : list.getBackground());
 			return this;
@@ -704,9 +961,9 @@ public final class TaskBoard extends JPanel {
 	private void selectTask(long taskId) {
 		for (Map.Entry<String, JList<String>> entry : cardLists.entrySet()) {
 			if (!entry.getKey().equals(columnOf(taskId))) continue;
-			List<Task> cards = cardsFor(entry.getKey());
+			List<Long> cards = shownTaskIds.get(entry.getKey());
 			for (int index = 0; index < cards.size(); index++) {
-				if (cards.get(index).getUniqueId() != taskId) continue;
+				if (cards.get(index).longValue() != taskId) continue;
 				entry.getValue().setSelectedIndex(index);
 				entry.getValue().ensureIndexIsVisible(index);
 				focusRequester.accept(entry.getValue());
@@ -754,7 +1011,13 @@ public final class TaskBoard extends JPanel {
 		@Override public boolean importData(TransferSupport support) {
 			try {
 				String value = (String) support.getTransferable().getTransferData(DataFlavor.stringFlavor);
-				return moveCard(Long.parseLong(value.trim()), targetColumnId);
+				java.util.function.Consumer<String> tell = notifier;
+				notifier = text -> javax.swing.SwingUtilities.invokeLater(() -> tell.accept(text));
+				try {
+					return moveCard(Long.parseLong(value.trim()), targetColumnId);
+				} finally {
+					notifier = tell;
+				}
 			} catch (Exception refused) {
 				return false;
 			}

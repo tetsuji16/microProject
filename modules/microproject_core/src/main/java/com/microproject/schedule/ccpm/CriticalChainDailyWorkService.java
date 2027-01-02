@@ -60,8 +60,13 @@ public final class CriticalChainDailyWorkService {
 
 	public static Snapshot capture(Project project) {
 		Objects.requireNonNull(project);
-		var snapshot = CriticalChainManagementSnapshot.current(project);
-		if (snapshot == null) snapshot = CriticalChainManagementSnapshot.capture(project, new CriticalChainService());
+		var current = CriticalChainManagementSnapshot.current(project);
+		return capture(project, current != null ? current
+			: CriticalChainManagementSnapshot.capture(project, new CriticalChainService()));
+	}
+
+	/** For a caller that already holds the analysis of the same document state. */
+	public static Snapshot capture(Project project, CriticalChainManagementSnapshot snapshot) {
 		long asOf = project.isStatusDateSet() ? project.getStatusDate() : project.context().today();
 		LocalDate day = Instant.ofEpochMilli(asOf).atZone(ZoneOffset.UTC).toLocalDate();
 		long start = day.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
