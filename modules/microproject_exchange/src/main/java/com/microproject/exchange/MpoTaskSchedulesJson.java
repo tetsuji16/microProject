@@ -16,6 +16,7 @@ import tools.jackson.databind.node.ObjectNode;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.WorkingCalendar;
 import static com.microproject.exchange.MpoCalendarJson.*;
 import static com.microproject.exchange.MpoJsonValues.*;
@@ -211,6 +212,7 @@ final class MpoTaskSchedulesJson {
 				}
 			}
 		}
+		for (PendingCalendarBase pending : calendarState.pendingBases) DocumentCalendars.restore(project, pending.calendar());
 		if (projectCalendar != null) project.setWorkCalendar(projectCalendar);
 		for (TaskScheduleSnapshot snapshot : snapshots) {
 			if (snapshot.hasCalendar()) snapshot.task().setWorkCalendar(snapshot.calendar());

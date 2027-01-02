@@ -740,13 +740,6 @@ public class CalendarService {
 		}
 		return null;
 	}
-	public WorkCalendar findBaseCalendar(long id) {
-		for (WorkingCalendar current : getInstance().getBaseCalendars()) {
-			if (current.getUniqueId() == id)
-				return current;
-		}
-		return null;
-	}
 
 	private static final String PLACE_HOLDER_NAME = "____~";
 	public void renameImportedBaseCalendars(String documentName) {

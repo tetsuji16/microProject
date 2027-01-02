@@ -25,7 +25,7 @@ package com.microproject.ui.frame;
 
 import java.util.List;
 
-import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.DocumentCalendars;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.undo.EditSupport;
 
@@ -52,8 +52,10 @@ final class RecurringTaskInsertionService {
 
 	Node insertRecurringTasks(Project project, NodeModel nodeModel, Node anchor, EditSupport editSupport, RecurringTaskSpec spec) {
 		SelectionAnchor selectionAnchor = SelectionAnchor.from(anchor);
-		// #2687: resolve the chosen calendar by its id before any edit, so a calendar removed meanwhile changes nothing.
-		WorkCalendar seriesCalendar = resolveSeriesCalendar(spec);
+		// #2687: check the chosen calendar before any edit, so a calendar that is no longer available changes nothing.
+		WorkCalendar seriesCalendar = spec.getCalendar();
+		if (seriesCalendar != null && !DocumentCalendars.offers(project, seriesCalendar))
+			throw new IllegalArgumentException("Calendar " + seriesCalendar + " is not available in this document");
 		if (editSupport != null)
 			editSupport.beginUpdate();
 		try {
@@ -74,16 +76,6 @@ final class RecurringTaskInsertionService {
 			if (editSupport != null)
 				editSupport.endUpdate();
 		}
-	}
-
-	private WorkCalendar resolveSeriesCalendar(RecurringTaskSpec spec) {
-		Long calendarId = spec.getCalendarId();
-		if (calendarId == null)
-			return null;
-		WorkCalendar calendar = CalendarService.getInstance().findBaseCalendar(calendarId.longValue());
-		if (calendar == null)
-			throw new IllegalArgumentException("Calendar " + calendarId + " is not available in this document");
-		return calendar;
 	}
 
 	private Node createSummaryNode(Project project, RecurringTaskSpec spec) {

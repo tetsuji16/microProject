@@ -25,6 +25,7 @@ package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Calendar;
@@ -134,17 +135,18 @@ class RecurringTaskDialogTest {
 	}
 
 	@Test
-	void carriesTheChosenCalendarIdAndRejectsAnUnavailableOne() {
+	void carriesTheChosenCalendarAndRejectsAnUnavailableOne() {
+		var chosen = com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
 		RecurringTaskDialog.SpecInput input = new RecurringTaskDialog.SpecInput("Night", date(2030, Calendar.JUNE, 3), "2h",
-			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), false, null, 2, Long.valueOf(42L));
+			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), false, null, 2, chosen);
 
 		RecurringTaskDialog.ValidationResult found = RecurringTaskDialog.validateAndBuildSpec(input,
-			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> id == 42L);
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, calendar -> calendar == chosen);
 		assertTrue(found.isValid());
-		assertEquals(Long.valueOf(42L), found.getSpec().getCalendarId());
+		assertSame(chosen, found.getSpec().getCalendar());
 
 		RecurringTaskDialog.ValidationResult missing = RecurringTaskDialog.validateAndBuildSpec(input,
-			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> false);
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, calendar -> false);
 		assertEquals("RecurringTaskDialog.ErrorCalendar", missing.getErrorKey());
 	}
 
@@ -162,7 +164,7 @@ class RecurringTaskDialogTest {
 
 		var spec = RecurringTaskDialog.validateAndBuildSpec(new RecurringTaskDialog.SpecInput("Night", first, "2h",
 			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), true, last, 2),
-			owner.getDurationDefaults(), owner.context(), id -> true).getSpec();
+			owner.getDurationDefaults(), owner.context(), calendar -> true).getSpec();
 
 		assertEquals(settings.makeValidStart(DateTime.gmt(first), true), spec.getStart());
 		assertEquals(settings.makeValidEnd(DateTime.gmt(last), true), spec.getEndDate());

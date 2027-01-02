@@ -27,6 +27,8 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import com.microproject.model.calendar.WorkCalendar;
+
 public final class RecurringTaskSpec {
 	public enum PatternType {
 		DAILY,
@@ -47,7 +49,7 @@ public final class RecurringTaskSpec {
 	private final long endDate;
 	private final int occurrenceCount;
 	private final Set<Integer> weeklyDays;
-	private final Long calendarId;
+	private final WorkCalendar calendar;
 	private final int interval;
 
 	public RecurringTaskSpec(
@@ -63,8 +65,8 @@ public final class RecurringTaskSpec {
 	}
 
 	/**
-	 * @param calendarId unique id of the document calendar the series is scheduled on (#2687); {@code null} keeps the
-	 *        project's calendar
+	 * @param calendar the calendar of the document that the series is scheduled on (#2687), as the object itself, since
+	 *        another open document can hold a calendar with the same UID (#4111); {@code null} keeps the project's calendar
 	 */
 	public RecurringTaskSpec(
 		String name,
@@ -75,8 +77,8 @@ public final class RecurringTaskSpec {
 		long endDate,
 		int occurrenceCount,
 		Set<Integer> weeklyDays,
-		Long calendarId) {
-		this(name, start, duration, patternType, rangeType, endDate, occurrenceCount, weeklyDays, calendarId, 1);
+		WorkCalendar calendar) {
+		this(name, start, duration, patternType, rangeType, endDate, occurrenceCount, weeklyDays, calendar, 1);
 	}
 
 	/**
@@ -91,7 +93,7 @@ public final class RecurringTaskSpec {
 		long endDate,
 		int occurrenceCount,
 		Set<Integer> weeklyDays,
-		Long calendarId,
+		WorkCalendar calendar,
 		int interval) {
 		validate(patternType, rangeType, start, endDate, occurrenceCount, weeklyDays);
 		if (interval <= 0)
@@ -107,7 +109,7 @@ public final class RecurringTaskSpec {
 		if (weeklyDays != null)
 			days.addAll(weeklyDays);
 		this.weeklyDays = Collections.unmodifiableSet(days);
-		this.calendarId = calendarId;
+		this.calendar = calendar;
 		this.interval = interval;
 	}
 
@@ -167,8 +169,8 @@ public final class RecurringTaskSpec {
 		return interval;
 	}
 
-	/** @return the unique id of the calendar chosen for the series, or {@code null} for the project's calendar */
-	public Long getCalendarId() {
-		return calendarId;
+	/** @return the calendar chosen for the series, or {@code null} for the project's calendar */
+	public WorkCalendar getCalendar() {
+		return calendar;
 	}
 }
