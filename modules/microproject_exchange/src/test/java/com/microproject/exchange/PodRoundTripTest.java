@@ -775,6 +775,99 @@ public class PodRoundTripTest {
 		assertRoundTrip("Commercial construction project plan2.pod");
 	}
 
+    @Test
+    void diagnoseFrozenKickoffZeroDurationBeforeAndAfterMpo() throws Exception {
+        File source = findSample("June_1_sample.pod");
+        byte[] original = Files.readAllBytes(source.toPath());
+        // Inspect the frozen serialized task independently of project.initialize(),
+        // and roll back any calendar registrations from this diagnostic read.
+        try (var admission = com.microproject.model.task.DocumentAdmission.begin()) {
+            ProjectData data = readProjectData(source);
+            boolean found = false;
+            for (Object value : data.getTasks()) {
+                if (!(value instanceof com.microproject.exchange.serialize.TaskData row) || !"Kickoff".equals(row.getName())) continue;
+                found = true;
+                var task = (NormalTask) Serializer.deserialize(row, null);
+                var sched = task.getCurrentSchedule();
+                System.out.println("POD4270 RAW uid=" + row.getUniqueId()
+                    + " taskStart=" + sched.getStart() + " taskFinish=" + sched.getFinish()
+                    + " rawDuration=" + task.getRawDuration() + " markMilestone=" + task.isMarkTaskAsMilestone()
+                    + " schedulePercent=" + sched.getPercentComplete());
+                System.out.println("POD4270 RAW stored assignment count=" + (row.getAssignments() == null ? 0 : row.getAssignments().size()));
+                if (row.getAssignments() != null)
+                    for (var assignment : row.getAssignments()) {
+                        byte[] bytes = assignment.getSerialized();
+                        System.out.println("POD4270 RAW assignment uid=" + assignment.getUniqueId()
+                            + " serialized=" + (bytes == null ? 0 : bytes.length));
+                        if (bytes != null) {
+                            var rawAssignment = (Assignment) Serializer.deserialize(assignment, null);
+                            System.out.println("POD4270 RAW assignment values=" + rawAssignment.storedValues());
+                        }
+                    }
+            }
+            assertTrue(found, "fixed POD serialized Kickoff task is required");
+        }
+
+        Project loaded = load(source);
+        printKickoff("LOADED", loaded);
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(new MpoFileImporter().saveProject(loaded, bytes));
+        var entries = new java.util.HashMap<String, byte[]>();
+        try (var zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) entries.put(entry.getName(), zip.readAllBytes());
+        }
+        var xml = MspdiProjectBoundary.parseSecureDocument(entries.get("content.xml"));
+        String ns = xml.getDocumentElement().getNamespaceURI();
+        var tasks = xml.getElementsByTagNameNS(ns, "Task");
+        String uid = null;
+        for (int i=0; i<tasks.getLength(); i++) {
+            var row = (org.w3c.dom.Element) tasks.item(i);
+            if (!"Kickoff".equals(MspdiProjectBoundary.childText(row,"Name",ns))) continue;
+            uid = MspdiProjectBoundary.childText(row,"UID",ns);
+            printProjection("TASK", row, ns);
+        }
+        assertNotNull(uid, "saved XML Kickoff");
+        var assignments = xml.getElementsByTagNameNS(ns,"Assignment");
+        for (int i=0;i<assignments.getLength();i++) {
+            var row = (org.w3c.dom.Element) assignments.item(i);
+            if (uid.equals(MspdiProjectBoundary.childText(row,"TaskUID",ns))) printProjection("ASSIGNMENT",row,ns);
+        }
+        var schedules = MpoFileImporter.readTree(entries.get("microproject/task-schedules.json"));
+        for (var row : schedules.path("tasks")) if (row.path("taskUid").asString().equals(uid)) {
+            System.out.println("POD4270 SIDECAR start=" + row.path("start") + " finish=" + row.path("finish")
+                + " unassignedWork=" + row.path("unassignedWork") + " pinned=" + row.path("durationPinnedByScheduleEdit"));
+        }
+        var reader = new MpoFileImporter();
+        reader.setProjectFactory(ProjectFactory.getInstance());
+        printKickoff("REOPENED", reader.loadProject(new ByteArrayInputStream(bytes.toByteArray())));
+        assertArrayEquals(original, Files.readAllBytes(source.toPath()));
+    }
+
+    private static void printProjection(String kind, org.w3c.dom.Element row, String ns) {
+        StringBuilder receipt = new StringBuilder("POD4270 XML ").append(kind);
+        for (String field : List.of("UID","TaskUID","ResourceUID","Start","Finish","Duration","Milestone",
+                "Work","ActualStart","ActualFinish","ActualWork","RemainingWork","Delay","LevelingDelay")) {
+            receipt.append(" ").append(field).append("=").append(MspdiProjectBoundary.childText(row,field,ns));
+        }
+        System.out.println(receipt);
+    }
+
+    private static void printKickoff(String phase, Project project) {
+        var task = (NormalTask) project.getTaskList().stream().filter(t -> "Kickoff".equals(t.getName())).findFirst().orElseThrow();
+        System.out.println("POD4270 " + phase + " taskStart=" + task.getStart() + " taskEnd=" + task.getEnd()
+            + " rawDuration=" + task.getRawDuration() + " durationMillis=" + task.getDurationMillis()
+            + " markMilestone=" + task.isMarkTaskAsMilestone() + " actualStart=" + task.getActualStart()
+            + " actualFinish=" + task.getActualFinish() + " work=" + task.getWork(null)
+            + " manual=" + task.isManuallyScheduled() + " pinned=" + task.isDurationPinnedByScheduleEdit()
+            + " dependencyDate=" + task.getCurrentSchedule().getDependencyDate());
+        for (Object value : task.getAssignments()) {
+            var row = (Assignment) value;
+            System.out.println("POD4270 " + phase + " assignment default=" + row.isDefault()
+                + " start=" + row.getStart() + " end=" + row.getEnd() + " work=" + row.getWork(null)
+                + " actual=" + row.getActualWork(null) + " stored=" + row.storedValues());
+        }
+    }
+
 	@Test
 	public void fixedPodFixturesMatchLiteralRepresentativeSemanticManifests() throws Exception {
 		Project june = load(findSample("June_1_sample.pod"));

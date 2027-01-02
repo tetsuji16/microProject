@@ -1,0 +1,78 @@
+name: '4270 frozen POD semantic diagnosis'
+on:
+  push:
+    branches: ['qa/4270-pod-zero-span-diagnosis-399dcc86']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Verify original fixture semantics at baseline and V4
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$out"
+          testpath='modules/microproject_exchange/src/test/java/com/microproject/exchange/PodRoundTripTest.java'
+          cp "$testpath" "$out/diagnostic.java"
+          sha256sum "$out/diagnostic.java" | tee "$out/diagnostic.sha256"
+          java -version 2>&1 | tee "$out/jdk.txt"
+          for phase in base candidate; do
+            case "$phase" in base) sha='94717bc77777c9dde9bf4c1a9f3acabfd5727e85';; candidate) sha='399dcc86e8dbc13d4802b8a34af2639dfaba5d44';; esac
+            git fetch --depth=1 origin "$sha"
+            git checkout --detach "$sha"
+            test "$(git rev-parse HEAD)" = "$sha"
+            cp "$out/diagnostic.java" "$testpath"
+            test "$(git diff --name-only)" = "$testpath"
+            echo "$sha" > "$out/$phase.source"
+            set +e
+            bash gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m' -PtestTimeZone=UTC :microproject_exchange:test --tests '*PodRoundTripTest.diagnoseFrozenKickoffZeroDurationBeforeAndAfterMpo' --tests '*PodRoundTripTest.fixedPodFixturesMatchLiteralRepresentativeSemanticManifests' --tests '*PodRoundTripTest.fixedPodFixturesPreserveLiteralSelectedSemanticsThroughCurrentMpoReload' --console=plain > "$out/$phase.log" 2>&1
+            status=$?
+            set -e
+            echo "$status" > "$out/$phase.exit"
+            tail -35 "$out/$phase.log"
+            mkdir -p "$out/$phase"
+            cp modules/microproject_exchange/build/test-results/test/TEST-*.xml "$out/$phase/" || true
+            git restore -- "$testpath"
+          done
+          python - "$out" <<'PY'
+          import pathlib,sys,xml.etree.ElementTree as ET
+          out=pathlib.Path(sys.argv[1]); errors=[]
+          for phase in ['base','candidate']:
+              rows=[ET.parse(p).getroot() for p in (out/phase).glob('TEST-*.xml')]
+              if len(rows)!=1:
+                  errors.append(phase+' missing actual XML'); continue
+              r=rows[0]
+              counts={k:int(r.attrib[k]) for k in ('tests','failures','errors','skipped')}
+              print(phase,counts)
+              for t in r.findall('testcase'):
+                  f=t.find('failure'); print(t.attrib['name'],f.attrib.get('message') if f is not None else 'PASS')
+              receipt=r.findtext('system-out','')
+              for line in receipt.splitlines():
+                  if 'POD4270' in line: print(phase,line)
+              expected=dict(tests=3,failures=0 if phase=='base' else 2,errors=0,skipped=0)
+              if counts!=expected: errors.append(phase+' counts')
+              if ((out/f'{phase}.exit').read_text().strip()=='0') != (phase=='base'): errors.append(phase+' exit')
+              for needed in ['RAW uid=', 'LOADED taskStart=', 'XML TASK', 'SIDECAR start=', 'REOPENED taskStart=']:
+                  if 'POD4270 '+needed not in receipt: errors.append(phase+' critical receipt '+needed)
+          if errors: raise SystemExit('; '.join(errors))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa4270-pod-zero-span-diagnosis-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
