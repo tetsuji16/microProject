@@ -62,9 +62,21 @@ public final class ModelTransaction {
 		void commit(R result) throws Exception;
 	}
 
+	/** Reports unrepaired restoration to the model owner and an enclosing command, if present. */
+	public interface RestoreBoundary {
+		Throwable failed(Throwable edit, Throwable restore);
+		default Error pendingFatal() { return null; }
+	}
+
 	/** Runs the transaction in the documented order and returns the mutation result. */
 	public static <S, R> Mutation<R> execute(Steps<S, R> steps) throws ModelTransactionException {
+		return execute(steps, RestorationFailure::primary);
+	}
+
+	public static <S, R> Mutation<R> execute(Steps<S, R> steps, RestoreBoundary boundary) throws ModelTransactionException {
 		Objects.requireNonNull(steps, "steps");
+		Objects.requireNonNull(boundary, "boundary");
+		checkFatal(boundary);
 		run(Stage.VALIDATE, steps::validate);
 		run(Stage.AUTHORIZE, steps::authorize);
 
@@ -80,14 +92,17 @@ public final class ModelTransaction {
 		Mutation<R> mutation;
 		try {
 			mutation = Objects.requireNonNull(steps.apply(), "apply result");
+			checkFatal(boundary);
 			if (!mutation.changed())
 				return mutation;
 			run(Stage.SCHEDULE, steps::schedule);
+			checkFatal(boundary);
 			run(Stage.INVARIANT, steps::checkInvariants);
+			checkFatal(boundary);
 		} catch (ModelTransactionException failure) {
-			throw rollback(steps, snapshot, failure);
+			throw rollback(steps, snapshot, failure, boundary);
 		} catch (Throwable failure) {
-			throw rollback(steps, snapshot, new ModelTransactionException(Stage.APPLY, failure, null));
+			throw rollback(steps, snapshot, new ModelTransactionException(Stage.APPLY, failure, null), boundary);
 		}
 
 		// Publication may already have reached listeners when a callback fails;
@@ -112,22 +127,29 @@ public final class ModelTransaction {
 		}
 	}
 
+	private static void checkFatal(RestoreBoundary boundary) {
+		Error fatal = boundary.pendingFatal();
+		if (fatal != null) throw fatal;
+	}
+
 	private static <S, R> ModelTransactionException rollback(Steps<S, R> steps, S snapshot,
-			ModelTransactionException failure) {
-		if (failure.getCause() instanceof Error fatal) {
-			try {
-				steps.restore(snapshot);
-			} catch (Throwable rollbackFailure) {
-				if (fatal != rollbackFailure) fatal.addSuppressed(rollbackFailure);
-			}
-			throw fatal;
+			ModelTransactionException failure, RestoreBoundary boundary) {
+		Throwable edit = failure.getCause();
+		Error precedingFatal = boundary.pendingFatal();
+		if (precedingFatal != null) {
+			// An inner transaction already failed to restore. Do not start another model restore.
+			boundary.failed(edit, precedingFatal);
+			throw precedingFatal;
 		}
 		try {
 			steps.restore(snapshot);
-			return failure;
-		} catch (Throwable rollbackFailure) {
-			return new ModelTransactionException(Stage.ROLLBACK, failure.getCause(), rollbackFailure, failure.stage());
+		} catch (Throwable restore) {
+			Throwable primary = boundary.failed(edit, restore);
+			if (primary instanceof Error error) throw error;
+			return new ModelTransactionException(Stage.ROLLBACK, edit, restore, failure.stage());
 		}
+		if (edit instanceof Error error) throw error;
+		return failure;
 	}
 
 	@FunctionalInterface
