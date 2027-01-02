@@ -1,0 +1,72 @@
+name: Paste refusal and Boolean localization review
+on:
+  push:
+    branches: ['qa/4321-paste-review-product-84865e8']
+permissions:
+  contents: read
+jobs:
+  focused-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE_SHA: 94717bc77777c9dde9bf4c1a9f3acabfd5727e85
+      PRODUCT_SHA: 84865e8d79a02ba90b78b4d55e22e1dc83de66bd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          git fetch --no-tags origin "$PRODUCT_SHA"
+          test "$(git merge-base "$BASE_SHA" "$PRODUCT_SHA")" = "$BASE_SHA"
+          mkdir -p qa-results
+          cat > "${RUNNER_TEMP}/paste-review-locales.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+              def lang=System.getenv('QA_LANG')
+              def country=lang=='ja'?'JP':lang=='de'?'DE':'US'
+              allprojects { tasks.withType(Test).configureEach { t ->
+                  t.systemProperty('user.language',lang)
+                  t.systemProperty('user.country',country)
+              } }
+          }
+          EOF
+          run_tests() {
+            local stage="$1" locale="$2"; shift 2
+            local out="qa-results/$stage-$locale"
+            mkdir -p "$out"
+            QA_LANG="$locale" bash gradlew --no-daemon --max-workers=2 --info -I "${RUNNER_TEMP}/paste-review-locales.gradle" :microproject_ui:test --rerun "$@" -PtestTimeZone=UTC > "$out/gradle.log" 2>&1 || { tail -70 "$out/gradle.log"; exit 1; }
+            grep "Starting process 'Gradle Test Executor" "$out/gradle.log" | grep -- "-Duser.language=$locale"
+            cp modules/microproject_ui/build/test-results/test/TEST-*.xml "$out/"
+            python - "$out" <<'PY'
+          import pathlib,sys,xml.etree.ElementTree as ET
+          files=list(pathlib.Path(sys.argv[1]).glob('TEST-*.xml'))
+          assert files,sys.argv
+          n=0
+          for p in files:
+              d=ET.parse(p).getroot()
+              assert all(int(d.attrib[k])==0 for k in ('failures','errors','skipped')),d.attrib
+              n+=int(d.attrib['tests'])
+              print(p.name,d.attrib)
+          print('GREEN',sys.argv[1],n)
+          PY
+          }
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          run_tests product en --tests '*RibbonButtonBehaviorTest' --tests '*TaskSheetBulkEditRollbackTest' --tests '*PasteActualPairTest' --tests '*UsageActualStartAdmissionTest' --tests '*MicrosoftShortcutsRootPaneTest' --tests '*PastePreflightRefusalTest' --tests '*PasteInsertReportsFailedRowsTest' --tests '*NodeListTransferablePasteFailureTest' --tests '*TaskClipboardCalendarIsolationTest' --tests '*PasteIntoViewTargetsResolvedTasksTest' --tests '*PasteBlankRowsUnderViewTest'
+          for lang in ja de; do
+            run_tests product "$lang" --tests '*TaskSheetBulkEditRollbackTest.localizedBooleanLabelsAndTrailingBlankKeepTheMultiCellPasteContract' --tests '*TaskSheetBulkEditRollbackTest.aPreflightDateRefusalReportsTheModelReasonBeforeAnyWrite' --tests '*PastePreflightRefusalTest'
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: paste-review-locales
+          path: qa-results
