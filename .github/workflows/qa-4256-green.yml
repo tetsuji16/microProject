@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a7f0b1e94d8a84b607502881bf1303370dab3651
+          ref: e027eda61e5ddda11ff7ef6ffc4817cee588d58f
           fetch-depth: 8
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = a7f0b1e94d8a84b607502881bf1303370dab3651
+          test "$(git rev-parse HEAD)" = e027eda61e5ddda11ff7ef6ffc4817cee588d58f
           path=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
           git restore --source=ac3a211b -- "$path"
           for mode in RED GREEN; do
@@ -37,7 +37,7 @@ jobs:
             for zone in "${zones[@]}"; do
               echo "$mode $zone"
               status=0
-              bash gradlew :microproject_core:test --tests '*NonworkingProjectStartTest' :microproject_exchange:test --tests '*WorkingStartConstraintImportTest' -PtestTimeZone="$zone" --rerun || status=$?
+              bash gradlew :microproject_core:test --tests '*NonworkingProjectStartTest' :microproject_exchange:test --tests '*WorkingStartConstraintImportTest' -PtestTimeZone="$zone" --rerun --continue || status=$?
               echo "Gradle exit=$status"
               python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_*/build/test-results/test/*NonworkingProjectStartTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/*WorkingStartConstraintImportTest.xml"); assert len(files)==2,files; xs=[E.parse(f).getroot() for f in files]; print([x.attrib for x in xs]); print("\n".join(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())) for x in xs for t in x.iter("testcase"))); assert sum(int(x.get("tests")) for x in xs)==20; assert all(int(x.get("skipped"))==0 for x in xs)'
               if [[ "$mode" == GREEN && "$status" != 0 ]]; then exit "$status"; fi
