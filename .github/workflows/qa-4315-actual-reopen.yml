@@ -1,0 +1,59 @@
+name: QA 4315 actual entry and MPO reopen
+on:
+  push:
+    branches: [qa/4315-actual-and-reopen-audit]
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 83564f40106c099ebe52a19081e478d174e7ed09
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Exact merged product with only the combined regression test
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '83564f40106c099ebe52a19081e478d174e7ed09') { throw 'wrong overlay' }
+          $changed = @(git diff --name-only d66dad244f641e1607683e4b9bd03f65bc5611fd HEAD)
+          if ($changed.Count -ne 1 -or $changed[0] -ne 'modules/microproject_exchange/src/test/java/com/microproject/exchange/MpoPlanGenerationsRoundTripTest.java') { throw 'unexpected product changes' }
+          python scripts/resolve_dependencies.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual complete, native save and reopen in both time zones
+        shell: pwsh
+        run: |
+          $result = 'modules/microproject_exchange/build/test-results/test'
+          $evidence = Join-Path $env:RUNNER_TEMP 'ccpm4315'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          $bad = $false
+          foreach ($zone in @('UTC','Asia/Tokyo')) {
+            if (Test-Path $result) { Remove-Item $result -Recurse -Force }
+            .\gradlew.bat :microproject_exchange:test --tests '*MpoPlanGenerationsRoundTripTest.theAppliedChainAndItsResourceEdgeAreTheSameAfterSaveAndReload' "-PtestTimeZone=$zone" --rerun --console=plain
+            $exit = $LASTEXITCODE
+            $target = Join-Path $evidence ($zone.Replace('/','_'))
+            if (Test-Path $result) { Copy-Item $result $target -Recurse }
+            $file = Get-ChildItem $result -Filter 'TEST-*MpoPlanGenerationsRoundTripTest.xml'
+            if ($file) {
+              $suite = ([xml](Get-Content $file.FullName -Raw)).testsuite
+              Write-Host "QA4315 ZONE $zone tests=$($suite.tests) failure=$($suite.failures) error=$($suite.errors) skipped=$($suite.skipped)"
+              $suite.testcase | ForEach-Object { Write-Host "CASE $($_.name) $($_.failure.message)" }
+              if ($suite.tests -ne 1 -or $suite.failures -ne 0 -or $suite.errors -ne 0 -or $suite.skipped -ne 0) { $bad=$true }
+            } else { $bad=$true }
+            if ($exit -ne 0) { $bad=$true }
+          }
+          if ($bad) { exit 1 }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: CCPM-4315-combined-roundtrip
+          path: ${{ runner.temp }}/ccpm4315
+          if-no-files-found: warn
