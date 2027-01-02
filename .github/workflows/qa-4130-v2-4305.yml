@@ -1,0 +1,52 @@
+name: QA only admission V2 with active external link dependency
+on:
+  push:
+    branches: ['qa/4130-v2-4305-combined-7fcb8535']
+    paths: ['.github/workflows/qa-4130-v2-4305.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '7fcb85358ccb7d9c755c68ede519d4113dcfb432'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact V2 + independent active link candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '7fcb85358ccb7d9c755c68ede519d4113dcfb432'
+          git -c user.name=QA -c user.email=qa@example.invalid merge --no-commit --no-ff '91f0416403992f2b3c480029a9be6cf6bd55aba4'
+          git diff --cached --check
+          git write-tree
+          status=0
+          bash gradlew :microproject_core:test --tests '*DocumentAdmissionTest' --tests '*ProjectFactorySubprojectReplacementTest' --tests '*DependencyServiceTest' --tests '*ProjectMutationStateTest' --tests '*FatalRestoreFailureTest' --tests '*SharedResourcePoolServiceTest' --tests '*CommandRollbackTest' --tests '*CommandAnnouncementIsolationTest' :microproject_exchange:test --tests '*MpoAdmissionIsolationTest' --tests '*PodRoundTripTest.podRoundTripPreservesExternalPredecessorForCrossProjectLink' :microproject_ui:test --tests '*StandaloneMpoChooserReplacementTest' --continue --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa.log 2>&1 || status=$?
+          grep -A 6 'error:' /tmp/qa.log || true
+          tail -n 65 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          expected={'DocumentAdmissionTest','ProjectFactorySubprojectReplacementTest','DependencyServiceTest','ProjectMutationStateTest','FatalRestoreFailureTest','SharedResourcePoolServiceTest','CommandRollbackTest','CommandAnnouncementIsolationTest','MpoAdmissionIsolationTest','PodRoundTripTest','StandaloneMpoChooserReplacementTest'}
+          counts={}
+          paths=[]
+          for module in ('core','exchange','ui'):
+              paths.extend(pathlib.Path('modules/microproject_'+module+'/build/test-results/test').glob('TEST-*.xml'))
+          for path in paths:
+              root=ET.parse(path).getroot(); name=root.attrib['name'].split('.')[-1]
+              counts[name]={k:int(root.attrib.get(k,0)) for k in ('tests','failures','errors','skipped')}
+              print(name,counts[name])
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'),(fail.text or '')[:2500])
+          assert set(counts)==expected,counts
+          assert all(v['tests']>0 and not v['failures'] and not v['errors'] and not v['skipped'] for v in counts.values()),counts
+          assert int(os.environ['QA_EXIT'])==0
+          PY
