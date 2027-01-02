@@ -68,8 +68,7 @@ final class CustomizationTransfer {
 		JButton button = new JButton(UsabilityStrings.text("ribbonTransfer.button") + " ▾");
 		button.setName(namePrefix + "ImportExport");
 		button.getAccessibleContext().setAccessibleName(UsabilityStrings.text("ribbonTransfer.button"));
-		String mnemonic = UsabilityStrings.text("ribbonTransfer.button.mnemonic", "");
-		if (!mnemonic.isEmpty()) button.setMnemonic(mnemonic.charAt(0));
+		CustomizeSupport.installMnemonic(button, "ribbonTransfer.button.mnemonic");
 		JMenuItem importItem = item(namePrefix + "Import", "ribbonTransfer.import");
 		importItem.addActionListener(event -> importFrom(button));
 		JMenuItem exportItem = item(namePrefix + "Export", "ribbonTransfer.export");
