@@ -186,10 +186,10 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 	}
 
 
-    	// A live edge being validated after external-task rebinding is not a duplicate of itself.
-    	// Check every other edge, even when this edge is first in the list.
-    	if (!allowDuplicate && AssociationList.findAssociation(predecessor.getSuccessorList().getList(),
-    			predecessor, successor, this) != null)
+	// A live edge being validated after external-task rebinding is not a duplicate of itself.
+	// Check every other edge, even when this edge is first in the list.
+	if (!allowDuplicate && AssociationList.findAssociation(predecessor.getSuccessorList().getList(),
+			predecessor, successor, this) != null)
     		throw new InvalidAssociationException(Messages.getString("Message.cannotLinkTwice"));
     }
 
