@@ -792,8 +792,10 @@ public final class TaskSchedule implements Cloneable {
 
 	
 	/**
-	 * A project can be authored to start outside working time. That date is a
-	 * scheduling boundary, not a working start for an unstarted automatic leaf.
+	 * An authored deadline can permit an independent, unstarted automatic
+	 * leaf to start at the first working instant after a nonworking boundary.
+	 * General ASAP boundary ownership and native stored schedule dates are
+	 * a separate responsibility (#4106).
 	 * Do not reinterpret an explicitly fixed start, a historical date, a zero
 	 * point or another task's calendar. Preserve hard authored upper limits.
 	 */
@@ -809,14 +811,17 @@ public final class TaskSchedule implements Cloneable {
 		// working-time policy must not reinterpret that entered unit.
 		if (Duration.isElapsed(Duration.setAsTimeUnit(0L, normal.getDurationDisplayUnit()))) return begin;
 		ConstraintType.Kind kind = task.getConstraintTypeKind();
-		if (kind != ConstraintType.Kind.ASAP && kind != ConstraintType.Kind.SNLT && kind != ConstraintType.Kind.FNLT)
+		if (kind != ConstraintType.Kind.SNLT && kind != ConstraintType.Kind.FNLT)
 			return begin;
 		long nextWorkingStart = task.getEffectiveWorkCalendar().adjustInsideCalendar(begin, false);
 		if (nextWorkingStart <= begin) return begin;
+		// Legacy calendars can disagree with the duration projection. Do not
+		// replace a boundary by an interval whose finish is not after its
+		// start, nor move an authored upper limit to make it appear feasible.
+		long nextWorkingFinish = task.calcOffsetFrom(nextWorkingStart, nextWorkingStart, true, true, true);
+		if (nextWorkingFinish <= nextWorkingStart) return begin;
 		if (kind == ConstraintType.Kind.SNLT && nextWorkingStart > task.getWindowLateStart()) return begin;
-		if (kind == ConstraintType.Kind.FNLT
-				&& task.calcOffsetFrom(nextWorkingStart, nextWorkingStart, true, true, true) > task.getWindowLateFinish())
-			return begin;
+		if (kind == ConstraintType.Kind.FNLT && nextWorkingFinish > task.getWindowLateFinish()) return begin;
 		return nextWorkingStart;
 	}
 
