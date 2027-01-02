@@ -34,7 +34,8 @@ final class LocalPdfFonts extends DefaultFontMapper {
 	// PdfGraphics2D caches by full AWT name, even when setFont merely sets the source
 	// for measurement. Keep a private cache key for each physical painting face.
 	private static final class RunFont extends Font {
-		private final Face face;
+		private static final long serialVersionUID = 1L;
+		private final transient Face face;
 
 		RunFont(Face face, Font derived) {
 			super(derived);
