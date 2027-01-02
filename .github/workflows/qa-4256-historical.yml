@@ -20,6 +20,29 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - run: python scripts/resolve_dependencies.py
+      - name: Run original regression tests without instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          schedule=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
+          for mode in BASE CANDIDATE; do
+            if [[ "$mode" == BASE ]]; then git restore --source=ac3a211b -- "$schedule"; else git restore --source=HEAD -- "$schedule"; fi
+            for zone in UTC Asia/Tokyo; do
+              echo "UNINSTRUMENTED MODE=$mode ZONE=$zone"
+              status=0
+              bash gradlew :microproject_exchange:test --tests '*MpoHistoricalGraphTest.protectOnlyHistoricalSchedulesAndRefuseStaleCopies' --tests '*MpxExportTrackingTest.taskBaselineSlotsImportAndRoundTripWithoutChangingCurrentSchedule' :microproject_ui:test --tests '*EarnedValueProjectValuesTest' -PtestTimeZone="$zone" --rerun --continue || status=$?
+              echo "GRADLE STATUS $status"
+              python - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          fs=glob.glob("modules/microproject_*/build/test-results/test/TEST-*MpoHistoricalGraphTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/TEST-*MpxExportTrackingTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/TEST-*EarnedValueProjectValuesTest.xml")
+          assert len(fs)==3,fs
+          for f in fs:
+              x=E.parse(f); print(x.getroot().attrib)
+              for t in x.iter("testcase"): print(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())))
+          assert sum(int(E.parse(f).getroot().get("tests")) for f in fs)==5
+          PY
+            done
+          done
       - name: Compare unchanged baseline and candidate with identical instrumentation
         shell: bash
         run: |
