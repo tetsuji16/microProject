@@ -100,20 +100,21 @@ class CalendarSharedOwnerRecalculationTest {
 			project.initialize(false, false);
 			project.setWorkCalendar(calendar);
 			other.initialize(false, false);
+			var dependent = WorkingCalendar.getInstanceBasedOn(calendar);
 			var unrelated = WorkingCalendar.getStandardBasedInstance();
 			other.setWorkCalendar(unrelated);
 			long revision = other.getMutationState().revision();
 			var undo = project.getUndoController();
 			undo.clear();
-			assertMonday(project, calendar, 8);
+			assertMonday(project, calendar, dependent, 8);
 			var scratch = service.makeScratchCopy(calendar);
 			scratch.setWeekDayNonWorking(Calendar.MONDAY);
 			assertTrue(service.commitCalendars(Map.of(calendar, scratch), undo.getEditSupport()));
-			assertMonday(project, calendar, 0);
+			assertMonday(project, calendar, dependent, 0);
 			undo.undo();
-			assertMonday(project, calendar, 8);
+			assertMonday(project, calendar, dependent, 8);
 			undo.redo();
-			assertMonday(project, calendar, 0);
+			assertMonday(project, calendar, dependent, 0);
 			assertEquals(revision, other.getMutationState().revision());
 			assertSame(unrelated, other.getWorkCalendar());
 			assertEquals(8 * 3_600_000L, unrelated.compare(time(19, 17), time(19, 8), false));
@@ -123,12 +124,14 @@ class CalendarSharedOwnerRecalculationTest {
 		}
 	}
 
-	private static void assertMonday(Project project, WorkingCalendar calendar, int hours) {
+	private static void assertMonday(Project project, WorkingCalendar calendar,
+			WorkingCalendar dependent, int hours) {
 		assertSame(calendar, project.getWorkCalendar());
-		assertTrue(calendar.getObjectsUsing().contains(project));
+		assertEquals(java.util.Set.of(project), calendar.getObjectsUsing());
 		assertNull(calendar.getName());
 		assertEquals(6, calendar.getUniqueId());
 		assertEquals(6, calendar.getId());
+		assertEquals(hours * 3_600_000L, dependent.compare(time(19, 17), time(19, 8), false));
 		assertEquals(hours * 3_600_000L, calendar.compare(time(19, 17), time(19, 8), false));
 	}
 
