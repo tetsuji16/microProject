@@ -83,31 +83,52 @@ class CcpmFullFlowGuiAcceptanceTest {
 	private GraphicManager manager;
 	private Robot robot;
 	private boolean previousNewLook;
+	private boolean previousClientSide;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
 	@AfterEach
 	void closeWindow() throws Exception {
 		close();
+		com.microproject.util.Alert.setPresenter(null);
+		Environment.setClientSide(previousClientSide);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
 
 	@Test
-	@Timeout(300)
+	@Timeout(600)
 	@GuiJourney(GuiJourney.InputMechanism.CELL_EDIT)
 	void emptyDocumentRoughPlanAndLaterDetailsKeepTheBaseline() throws Exception {
 		prepare();
-		Project project = newProject("ccpm-empty", LocalDate.of(2026, 4, 2));
-		show(project);
+		// The same details in two orders, each in its own document made with File > New.
+		roughPlanThenDetails("ccpm-empty-a", new String[] { "predecessorOfRough", "predecessorOfRelease", "assignment", "remaining" },
+			new LocalDate[] { april(17), april(20), april(20), april(23) });
+		close();
+		roughPlanThenDetails("ccpm-empty-b", new String[] { "assignment", "predecessorOfRelease", "predecessorOfRough", "remaining" },
+			new LocalDate[] { april(15), april(16), april(20), april(23) });
+	}
+
+	/**
+	 * Project start is Thursday 2 April 2026, Monday to Friday, eight hours. The rough task is ten days (2 to 15
+	 * April). A predecessor on the proposal (finished 3 April) moves it to 6 to 17 April. Release (one day) follows
+	 * the rough task once linked: the next working day. Four days of remaining duration then end it on 23 April
+	 * (20 to 23). A half-time designer moves no date; it ends the notice that nothing is assigned. The forecasts
+	 * after each detail are the constants passed in.
+	 */
+	private void roughPlanThenDetails(String name, String[] details, LocalDate[] forecasts) throws Exception {
+		Project project = createThroughNew(name, april(2));
 		openManagement();
 		AbstractButton hintClose = onEdt(() -> button(window, "ccpm.management.hint.close"));
-		click(robot, screenBounds(hintClose));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !hintClose.isShowing()), "the hint stayed open");
+		if (hintClose != null && onEdt(hintClose::isShowing)) {
+			click(robot, screenBounds(hintClose));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !hintClose.isShowing()), "the hint stayed open");
+		}
 
 		SpreadSheet sheet = sheet();
 		type(sheet, 0, "Field.name", "Write the proposal");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> project.getTaskList().size() == 1), "the name alone made no task");
 		var first = (NormalTask) project.getTaskList().getFirst();
+		// Planned to start on 2 April, so 6 April and then 3 April are both completions after the start.
 		type(sheet, 0, "Field.actualFinish", date(6));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> day(first.getActualFinish()) == 6), "the task was not completed");
 		type(sheet, 0, "Field.actualFinish", date(3));
@@ -116,22 +137,20 @@ class CcpmFullFlowGuiAcceptanceTest {
 		String summary = onEdt(() -> summary());
 		assertTrue(summary.contains(management("noPlan")), summary);
 		assertTrue(summary.contains(java.text.MessageFormat.format(management("reconstructed"), "—")), summary);
-		capture("b4058-unplanned-completion.png");
 
 		type(sheet, 1, "Field.name", "Build the prototype");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> project.getTaskList().size() == 2), "second task missing");
 		var rough = (NormalTask) project.getTaskList().get(1);
-		type(sheet, 1, "Field.duration", "3");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> millis(rough) == 3 * DAY), "the rough duration was not taken");
+		type(sheet, 1, "Field.duration", "10");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> millis(rough) == 10 * DAY), "the rough duration was not taken");
 		type(sheet, 2, "Field.name", "Hand over");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> project.getTaskList().size() == 3), "third task missing");
 		var other = (NormalTask) project.getTaskList().get(2);
 		type(sheet, 2, "Field.duration", "2");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> millis(other) == 2 * DAY), "the duration was not taken");
-
 		type(sheet, 3, "Field.name", "Release");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> project.getTaskList().size() == 4), "fourth task missing");
-		var last = (NormalTask) project.getTaskList().get(3);
+		var release = (NormalTask) project.getTaskList().get(3);
 
 		long revision = onEdt(() -> project.getMutationState().revision());
 		click(robot, screenBounds(onEdt(() -> button(window, "ccpm.estimate"))));
@@ -141,61 +160,114 @@ class CcpmFullFlowGuiAcceptanceTest {
 		apply();
 		var service = new CriticalChainService();
 		var baseline = onEdt(() -> service.findBaseline(project));
-		assertTrue(baseline.projectBufferMillis() > 0L);
-		assertTrue(onEdt(() -> project.getTaskList().stream().allMatch(t -> t.getStart() > 0L && t.getEnd() > t.getStart())));
+		// Half of the ten-day critical chain, ending with the planned end of 15 April.
+		assertEquals(5 * DAY, baseline.projectBufferMillis());
+		assertEquals(april(15).atTime(17, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), baseline.projectFinishMillis());
 		var columns = onEdt(() -> columns(sheet));
 
 		type(sheet, 2, "Field.actualFinish", date(9));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> day(other.getActualFinish()) == 9), "actual was not entered");
 		var points = onEdt(() -> service.reconstructHistory(project).points());
-		assertFalse(points.isEmpty(), "completions after the plan must be reconstructed");
-		assertTrue(points.stream().allMatch(CriticalChainReplay.Point::measurable), points.toString());
+		// Completions of 3 and 9 April; neither moves the planned end of 15 April, so nothing is consumed.
+		assertEquals(List.of(april(3).atTime(17, 0).toInstant(ZoneOffset.UTC), april(9).atTime(17, 0).toInstant(ZoneOffset.UTC)),
+			points.stream().map(CriticalChainReplay.Point::observedAt).toList());
+		assertEquals(List.of(0D, 0D), points.stream().map(CriticalChainReplay.Point::consumptionPercent).toList());
 
-		// Later details, in the ordinary task table: predecessor, resource, then remaining duration.
-		selectTab("ViewRibbonTask.title");
-		command("RibbonTaskSheet");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> column(manager.getCurrentFrame().getTopSpreadSheet(), "Field.predecessors") >= 0), "task table missing");
-		SpreadSheet tasks = sheet();
-		type(tasks, 1, "Field.resourceNames", "Designer");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> rough.getAssignments().stream()
-			.anyMatch(a -> "Designer".equals(((com.microproject.model.assignment.Assignment) a).getResource().getName()))),
-			"assignment was not made");
-		type(tasks, 1, "Field.predecessors", "1");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !rough.getPredecessorList().isEmpty()), "predecessor was not made");
-		type(tasks, 3, "Field.predecessors", "2");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !last.getPredecessorList().isEmpty()), "predecessor was not made");
-		onEdt(() -> { tasks.applyColumnLayoutPreset(tracking(), "Tracking"); return true; });
-		GuiAcceptanceSupport.await(() -> onEdt(() -> column(tasks, "Field.remainingDuration") >= 0), "tracking table missing");
-		type(tasks, 1, "Field.remainingDuration", "2");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> com.microproject.datatype.Duration
-			.millis(rough.getRemainingDuration()) == 2 * DAY), "remaining duration was not taken");
-		assertTrue(onEdt(() -> rough.getStart() > first.getEnd() && last.getStart() >= rough.getEnd()),
-			"the current dates follow the later input");
-
-		openManagement();
+		LocalDate before = onEdt(() -> day(project.getEnd(), true));
+		assertSummaryForecast(before);
+		for (int index = 0; index < details.length; index++) {
+			boolean assignment = details[index].equals("assignment");
+			String unassigned = com.microproject.i18n.Messages.getString("CCPM.Reason.NoResourceAssignments");
+			// Every detail changes what the summary says, so one that is not refreshed fails here.
+			if (assignment) assertTrue(onEdt(() -> summary()).contains(unassigned), onEdt(() -> summary()));
+			else assertNotEquals(before, forecasts[index]);
+			enterDetail(project, details[index], first, rough, release);
+			openManagement();
+			assertSummaryForecast(forecasts[index]);
+			if (assignment) assertFalse(onEdt(() -> summary()).contains(unassigned), onEdt(() -> summary()));
+			System.out.println("B4058 " + name + " " + details[index] + " " + onEdt(() -> summary()));
+			before = forecasts[index];
+		}
 		assertEquals(columns, onEdt(() -> columns(manager.getCurrentFrame().getTopSpreadSheet())), "the CCPM columns are kept");
 		assertEquals(baseline, onEdt(() -> service.findBaseline(project)), "the frozen baseline is kept");
-		assertTrue(onEdt(() -> summary().contains(java.time.format.DateTimeFormatter
-			.ofLocalizedDate(java.time.format.FormatStyle.SHORT).withZone(ZoneOffset.UTC)
-			.format(java.time.Instant.ofEpochMilli(project.getEnd())))), "the current analysis is updated");
+		assertEquals(List.of(april(6), april(17), april(20), april(23)), onEdt(() -> List.of(day(rough.getStart(), true),
+			day(rough.getEnd(), true), day(release.getStart(), true), day(release.getEnd(), true))), "the same final dates");
 		capture("b4058-later-details.png");
 
+		// As of Thursday 9 April the rough task can be worked on; Release waits for it.
+		onEdt(() -> { project.setStatusDate(april(9).atTime(17, 0).toInstant(ZoneOffset.UTC).toEpochMilli()); return true; });
 		click(robot, screenBounds(onEdt(() -> button(window, "ccpm.daily.open"))));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> dialogComponent("ccpm.daily.tabs") != null), "daily work missing");
 		var tabs = (JTabbedPane) onEdt(() -> dialogComponent("ccpm.daily.tabs"));
 		click(robot, onEdt(() -> tabBounds(tabs, 1)));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> dialogComponent("ccpm.daily.adjust") != null), "adjust tab missing");
-		assertTrue(onEdt(() -> ((JTable) dialogComponent("ccpm.daily.adjust")).getRowCount()) > 0,
-			"a task waiting for its predecessor needs coordination");
+		var rows = onEdt(() -> {
+			var table = (JTable) dialogComponent("ccpm.daily.adjust");
+			var result = new ArrayList<List<String>>();
+			for (int row = 0; row < table.getRowCount(); row++) {
+				var cells = new ArrayList<String>();
+				for (int column = 0; column < table.getColumnCount(); column++)
+					cells.add(String.valueOf(table.getValueAt(row, column)));
+				result.add(cells);
+			}
+			return result;
+		});
+		System.out.println("B4058 adjust=" + rows);
+		assertEquals(1, rows.size(), rows.toString());
+		assertTrue(rows.getFirst().stream().anyMatch(cell -> cell.contains("Release")), rows.toString());
+		assertTrue(rows.getFirst().stream().anyMatch(cell -> cell.contains(management("daily.reason.PREDECESSOR"))), rows.toString());
 		capture("b4058-needs-adjustment.png");
 		press(KeyEvent.VK_ESCAPE);
+		// Nothing of this document is to be saved; the next one must not be asked about it.
+		onEdt(() -> { project.setDirty(false); project.setGroupDirty(false); return true; });
+	}
+
+	/** Enters one later detail in the ordinary task table. */
+	private void enterDetail(Project project, String detail, NormalTask first, NormalTask rough, NormalTask release) throws Exception {
+		selectTab("ViewRibbonTask.title");
+		command("RibbonTaskSheet");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> button(window, "ccpm.today") == null), "task sheet did not open");
+		SpreadSheet tasks = sheet();
+		onEdt(() -> {
+			tasks.applyColumnLayoutPreset(detail.equals("remaining") ? tracking() : entry(),
+				detail.equals("remaining") ? "Tracking" : "Entry");
+			return true;
+		});
+		switch (detail) {
+		case "predecessorOfRough" -> {
+			type(tasks, 1, "Field.predecessors", "1");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !rough.getPredecessorList().isEmpty()), "predecessor was not made");
+		}
+		case "predecessorOfRelease" -> {
+			type(tasks, 3, "Field.predecessors", "2");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !release.getPredecessorList().isEmpty()), "predecessor was not made");
+		}
+		case "assignment" -> {
+			type(tasks, 1, "Field.resourceNames", "Designer[50%]");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> rough.getAssignments().stream()
+				.map(a -> (com.microproject.model.assignment.Assignment) a)
+				.anyMatch(a -> "Designer".equals(a.getResource().getName()) && a.getUnits() == 0.5D)), "assignment was not made");
+		}
+		default -> {
+			// Longer than the one day Release lasts.
+			type(tasks, 3, "Field.remainingDuration", "4");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> millis(release) == 4 * DAY), "remaining duration was not taken");
+		}
+		}
+	}
+
+	private void assertSummaryForecast(LocalDate forecast) throws Exception {
+		String expected = java.text.MessageFormat.format(management("forecast"), java.time.format.DateTimeFormatter
+			.ofLocalizedDate(java.time.format.FormatStyle.SHORT).format(forecast));
+		String summary = onEdt(() -> summary());
+		assertTrue(summary.contains(expected), expected + " is missing from: " + summary);
 	}
 
 	@Test
 	@Timeout(600)
 	void referenceCaseAgreesInEveryOrderAndSurvivesCorrectionReplanningAndReload(@TempDir Path folder) throws Exception {
 		prepare();
-		List<List<Double>> results = new ArrayList<>();
+		var files = new ArrayList<Path>();
 		for (String order : new String[] { "bulk", "reverse", "sequential" }) {
 			Project project = referenceProject();
 			show(project);
@@ -218,11 +290,26 @@ class CcpmFullFlowGuiAcceptanceTest {
 				.allMatch(t -> ((NormalTask) t).getActualFinish() != 0L)), order + ": not every actual was entered");
 			assertEquals(REFERENCE, rates(project), order);
 			assertTrue(observations(project).isEmpty(), "reconstruction records no observation");
-			results.add(rates(project));
-			if (order.equals("sequential")) correctReplanAndReload(project, sheet, folder);
+			if (order.equals("sequential")) {
+				correctReplanAndReload(project, sheet, folder);
+			} else {
+				Path file = folder.resolve(order + ".mpo");
+				Project reopened = saveAndReopen(project, file);
+				files.add(file);
+				close();
+				show(reopened);
+				assertEquals(REFERENCE, rates(reopened), order + ", reopened");
+				assertTrue(observations(reopened).isEmpty(), order);
+			}
 			close();
 		}
-		assertEquals(1, results.stream().distinct().count());
+		files.add(folder.resolve("reference.mpo"));
+		// A new process with nothing of this one in memory reads the saved files.
+		// bulk and reverse: on time, then 1, 2, 3 and 1 working days late of a five-day buffer.
+		assertEquals(List.of(
+			"rates=[0.0, 20.0, 40.0, 60.0, 20.0] observations=0",
+			"rates=[0.0, 20.0, 40.0, 60.0, 20.0] observations=0",
+			"rates=[0.0, 0.0, 0.0, 0.0] observations=2"), CcpmReloadProbe.inNewProcess(folder, files));
 	}
 
 	private void correctReplanAndReload(Project project, SpreadSheet sheet, Path folder) throws Exception {
@@ -237,25 +324,31 @@ class CcpmFullFlowGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> day(((NormalTask) project.getTaskList().get(3)).getActualFinish()) == 20),
 			"Undo did not restore the first value");
 		assertEquals(REFERENCE, rates(project), "Undo");
+		assertBlankActualFinishIsExplained(project, sheet);
 		sheet = reopenStep(project, 3);
-		// The step without an actual finish is forecast from the last completion, so no point remains for it.
-		assertEquals(4, rates(project).size(), "cleared");
-		assertEquals(REFERENCE.subList(0, 3), rates(project).subList(0, 3));
-		enter(project, sheet, 3, 20);
-		assertEquals(REFERENCE, rates(project), "entered again");
+		// One point per completion remains: 3, 9 and 14 April are 0, 1 and 2 days late (0, 20, 40). On 21 April the
+		// fifth step is done but the open fourth (three days) can only run 22 to 24 April: 4 days of 5 after the
+		// planned 20 April, 80. There is no point for 20 April.
+		assertEquals(List.of(0D, 20D, 40D, 80D), rates(project), "cleared");
+		undo(sheet);
+		var fourth = (NormalTask) project.getTaskList().get(3);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> day(fourth.getActualFinish()) == 20), "Undo did not finish the step again");
+		assertEquals(REFERENCE, rates(project), "Undo of 0%");
 		assertEquals(1, observations(project).size());
 
 		var first = onEdt(() -> PlanGenerations.read(project).active().id());
 		// Re-planning while the last step is still open.
 		sheet = reopenStep(project, 4);
-		var beforeReplanning = rates(project);
+		// Without the fifth completion: 3, 9, 14 and 20 April are 0, 1, 2 and 3 of the five buffer days.
+		var earlier = List.of(0D, 20D, 40D, 60D);
+		assertEquals(earlier, rates(project), "before re-planning");
 		apply();
 		var second = onEdt(() -> PlanGenerations.read(project).active().id());
 		assertNotEquals(first, second, "re-planning starts a new generation");
 		assertTrue(onEdt(() -> service.findBaseline(project).projectBufferMillis()) > 0L);
 		var current = rates(project);
 		assertEquals(List.of(0D, 0D, 0D, 0D), current, "the finished work is on plan in the new generation");
-		assertEquals(beforeReplanning, rates(project, first), "the earlier generation keeps its values");
+		assertEquals(earlier, rates(project, first), "the earlier generation keeps its values");
 		// The recorded history stays; each observation keeps the baseline it was taken against.
 		assertEquals(1, observations(project).size());
 		assertEquals(0L, currentObservations(project));
@@ -265,8 +358,59 @@ class CcpmFullFlowGuiAcceptanceTest {
 		assertEquals(1L, currentObservations(project));
 		assertEquals(1, archivedObservations(project, first));
 
-		Path file = folder.resolve("reference.mpo");
-		Project reopened = onEdt(() -> {
+		Project reopened = saveAndReopen(project, folder.resolve("reference.mpo"));
+		close();
+		show(reopened);
+		assertNotEquals(project, reopened);
+		assertEquals(second, onEdt(() -> PlanGenerations.read(reopened).active().id()));
+		assertEquals(List.of(0D, 0D, 0D, 0D), rates(reopened));
+		assertEquals(earlier, rates(reopened, first));
+		assertEquals(2, observations(reopened).size());
+		assertEquals(1L, currentObservations(reopened));
+		assertEquals(1, archivedObservations(reopened, first));
+		assertObservationsReadableWithoutPlan(reopened);
+	}
+
+	/** Emptying the cell, by the editor or by Ctrl+Delete (clear contents), keeps the finish and says how the task is reopened. */
+	private void assertBlankActualFinishIsExplained(Project project, SpreadSheet sheet) throws Exception {
+		var task = (NormalTask) project.getTaskList().getFirst();
+		String message = com.microproject.i18n.Messages.getString("Message.actualFinishCannotBeCleared");
+		for (boolean editor : new boolean[] { true, false }) {
+			select(sheet, 0, "Field.actualFinish");
+			if (editor) {
+				press(KeyEvent.VK_F2);
+				robot.keyPress(KeyEvent.VK_CONTROL);
+				press(KeyEvent.VK_A);
+				robot.keyRelease(KeyEvent.VK_CONTROL);
+				press(KeyEvent.VK_DELETE);
+				press(KeyEvent.VK_ENTER);
+			} else {
+				robot.keyPress(KeyEvent.VK_CONTROL);
+				press(KeyEvent.VK_DELETE);
+				robot.keyRelease(KeyEvent.VK_CONTROL);
+			}
+			GuiAcceptanceSupport.await(() -> onEdt(() -> messageShown(message)),
+				(editor ? "the editor" : "Clear contents") + " left no message");
+			captureDialog("b4058-clear-refused.png");
+			press(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !messageShown(message)), "the message stayed open");
+			assertEquals(3, day(task.getActualFinish()));
+		}
+	}
+
+	/** Recorded observations stay readable when no plan is in force. */
+	private void assertObservationsReadableWithoutPlan(Project project) throws Exception {
+		onEdt(() -> { new CriticalChainService().findSettings(project).setEnabled(false); return true; });
+		openManagement();
+		click(robot, screenBounds(onEdt(() -> button(window, "ccpm.history"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dialogComponent("ccpm.trend.tabs") != null),
+			"recorded observations are not shown without a plan");
+		captureDialog("b4058-observations-without-plan.png");
+		press(KeyEvent.VK_ESCAPE);
+	}
+
+	private static Project saveAndReopen(Project project, Path file) throws Exception {
+		return onEdt(() -> {
 			try {
 				var writer = new MpoFileImporter();
 				writer.setProject(project);
@@ -281,15 +425,95 @@ class CcpmFullFlowGuiAcceptanceTest {
 				throw new IllegalStateException(failure);
 			}
 		});
-		close();
-		show(reopened);
-		assertNotEquals(project, reopened);
-		assertEquals(second, onEdt(() -> PlanGenerations.read(reopened).active().id()));
-		assertEquals(current, rates(reopened));
-		assertEquals(beforeReplanning, rates(reopened, first));
-		assertEquals(2, observations(reopened).size());
-		assertEquals(1L, currentObservations(reopened));
-		assertEquals(1, archivedObservations(reopened, first));
+	}
+
+	private static boolean messageShown(String message) {
+		for (Window w : Window.getWindows())
+			if (w instanceof JDialog dialog && dialog.isShowing() && containsMessage(dialog, message)) return true;
+		return false;
+	}
+
+	private static boolean containsMessage(Container parent, String message) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JOptionPane pane && message.equals(String.valueOf(pane.getMessage()))) return true;
+			if (child instanceof Container nested && containsMessage(nested, message)) return true;
+		}
+		return false;
+	}
+
+	/** Makes a document the way a user does, File > New, with the start date typed in the dialog. */
+	private Project createThroughNew(String name, LocalDate start) throws Exception {
+		Project anchor = newProject("anchor-" + name, start);
+		anchor.setName("Other document");
+		show(anchor);
+		onEdt(() -> { anchor.setDirty(false); anchor.setGroupDirty(false); window.toFront(); return true; });
+		selectTab("FileRibbonTask.title");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(window, "officeBackstageNav-new") != null), "Backstage New missing");
+		click(robot, screenBounds((javax.swing.JComponent) onEdt(() -> named(window, "officeBackstageNav-new"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(window, "officeBackstageCommand-RibbonNewProject") != null),
+			"New Project command missing");
+		click(robot, screenBounds((javax.swing.JComponent) onEdt(() -> named(window, "officeBackstageCommand-RibbonNewProject"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> projectDialog() != null), "New Project dialog missing");
+		var dialog = onEdt(() -> projectDialog());
+		var nameField = onEdt(() -> focusedTextField(dialog, false));
+		replaceText(nameField, name);
+		replaceText(onEdt(() -> focusedTextField(dialog, true)), EditOption.getInstance().getShortDateFormat()
+			.format(new Date(start.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli())));
+		click(robot, screenBounds(onEdt(() -> byText(dialog, com.microproject.i18n.Messages.getString("ButtonText.OK")))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> {
+			var document = GraphicManager.getDocumentFrameInstance();
+			return document != null && document.getProject() != anchor && name.equals(document.getProject().getName())
+				&& !dialog.isShowing() && document.getTopSpreadSheet() != null
+				&& SwingUtilities.getWindowAncestor(document) instanceof MainRibbonFrame frame && frame.isShowing();
+		}), "New Project did not show its task sheet");
+		var created = onEdt(() -> {
+			var document = GraphicManager.getDocumentFrameInstance();
+			window = (MainRibbonFrame) SwingUtilities.getWindowAncestor(document);
+			manager = window.getGraphicManager();
+			window.setSize(1180, 780);
+			window.setLocation(0, 0);
+			window.toFront();
+			window.requestFocus();
+			return document.getProject();
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isFocused()), "the new document window has no focus");
+		assertEquals(start, onEdt(() -> day(created.getStart(), true)), "the typed start date");
+		return created;
+	}
+
+	private static com.microproject.ui.dialog.ProjectDialog projectDialog() {
+		for (Window w : Window.getWindows())
+			if (w instanceof com.microproject.ui.dialog.ProjectDialog dialog && dialog.isShowing()) return dialog;
+		return null;
+	}
+
+	/** The name field, or the start date field, of the New Project dialog. */
+	private static javax.swing.JTextField focusedTextField(Container parent, boolean date) {
+		for (Component child : parent.getComponents()) {
+			if (date && child instanceof com.microproject.ui.dialog.util.ExtDateField field)
+				return (javax.swing.JTextField) field.getFormattedTextField();
+			if (!date && child instanceof javax.swing.JTextField field && field.isShowing() && field.isEditable()
+					&& !(field instanceof javax.swing.JFormattedTextField)) return field;
+			if (child instanceof Container nested) {
+				var found = focusedTextField(nested, date);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private void replaceText(javax.swing.JTextField field, String text) throws Exception {
+		click(robot, screenBounds(field));
+		GuiAcceptanceSupport.await(() -> onEdt(field::isFocusOwner), "the field did not take focus");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		press(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		var clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+		setClipboard(clipboard, new StringSelection(text));
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		press(KeyEvent.VK_V);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> text.equals(field.getText())), "the text was not entered: " + text);
 	}
 
 	@Test
@@ -340,6 +564,25 @@ class CcpmFullFlowGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		robot = new GuiRobot();
 		robot.setAutoDelay(45);
+		assertRequestedLanguageAndScale();
+		// The application does both at startup; without them a refusal shows no message.
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		com.microproject.util.Alert.setPresenter(new SwingAlertPresenter());
+	}
+
+	/** The run proves what it claims: the language requested by the build, and the scale when one is requested. */
+	private static void assertRequestedLanguageAndScale() {
+		String language = System.getProperty("user.language");
+		assertEquals(language, java.util.Locale.getDefault().getLanguage());
+		var bundle = "com.microproject.ui.view.views.CcpmManagement";
+		assertEquals(ResourceBundle.getBundle(bundle, java.util.Locale.of(language)).getString("plan"), management("plan"));
+		String scale = System.getProperty("sun.java2d.uiScale");
+		double actual = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+			.getDefaultConfiguration().getDefaultTransform().getScaleX();
+		System.out.println("B4058 language=" + language + " scale=" + actual + " requested=" + scale);
+		if (scale != null)
+			assertEquals(Double.parseDouble(scale), actual, 0.001D, "the requested scale");
 	}
 
 	private void openManagement() throws Exception {
@@ -498,6 +741,23 @@ class CcpmFullFlowGuiAcceptanceTest {
 			.format(new Date(LocalDate.of(2026, 4, day).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()));
 	}
 
+	private static LocalDate april(int day) {
+		return LocalDate.of(2026, 4, day);
+	}
+
+	private static LocalDate may(int day) {
+		return LocalDate.of(2026, 5, day);
+	}
+
+	private static LocalDate day(long millis, boolean date) {
+		return java.time.Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate();
+	}
+
+	private static SpreadSheetFieldArray entry() {
+		return SpreadSheetFieldArray.getConfiguredFromId(
+			com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.entry");
+	}
+
 	private static int day(long millis) {
 		return millis == 0L ? 0 : java.time.Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).getDayOfMonth();
 	}
@@ -635,7 +895,8 @@ class CcpmFullFlowGuiAcceptanceTest {
 			for (Window owned : Window.getWindows())
 				if (owned instanceof JDialog dialog && dialog.isShowing()) dialog.dispose();
 			if (manager != null) manager.cleanUp();
-			if (window != null) window.dispose();
+			for (Window frame : Window.getWindows())
+				if (frame instanceof MainRibbonFrame) frame.dispose();
 			manager = null;
 			window = null;
 		});
