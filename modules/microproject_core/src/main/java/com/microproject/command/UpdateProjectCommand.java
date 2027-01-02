@@ -124,7 +124,7 @@ public class UpdateProjectCommand extends Command {
 					edits.postEdit(new UpdateProjectEdit(project, beforeSnapshot, after));
 				}
 				private ProjectTaskSnapshot beforeSnapshot;
-			});
+			}, Project.modelRestoreBoundary(List.of(project)));
 				List<Long> changed = affectedTaskIds();
 				Project.PendingEventBatch pendingEvents = project.commitEventBatch(mutation, !changed.isEmpty());
 				project.publishEventBatch(pendingEvents);

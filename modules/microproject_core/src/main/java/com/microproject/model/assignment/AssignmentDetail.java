@@ -1027,12 +1027,20 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}    
  	
 	public long getEnd() {
+		if (ownsStartedZeroEffortWindow()) return task.getEnd();
 		return finishAfter(dateOfPosition(getDuration(), true));
 	}
 
 	/** The finish without the gaps of the split task, which the duration of the task does not include. */
 	long getEndWithoutSplitGaps() {
+		if (ownsStartedZeroEffortWindow()) return task.getEnd();
 		return finishAfter(getDuration() == 0L ? getStart() : getEffectiveWorkCalendar().add(getStart(), getDuration(), true));
+	}
+
+	/** The implicit zero-work row follows this historical task's authored window, not a work contour. */
+	private boolean ownsStartedZeroEffortWindow() {
+		return !isBaseline() && resource != null && resource.isDefault() && getDuration() == 0L
+			&& task instanceof NormalTask normal && normal.hasStartedZeroEffortWindow();
 	}
 
 	private long finishAfter(long finish) {

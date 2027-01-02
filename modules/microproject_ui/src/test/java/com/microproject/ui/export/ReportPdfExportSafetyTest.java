@@ -20,7 +20,6 @@ import org.openpdf.text.pdf.parser.PdfTextExtractor;
 import com.microproject.field.Field;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.render.ReportPrintable;
-import com.microproject.reports.text.ReportFontProvider;
 import com.microproject.ui.print.GraphPageable;
 
 @org.junit.jupiter.api.parallel.Isolated("export job and application alert presenter")
@@ -32,20 +31,63 @@ class ReportPdfExportSafetyTest {
 	@ParameterizedTest
 	@ValueSource(strings={"title", "header", "group", "section", "late-body", "scaled-header"})
 	void reportExportRefusesAnActuallyPaintedMissingGlyphWithoutReplacingAnyTarget(String route) throws Exception {
-		assertFalse(ReportFontProvider.regular(10).canDisplay(MISSING.codePointAt(0)));
-		assertFalse(ReportFontProvider.bold(10).canDisplay(MISSING.codePointAt(0)));
+		// A platform composite font may map even an unassigned code point to a glyph.
+		// PDF painting refuses this unassigned Unicode input regardless of that AWT mapping.
+		assertFalse(Character.isDefined(MISSING.codePointAt(0)));
 		ReportPrintable report = new ReportPrintable(model(route));
 		if (route.equals("late-body")) assertTrue(report.getNumberOfPages() >= 2);
 		Path target = directory.resolve(route + ".pdf");
 		Files.write(target, ORIGINAL);
-		var failure = assertThrows(RuntimeException.class,
+		var failure = assertThrows(UnsupportedReportPdfGlyph.class,
 			() -> write(report, target, ignored -> { }));
 		assertTrue(failure.getMessage().contains("U+0378"), failure.toString());
 		assertArrayEquals(ORIGINAL, Files.readAllBytes(target));
 		Path absent = directory.resolve(route + "-new.pdf");
-		assertThrows(RuntimeException.class, () -> write(report, absent, ignored -> { }));
+		var absentFailure = assertThrows(UnsupportedReportPdfGlyph.class, () -> write(report, absent, ignored -> { }));
+		assertEquals(failure.getMessage(), absentFailure.getMessage());
 		assertFalse(Files.exists(absent));
 		try (var files = Files.list(directory)) { assertEquals(List.of(target), files.toList()); }
+	}
+
+	@Test
+	void assignedUnicodeWithoutAnAvailablePhysicalGlyphRefusesPdfUsingTheSameWorkingCatalogue() throws Exception {
+		int omega = 0x03a9;
+		assertTrue(Character.isDefined(omega));
+		Path fixture = directory.resolve("ascii-fixture.ttf");
+		try (var input = getClass().getResourceAsStream("fonts/ascii-fixture.ttf")) {
+			assertNotNull(input);
+			Files.copy(input, fixture);
+		}
+		java.awt.Font font;
+		try (var input = Files.newInputStream(fixture)) {
+			font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, input);
+		}
+		assertTrue(font.canDisplay('A'));
+		assertFalse(font.canDisplay(omega));
+		var writer = new PageablePdfWriter(java.io.FileOutputStream::new, () -> new LocalPdfFonts(List.of(fixture)));
+		Path target = directory.resolve("defined.pdf");
+		writer.write(new GraphPageable(new ReportPrintable(asciiModel("A")), false), target.toFile(), ignored -> { });
+		try (var reader = new PdfReader(Files.readAllBytes(target))) {
+			assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("A"));
+		}
+		byte[] original = Files.readAllBytes(target);
+		var report = new GraphPageable(new ReportPrintable(asciiModel("A\u03a9")), false);
+		var failure = assertThrows(UnsupportedReportPdfGlyph.class,
+			() -> writer.write(report, target.toFile(), ignored -> { }));
+		assertEquals("Report PDF font cannot render U+03A9", failure.getMessage());
+		assertArrayEquals(original, Files.readAllBytes(target));
+		Path absent = directory.resolve("defined-new.pdf");
+		assertThrows(UnsupportedReportPdfGlyph.class, () -> writer.write(report, absent.toFile(), ignored -> { }));
+		assertFalse(Files.exists(absent));
+		try (var files = Files.list(directory)) { assertEquals(java.util.Set.of(fixture, target), new java.util.HashSet<>(files.toList())); }
+		Files.delete(fixture); // The source font must not remain locked on Windows.
+		try (var files = Files.list(directory)) { assertEquals(List.of(target), files.toList()); }
+	}
+
+	private static ReportModel asciiModel(String title) {
+		Field first = new Field(); first.setId("Field.name"); first.setName("Name"); first.setColumnWidth(300);
+		return new ReportModel(title,List.of(first),List.of(List.of("A")),new int[]{300},-1,
+			java.util.Collections.singletonList(null),"Project",false,false,true,List.of("Name"),List.of(),Locale.US);
 	}
 
 	@Test

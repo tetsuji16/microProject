@@ -63,7 +63,7 @@ final class ProjectTaskMutation {
 					}
 					@Override public void restore(ProjectTaskSnapshot snapshot) { snapshot.restore(project, rollbackSource); }
 					@Override public void commit(Integer count) { }
-				});
+				}, Project.modelRestoreBoundary(java.util.List.of(project)));
 				Project.PendingEventBatch pending = project.commitEventBatch(mutation, true);
 				project.publishEventBatch(pending);
 			} catch (ModelTransaction.ModelTransactionException failure) {

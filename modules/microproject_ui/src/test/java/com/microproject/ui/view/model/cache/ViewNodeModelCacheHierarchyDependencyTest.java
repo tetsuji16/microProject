@@ -55,6 +55,81 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class ViewNodeModelCacheHierarchyDependencyTest {
 	@Test
+	void nestedTreeChildrenRemainReadableWhileTheNextProjectionIsBeingAssembled() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = createProject();
+			NormalTask parentTask = createTask(project, "Parent");
+			NormalTask childTask = createTask(project, "Child");
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var view = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+					.createFilteredCache(reference, "published-tree", null);
+			try {
+				var parent = reference.getGraphicNode(project.getTaskModel().search(parentTask));
+				var child = reference.getGraphicNode(project.getTaskModel().search(childTask));
+				try {
+					view.createHierarchyDependency(parent, child);
+				} catch (com.microproject.association.InvalidAssociationException failure) {
+					throw new AssertionError(failure);
+				}
+				reference.update();
+				parent = reference.getGraphicNode(project.getTaskModel().search(parentTask));
+				child = reference.getGraphicNode(project.getTaskModel().search(childTask));
+				assertEquals(1, view.getChildCount(parent));
+				// NodeCache.updateVisibleElements clears/repopulates this scratch list before publishing.
+				var scratch = view.getVisibleNodes().getElements();
+				var original = List.copyOf(scratch);
+				try {
+					scratch.clear();
+					assertSame(child, view.getChild(parent, 0));
+					assertEquals(1, view.getChildCount(parent));
+					assertEquals(0, view.getIndexOfChild(parent, child));
+					assertFalse(view.isLeaf(parent));
+				} finally {
+					scratch.addAll(original);
+				}
+			} finally {
+				view.close();
+				reference.close();
+			}
+		});
+	}
+
+	@Test
+	void sharedResourceRefreshPublishesCommittedRowsOnTheEventThread() throws Exception {
+		Project project = createProject();
+		var pool = project.getResourcePool();
+		var resource = pool.createScriptedResource();
+		resource.setName("Resource");
+		var reference = NodeModelCacheFactory.createResourceNodeModelCache(pool, project.getResourceModel());
+		var view = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "committed-resources", null);
+		var called = new AtomicBoolean();
+		var coordinated = new AtomicBoolean();
+		var onEdt = new AtomicBoolean();
+		var actual = new java.util.concurrent.atomic.AtomicReference<>();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				reference.update();
+				view.addNodeModelListener(event -> {
+					called.set(true);
+					onEdt.set(SwingUtilities.isEventDispatchThread());
+					coordinated.set(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+					var row = (GraphicNode) view.getChild(view.getRoot(), 0);
+					actual.set(row == null ? null : row.getNode().getImpl());
+				});
+			});
+			pool.fireUpdateEvent(this, resource);
+			SwingUtilities.invokeAndWait(() -> {});
+			assertTrue(called.get());
+			assertTrue(onEdt.get());
+			assertSame(resource, actual.get());
+			assertTrue(coordinated.get(), "pool refresh must not traverse partially edited shared membership");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> { view.close(); reference.close(); });
+		}
+	}
+
+	@Test
 	void rootChildrenFollowEachPublishedProjection() {
 		Dictionary.getInstance();
 		Project project = createProject();

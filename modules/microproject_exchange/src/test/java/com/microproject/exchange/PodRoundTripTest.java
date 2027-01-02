@@ -798,9 +798,120 @@ public class PodRoundTripTest {
 	}
 
 	@Test
+	void frozenPodStartedZeroEffortWindowDoesNotInventAssignmentWork() throws Exception {
+		File source = findSample("June_1_sample.pod");
+		byte[] original = Files.readAllBytes(source.toPath());
+		long start = 1783411200000L, finish = 1783443600000L;
+		// Independent frozen object state before the historical loader recalculates.
+		try (var admission = com.microproject.model.task.DocumentAdmission.begin()) {
+			var data = readProjectData(source);
+			var matches = data.getTasks().stream().filter(value -> value instanceof com.microproject.exchange.serialize.TaskData row
+				&& "Kickoff".equals(row.getName())).toList();
+			assertEquals(1, matches.size());
+			var row = (com.microproject.exchange.serialize.TaskData) matches.getFirst();
+			assertEquals(20L, row.getUniqueId());
+			var raw = (NormalTask) Serializer.deserialize(row, null);
+			assertEquals(start, raw.getCurrentSchedule().getStart());
+			assertEquals(finish, raw.getCurrentSchedule().getFinish());
+			assertEquals(0L, raw.getRawDuration());
+			assertFalse(raw.isMarkTaskAsMilestone());
+			assertEquals(start, raw.getActualStart());
+			assertTrue(row.getAssignments() == null || row.getAssignments().isEmpty(), "POD fixture stores no assignment for this task");
+		}
+		Project project = load(source);
+		assertFrozenKickoffWindow(project, start, finish);
+		var saved = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, saved));
+		var entries = new java.util.HashMap<String, byte[]>();
+		try (var zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(saved.toByteArray()))) {
+			for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) entries.put(entry.getName(), zip.readAllBytes());
+		}
+		var xml = MspdiProjectBoundary.parseSecureDocument(entries.get("content.xml"));
+		String ns = xml.getDocumentElement().getNamespaceURI();
+		var taskRows = xml.getElementsByTagNameNS(ns, "Task");
+		org.w3c.dom.Element projectedTask = null;
+		for (int i=0;i<taskRows.getLength();i++) {
+			var row = (org.w3c.dom.Element) taskRows.item(i);
+			if ("Kickoff".equals(MspdiProjectBoundary.childText(row, "Name", ns))) projectedTask = row;
+		}
+		assertNotNull(projectedTask);
+		String uid = MspdiProjectBoundary.childText(projectedTask, "UID", ns);
+		assertEquals("2026-07-07T08:00:00", MspdiProjectBoundary.childText(projectedTask, "Start", ns));
+		assertEquals("2026-07-07T17:00:00", MspdiProjectBoundary.childText(projectedTask, "Finish", ns));
+		assertEquals("2026-07-07T08:00:00", MspdiProjectBoundary.childText(projectedTask, "ActualStart", ns));
+		assertEquals("PT0H0M0S", MspdiProjectBoundary.childText(projectedTask, "Duration", ns));
+		assertEquals("0", MspdiProjectBoundary.childText(projectedTask, "Milestone", ns));
+		for (String field : List.of("Work", "ActualWork", "RemainingWork", "ActualFinish"))
+			assertEquals(null, MspdiProjectBoundary.childText(projectedTask, field, ns));
+		var assignmentRows = xml.getElementsByTagNameNS(ns, "Assignment");
+		int assignments = 0;
+		for (int i=0;i<assignmentRows.getLength();i++) {
+			var row = (org.w3c.dom.Element) assignmentRows.item(i);
+			if (!uid.equals(MspdiProjectBoundary.childText(row, "TaskUID", ns))) continue;
+			assignments++;
+			assertEquals("-65535", MspdiProjectBoundary.childText(row, "ResourceUID", ns));
+			assertEquals("2026-07-07T08:00:00", MspdiProjectBoundary.childText(row, "Start", ns));
+			assertEquals("2026-07-07T17:00:00", MspdiProjectBoundary.childText(row, "Finish", ns));
+			for (String field : List.of("Work", "ActualWork", "RemainingWork", "ActualStart", "ActualFinish"))
+				assertEquals(null, MspdiProjectBoundary.childText(row, field, ns));
+		}
+		assertEquals(1, assignments);
+		var schedules = MpoFileImporter.readTree(entries.get("microproject/task-schedules.json"));
+		int receipts = 0;
+		for (var row : schedules.path("tasks")) {
+			if (!row.path("taskUid").asString().equals(uid)) continue;
+			receipts++;
+			assertEquals(start, row.path("start").longValue());
+			assertEquals(finish, row.path("finish").longValue());
+			assertEquals(start, row.path("actualStart").longValue());
+			assertFalse(row.has("unassignedWork"), "no authored task work");
+		}
+		assertEquals(1, receipts);
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		Project reopened = reader.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		assertFrozenKickoffWindow(reopened, start, finish);
+		assertArrayEquals(original, Files.readAllBytes(source.toPath()));
+	}
+
+	private static void assertFrozenKickoffWindow(Project project, long start, long finish) {
+		var task = (NormalTask) project.getTaskList().stream().filter(t -> "Kickoff".equals(t.getName())).findFirst().orElseThrow();
+		assertEquals(start, task.getStart());
+		assertEquals(finish, task.getEnd());
+		assertEquals(start, task.getActualStart());
+		assertEquals(0L, task.getActualFinish());
+		assertEquals(0L, task.getDurationMillis());
+		assertFalse(task.isMarkTaskAsMilestone());
+		assertEquals(0L, task.getWork(null));
+		assertEquals(0L, task.getActualWork(null));
+		assertEquals(1, task.getAssignments().size());
+		var row = (Assignment) task.getAssignments().getFirst();
+		assertTrue(row.isDefault());
+		assertEquals(start, row.getStart());
+		assertEquals(finish, row.getEnd());
+		assertEquals(0L, row.getDurationMillis());
+		assertEquals(0L, row.getWork(null));
+		assertEquals(0L, row.getActualWork(null));
+	}
+
+	@Test
+	void explicitZeroDurationEditDoesNotKeepLegacyPositiveWindow() throws Exception {
+		var project = load(findSample("June_1_sample.pod"));
+		var task = (NormalTask) project.getTaskList().stream().filter(t -> "Kickoff".equals(t.getName())).findFirst().orElseThrow();
+		assertTrue(task.hasStartedZeroEffortWindow());
+		task.setDuration(0L);
+		project.recalculate();
+		assertEquals(task.getStart(), task.getEnd());
+		assertFalse(task.hasStartedZeroEffortWindow());
+		assertEquals(0L, task.getWork(null));
+	}
+
+	@Test
 	public void fixedPodFixturesPreserveLiteralSelectedSemanticsThroughCurrentMpoReload() throws Exception {
+		// The frozen POD and saved native projection have zero/null work and no authored assignment.
+		// The old native reader manufactured 32h of default work; this is not source data.
 		assertMpoReloadManifest("June_1_sample.pod", 8, "June 1 Sample Project", "Kickoff",
-			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:115200000:0:115200000]]");
+			"Kickoff[parent=June 1 Sample Project,1783411200000,1783443600000,0,0.0,500,[Scope check:1:0],[Unassigned:1.0:0:0:0]]");
 		String constructionTask = "Prepare and submit project schedule";
 		// The fixed POD encodes this dependency's zero lag with the HOURS unit
 		// bit (10 << 57); MSPDI/MPO normalizes it to zero milliseconds.

@@ -2113,6 +2113,33 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return calendar.add(newStart, workOffset, useSooner);
 	}
 
+	/**
+	 * A legacy started, unmarked zero-effort task may own an explicitly saved
+	 * positive wall-clock window (e.g. POD actual start and scheduled finish).
+	 * That window is not an instantaneous milestone and is not performed work.
+	 * An explicit Duration=0 edit sets start/finish equal, so does not create
+	 * this history shape. Never apply it to real assignments or recorded work.
+	 */
+	public boolean hasStartedZeroEffortWindow() {
+		if (isWbsParent() || isExternal() || isSubproject() || isManuallyScheduled() || isMarkTaskAsMilestone()
+				|| hasRealAssignments() || Duration.millis(getRawDuration()) != 0L
+				|| getActualStart() <= 0L || getActualStart() != getCurrentSchedule().getStart()
+				|| getCurrentSchedule().getFinish() <= getCurrentSchedule().getStart()
+				|| getPercentComplete() != 0D || !taskSplitIntervals.isEmpty() || splitRelocation != null
+				|| importedUnassignedWork != null && importedUnassignedWork != 0L)
+			return false;
+		for (Association value : getAssignments()) {
+			Assignment row = (Assignment) value;
+			var stored = row.storedValues();
+			if (!row.isDefault() || stored.duration() != 0L || stored.delay() != 0L
+					|| stored.levelingDelay() != 0L || stored.percentComplete() != 0D
+					|| row.getImportedAggregateWork() != null || row.hasHistoricalFlatWork()
+					|| row.hasImportedTimephasedWork() || row.getLevelingSplitState() != null)
+				return false;
+		}
+		return true;
+	}
+
 	public long calcOffsetFrom(long startDate, long dependencyDate, boolean ahead, boolean remainingOnly, boolean useSooner) {
 
 		//		This is a task based implementation- for parents dont use their assignments
@@ -2129,10 +2156,18 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			long d = remainingOnly ? Duration.millis(getRemainingDuration()) : getDurationMillis();
 			if (!ahead)
 				d = -d;
+			// The recorded positive span of a started zero-effort task is independent
+			// of the working calendar. Preserve it through the signed schedule projection.
+			if (hasStartedZeroEffortWindow()) {
+				if (startDate == 0L || startDate == Long.MAX_VALUE || startDate == Long.MIN_VALUE) return startDate;
+				long span = getCurrentSchedule().getFinish() - getCurrentSchedule().getStart();
+				return ahead ? startDate + span : startDate - span;
+			}
 			// An instantaneous task has no calendar span to normalize. Keep its authored boundary.
 			if (!isManuallyScheduled() && Duration.millis(getRawDuration()) == 0L
 					&& taskSplitIntervals.isEmpty() && splitRelocation == null
-					&& Duration.millis(getActualDuration()) == 0L)
+					&& Duration.millis(getActualDuration()) == 0L
+					&& (getActualStart() == 0L || getCurrentSchedule().getStart() == getCurrentSchedule().getFinish()))
 				return ahead && getPercentComplete() == 0D ? Math.max(startDate, dependencyDate) : startDate;
 			long start = startDate;
 			// A progressed split has a fixed actual prefix and gaps relative to

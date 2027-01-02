@@ -134,7 +134,7 @@ final class MpoTaskSchedulesJson {
 		return dates;
 	}
 
-	static Map<NormalTask, Long> restoreTaskSchedules(Project project, byte[] bytes, byte[] projectXml) throws IOException {
+	static Map<NormalTask, RestoredZeroWindow> restoreTaskSchedules(Project project, byte[] bytes, byte[] projectXml) throws IOException {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray())
@@ -147,7 +147,7 @@ final class MpoTaskSchedulesJson {
 		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		java.util.ArrayList<TaskScheduleSnapshot> snapshots = new java.util.ArrayList<>();
 		Map<Long, LegacyMoment> legacyZeroDurationDates = null;
-		Map<NormalTask, Long> repaired = new java.util.IdentityHashMap<>();
+		Map<NormalTask, RestoredZeroWindow> repaired = new java.util.IdentityHashMap<>();
 		for (JsonNode taskNode : tasks) {
 			if (snapshots.size() >= MAX_RECORD_COUNT) throw new IOException("MPO contains too many task schedule records");
 			JsonNode uidNode = taskNode.path("taskUid");
@@ -200,7 +200,7 @@ final class MpoTaskSchedulesJson {
 				// Never infer a zero duration from invalid boundaries, an omitted duration or a milestone flag.
 				if (legacyZeroDurationDates == null) legacyZeroDurationDates = explicitZeroDurationDates(projectXml);
 				LegacyMoment original = legacyZeroDurationDates.get(serializedId);
-				if (original != null && original.start() == start && original.finish() == finish && start > 0L
+				if (original != null && original.actualStart() == 0L && original.start() == start && original.finish() == finish && start > 0L
 						&& !normalTask.isWbsParent() && !normalTask.isManuallyScheduled() && !normalTask.isExternal()
 						&& actualStart == 0L && (percentComplete == null || percentComplete == 0D)
 						&& (!taskNode.has("actualFinish") || integralLong(taskNode.get("actualFinish"), "actualFinish") == 0L)
@@ -215,9 +215,33 @@ final class MpoTaskSchedulesJson {
 							throw new IOException("MPO legacy assignment contains historical work");
 					}
 					repairDefaultAssignment = original.defaultAssignment();
-					repaired.put(normalTask, start);
+					repaired.put(normalTask, new RestoredZeroWindow(start, start, 0L));
 					finish = start;
 				} else throw new IOException("Invalid mpo task schedule boundaries");
+			} else if (finish > start && start > 0L && actualStart == start
+					&& !normalTask.isWbsParent() && !normalTask.isManuallyScheduled() && !normalTask.isExternal()
+					&& !normalTask.isSubproject() && !normalTask.isMarkTaskAsMilestone()
+					&& !normalTask.hasRealAssignments() && percentComplete != null && percentComplete == 0D
+					&& com.microproject.datatype.Duration.millis(normalTask.getRawDuration()) == 0L
+					&& unassignedWork == null
+					&& (!taskNode.has("actualFinish") || integralLong(taskNode.get("actualFinish"), "actualFinish") == 0L)) {
+				// A started, unmarked zero-effort task with a positive saved window is
+				// not an instantaneous point. Preserve the authored window and reset only
+				// the implicit assignment's synthesized work if both raw projections prove zero.
+				if (legacyZeroDurationDates == null) legacyZeroDurationDates = explicitZeroDurationDates(projectXml);
+				LegacyMoment original = legacyZeroDurationDates.get(serializedId);
+				if (original != null && original.actualStart() == actualStart && original.start() == start
+						&& original.finish() == finish && original.defaultAssignment()) {
+					if (normalTask.getAssignments().size() != 1 || normalTask.getActualWork(null) != 0L)
+						throw new IOException("MPO started zero-effort projection differs from the model");
+					var assignment = (com.microproject.model.assignment.Assignment) normalTask.getAssignments().getFirst();
+					if (!assignment.isDefault() || assignment.getImportedAggregateWork() != null
+							|| assignment.hasHistoricalFlatWork() || assignment.hasImportedTimephasedWork()
+							|| assignment.getActualWork(null) != 0L)
+						throw new IOException("MPO started zero-effort assignment contains historical work");
+					repairDefaultAssignment = true;
+					repaired.put(normalTask, new RestoredZeroWindow(start, finish, actualStart));
+				}
 			}
 			if (percentComplete != null && normalTask.isWbsParent())
 				throw new IOException("MPO task schedule percent complete is only valid for leaf tasks");
@@ -271,7 +295,7 @@ final class MpoTaskSchedulesJson {
 		return repaired;
 	}
 
-	/** Read the independent MSPDI declaration, and only on a malformed native schedule. */
+	/** Read independent MSPDI evidence only for a reversed point or a started zero-effort window. */
 	private static Map<Long, LegacyMoment> explicitZeroDurationDates(byte[] projectXml) throws IOException {
 		try {
 			var document = MspdiProjectBoundary.parseSecureDocument(projectXml);
@@ -287,16 +311,24 @@ final class MpoTaskSchedulesJson {
 				if (uid == null) continue;
 				if (!seen.add(Long.valueOf(uid))) throw new IOException("Duplicate legacy MPO task projection");
 				if (!"PT0H0M0S".equals(MspdiProjectBoundary.childText(task, "Duration", namespace))) continue;
-				// The recovered shape has no work or historical receipts, rather than an aggregate
-				// whose zero duration does not make the recorded work disappear.
-				if (!zeroWorkAndNoActualDates(task, namespace)) continue;
+				// Zero work alone never establishes an instantaneous task or authorizes
+				// rewriting imported actual/history values.
+				if (!zeroWork(task, namespace) || !zeroPercent(task, "PercentComplete", namespace)
+						|| task.getElementsByTagNameNS(namespace, "TimephasedData").getLength() != 0) continue;
 				String start = MspdiProjectBoundary.childText(task, "Start", namespace);
 				String finish = MspdiProjectBoundary.childText(task, "Finish", namespace);
-				if (start == null || finish == null) continue;
+				String actual = MspdiProjectBoundary.childText(task, "ActualStart", namespace);
+				if (start == null || finish == null || MspdiProjectBoundary.childText(task, "ActualFinish", namespace) != null) continue;
 				long first = MspdiProjectBoundary.parseWallTime(start);
 				long last = MspdiProjectBoundary.parseWallTime(finish);
-				if (last >= first) continue;
-				if (result.putIfAbsent(Long.valueOf(uid), new LegacyMoment(first, last, false)) != null)
+				long started = actual == null ? 0L : MspdiProjectBoundary.parseWallTime(actual);
+				if (last < first) {
+					if (actual != null) continue;
+				} else if (last > first) {
+					String milestone = MspdiProjectBoundary.childText(task, "Milestone", namespace);
+					if (started <= 0L || started != first || !("0".equals(milestone) || "false".equals(milestone))) continue;
+				} else continue;
+				if (result.putIfAbsent(Long.valueOf(uid), new LegacyMoment(first, last, started, false)) != null)
 					throw new IOException("Duplicate legacy MPO task projection");
 			}
 			var assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));
@@ -319,7 +351,7 @@ final class MpoTaskSchedulesJson {
 						|| !assignmentUids.add(Long.valueOf(uid))
 						|| MspdiProjectBoundary.parseWallTime(start) != moment.start()
 						|| MspdiProjectBoundary.parseWallTime(finish) != moment.finish()
-						|| !zeroWorkAndNoActualDates(row, namespace)
+						|| !zeroWorkAndNoActualDates(row, namespace) || !zeroPercent(row, "PercentWorkComplete", namespace)
 						|| row.getElementsByTagNameNS(namespace, "TimephasedData").getLength() != 0) {
 					result.remove(owner);
 					continue;
@@ -327,9 +359,9 @@ final class MpoTaskSchedulesJson {
 				witnessed.add(owner);
 				if (Long.parseLong(resource) == com.microproject.model.resource.EnterpriseResource.UNASSIGNED_ID) {
 					if (!defaults.add(owner) || real.contains(owner)) result.remove(owner);
-					else result.put(owner, new LegacyMoment(moment.start(), moment.finish(), true));
+					else result.put(owner, new LegacyMoment(moment.start(), moment.finish(), moment.actualStart(), true));
 				} else {
-					if (defaults.contains(owner)) result.remove(owner);
+					if (moment.actualStart() != 0L || defaults.contains(owner)) result.remove(owner);
 					real.add(owner);
 				}
 			}
@@ -340,12 +372,21 @@ final class MpoTaskSchedulesJson {
 		}
 	}
 
-	private static boolean zeroWorkAndNoActualDates(org.w3c.dom.Element row, String namespace) {
+	private static boolean zeroWork(org.w3c.dom.Element row, String namespace) {
 		for (String field : List.of("Work", "ActualWork", "RemainingWork")) {
 			String value = MspdiProjectBoundary.childText(row, field, namespace);
 			if (value != null && !"PT0H0M0S".equals(value)) return false;
 		}
-		return MspdiProjectBoundary.childText(row, "ActualStart", namespace) == null
+		return true;
+	}
+
+	private static boolean zeroPercent(org.w3c.dom.Element row, String field, String namespace) {
+		String value = MspdiProjectBoundary.childText(row, field, namespace);
+		return value == null || new java.math.BigDecimal(value).signum() == 0;
+	}
+
+	private static boolean zeroWorkAndNoActualDates(org.w3c.dom.Element row, String namespace) {
+		return zeroWork(row, namespace) && MspdiProjectBoundary.childText(row, "ActualStart", namespace) == null
 			&& MspdiProjectBoundary.childText(row, "ActualFinish", namespace) == null;
 	}
 
@@ -379,5 +420,7 @@ final class MpoTaskSchedulesJson {
 		boolean durationPinnedByScheduleEdit,
 		WorkingCalendar calendar, boolean hasCalendar, boolean repairDefaultAssignment) { }
 
-	private record LegacyMoment(long start, long finish, boolean defaultAssignment) { }
+	private record LegacyMoment(long start, long finish, long actualStart, boolean defaultAssignment) { }
+
+	record RestoredZeroWindow(long start, long finish, long actualStart) { }
 }

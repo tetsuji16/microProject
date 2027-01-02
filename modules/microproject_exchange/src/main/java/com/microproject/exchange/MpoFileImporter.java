@@ -668,7 +668,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoProjectSummaryVisibility.restore(project, entries.get(MpoProjectSummaryVisibility.ENTRY));
 		if (entries.containsKey(SHEET_COLUMN_WRAPS_ENTRY))
 			MpoViewStateJson.restoreSheetColumnWraps(project, entries.get(SHEET_COLUMN_WRAPS_ENTRY));
-		java.util.Map<NormalTask, Long> repairedLegacyMoments = entries.containsKey(TASK_SCHEDULES_ENTRY)
+		java.util.Map<NormalTask, MpoTaskSchedulesJson.RestoredZeroWindow> repairedLegacyMoments = entries.containsKey(TASK_SCHEDULES_ENTRY)
 			? MpoTaskSchedulesJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY), projectXml)
 			: java.util.Map.of();
 		delegate.installNativeTimephasedWork();
@@ -702,22 +702,22 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// Reject a contradictory model before publishing it; never discard authored history.
 		for (var recovered : repairedLegacyMoments.entrySet()) {
 			NormalTask task = recovered.getKey();
-			long point = recovered.getValue();
-			if (task.getStart() != point || task.getEnd() != point || task.getDurationMillis() != 0L
+			var window = recovered.getValue();
+			if (task.getStart() != window.start() || task.getEnd() != window.finish() || task.getDurationMillis() != 0L
 					|| task.getWork(null) != 0L || task.getActualWork(null) != 0L
-					|| task.getActualStart() != 0L || task.getActualFinish() != 0L
+					|| task.getActualStart() != window.actualStart() || task.getActualFinish() != 0L
 					|| !task.getManualTaskSplitIntervals().isEmpty() || !task.getLevelingTaskSplitIntervals().isEmpty()
 					|| !task.getImportedTaskSplitIntervals().isEmpty())
-				throw new IOException("Conflicting history in repaired legacy zero-duration task");
+				throw new IOException("Conflicting history in restored legacy zero-effort task");
 			for (Object value : task.getAssignments()) {
 				var row = (com.microproject.model.assignment.Assignment) value;
 				if (row.getImportedAggregateWork() != null || row.hasHistoricalFlatWork()
 						|| row.hasImportedTimephasedWork() || row.getDurationMillis() != 0L
-						|| row.getStart() != point || row.getEnd() != point
+						|| row.getStart() != window.start() || row.getEnd() != window.finish()
 						|| row.getLevelingSplitState() != null
 						|| row.getWork(null) != 0L || row.getActualWork(null) != 0L
 						|| row.getActualStart() != 0L || row.getActualFinish() != 0L)
-					throw new IOException("Conflicting history in repaired legacy zero-duration assignment");
+					throw new IOException("Conflicting history in restored legacy zero-effort assignment");
 			}
 		}
 	}
