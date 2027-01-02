@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import javax.swing.AbstractButton;
 import javax.swing.JDialog;
@@ -48,6 +49,7 @@ import com.microproject.job.JobQueue;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.dialog.ProjectDialog;
@@ -55,6 +57,7 @@ import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.GuiTimeoutDiagnostics;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
@@ -84,14 +87,14 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	@Test
 	void autoSaveBetweenLagEditAndCtrlSKeepsTheSaveNormal() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		Path mpo = files.resolve("repro.mpo");
+		Path mpo = files.resolve("autosave-lag.mpo");
 		createWindow("microProject — #2719 new MPO autosave acceptance");
 		installChooser(mpo);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
 
 		// 1. A new project, not a copy of an earlier MPO: two tasks, then the first Ctrl+S.
-		Project created = createLocalProject();
+		Project created = createLocalProject("autosave-lag");
 		DocumentFrame frame = awaitFrame(created);
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
 		editCell(robot, sheet, 0, "Field.name", "Planning");
@@ -164,17 +167,18 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		assertEquals(0.5d, percent, 1e-9, outcome);
 		assertEquals(DAY, reloadedLag, outcome);
 		assertEquals(laggedStart, successorStart, outcome);
+		closeProject(robot, third);
 	}
 
 	@Test
 	void completedWorkSurvivesUndoReentryAndMpoReopen() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		Path mpo = files.resolve("repro.mpo");
+		Path mpo = files.resolve("completed-work.mpo");
 		createWindow("microProject #2828");
 		installChooser(mpo);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
-		Project project = createLocalProject();
+		Project project = createLocalProject("completed-work");
 		DocumentFrame frame = awaitFrame(project);
 		SpreadSheet sheet = onEdt(frame::getTopSpreadSheet);
 		editCell(robot, sheet, 0, "Field.name", "Implementation");
@@ -216,13 +220,18 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		assertEquals(finish, (long) onEdt(saved::getActualFinish));
 		assertEquals(1d, (double) onEdt(saved::getPercentWorkComplete));
 		assertEquals(1d, (double) onEdt(() -> com.microproject.ui.util.GanttProgress.ratioForObject(saved)));
+		closeProject(robot, reopened);
 	}
 
-	private Project createLocalProject() throws Exception {
+	/**
+	 * Each case names its own document. The portfolio belongs to the process, not to the window, so a name that an
+	 * earlier case left open there makes File/New ask whether to discard that document, and the step waits for an answer.
+	 */
+	private Project createLocalProject(String name) throws Exception {
 		return onEdt(() -> {
 			var options = new HashMap<String, Object>();
 			options.put("updateViewClosure", (java.util.function.Consumer<Object>) form -> {
-				((ProjectDialog.Form) form).setName("repro");
+				((ProjectDialog.Form) form).setName(name);
 				((ProjectDialog.Form) form).setLocal(true);
 			});
 			assertTrue(manager.doNewProjectNoDialog(options), "the New Project route did not create a project");
@@ -319,6 +328,9 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		clickNamed(robot, "officeBackstageNav-close");
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.getFrameForProject(project) == null),
 			"File/Close did not close the saved project");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().getPortfolio()
+			.findByUniqueId(project.getUniqueId()) != project), "File/Close left the document in the portfolio",
+			() -> GuiTimeoutDiagnostics.describe(manager.getJobQueue()));
 	}
 
 	/** Runs the recovery snapshot that the AutoSave timer runs, and waits until it is published. */
@@ -571,6 +583,11 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	private static <T> T onEdt(Callable<T> action) throws Exception {
 		FutureTask<T> task = new FutureTask<>(action);
 		SwingUtilities.invokeLater(task);
-		return task.get(20, TimeUnit.SECONDS);
+		try {
+			return task.get(20, TimeUnit.SECONDS);
+		} catch (TimeoutException blocked) {
+			throw new AssertionError("the Swing thread did not finish a step within 20 s"
+				+ GuiTimeoutDiagnostics.describe(SessionFactory.getInstance().getJobQueue()), blocked);
+		}
 	}
 }

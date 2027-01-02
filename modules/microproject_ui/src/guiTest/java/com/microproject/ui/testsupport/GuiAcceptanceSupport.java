@@ -73,10 +73,16 @@ public final class GuiAcceptanceSupport {
 	}
 
 	public static void await(BooleanSupplier condition, String message) throws Exception {
+		await(condition, message, () -> "");
+	}
+
+	/** As {@link #await(BooleanSupplier, String)}; a timed-out wait adds {@code state}, read at that moment, to its message. */
+	public static void await(BooleanSupplier condition, String message, java.util.function.Supplier<String> state)
+			throws Exception {
 		try {
 			TestAwait.awaitTrue(condition, java.time.Duration.ofSeconds(5), message);
 		} catch (AssertionError timedOut) {
-			assertTrue(false, message);
+			assertTrue(false, message + state.get());
 		}
 	}
 
