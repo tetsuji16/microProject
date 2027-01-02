@@ -244,6 +244,96 @@ class ProjectFactorySubprojectReplacementTest {
 		assertEquals(0, owner.retainedExternalTaskResolutionCount());
 	}
 
+	/** #4305: actually attach the target document, not just rewrite endpoint references. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({
+		"true,VALID", "false,VALID", "true,CYCLE", "false,CYCLE", "true,DUPLICATE", "false,DUPLICATE"
+	})
+	void externalLinkAdmissionValidatesOtherEdgesButNotItself(boolean externalPredecessor, String scenario) {
+		ProjectFactory factory = ProjectFactory.getInstance();
+		Portfolio originalPortfolio = factory.portfolio;
+		ResourcePoolFactory poolFactory = ResourcePoolFactory.getInstance();
+		List<ResourcePool> originalPools = new ArrayList<>(poolFactory.getResourcePools());
+		factory.portfolio = new Portfolio(factory);
+		Project owner = newProject("external-link-owner");
+		Project target = newProject("external-link-target");
+		try {
+			owner.setFileName("C:/plans/link-owner.mpo");
+			target.setFileName("C:/plans/link-target.mpo");
+			NormalTask local = owner.createScriptedTask();
+			local.setName("local");
+			NormalTask real = target.createScriptedTask();
+			real.setName("real");
+			NormalTask placeholder = new NormalTask(owner);
+			placeholder.setExternal(true);
+			placeholder.setProjectId(target.getUniqueId());
+			placeholder.setUniqueId(real.getUniqueId());
+			placeholder.setExternalProjectFile(target.getFileName());
+			owner.connectTask(placeholder);
+			owner.addToDefaultOutline(null, NodeFactory.getInstance().createNode(placeholder));
+			Task predecessor = externalPredecessor ? real : local;
+			Task successor = externalPredecessor ? local : real;
+			long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			predecessor.setDuration(3L * day);
+			successor.setDuration(day);
+			Dependency edge = externalPredecessor ? Dependency.getInstance(placeholder, local)
+				: Dependency.getInstance(local, placeholder);
+			addExternalFixtureEdge(edge);
+			Dependency other = null;
+			if (scenario.equals("CYCLE")) {
+				other = Dependency.getInstance(successor, predecessor);
+				addExternalFixtureEdge(other);
+			} else if (scenario.equals("DUPLICATE")) {
+				other = Dependency.getInstance(predecessor, successor);
+				addExternalFixtureEdge(other);
+				if (!externalPredecessor) {
+					assertSame(edge, predecessor.getSuccessorList().getFirst(), "self is first; true duplicate follows it");
+					assertSame(other, predecessor.getSuccessorList().getLast());
+				}
+			}
+			owner.initialize(false, false);
+			target.initialize(false, false);
+			owner.addExternalTask(placeholder);
+			DependencyService.getInstance().updateSentinels(edge);
+			if (other != null) DependencyService.getInstance().updateSentinels(other);
+			assertTrue(factory.addProject(owner, false, false));
+			owner.recalculate();
+			target.recalculate();
+			long oldStart = successor.getStart();
+			long oldPredecessorEnd = predecessor.getEnd();
+			if (scenario.equals("VALID"))
+				assertTrue(oldStart < oldPredecessorEnd, "fixture: unresolved successor starts before real predecessor finishes");
+			assertFalse(edge.isDisabled(), "fixture: saved placeholder edge starts enabled");
+			assertTrue(factory.addProject(target, false, false));
+			assertSame(real, externalPredecessor ? edge.getPredecessor() : edge.getSuccessor());
+			assertFalse(placeholder.isExternal());
+			assertEquals(0, owner.retainedExternalTaskResolutionCount());
+			if (scenario.equals("VALID")) {
+				assertFalse(edge.isDisabled(), "an ordinary external link is not a duplicate of itself");
+				owner.recalculate();
+				target.recalculate();
+				owner.recalculate();
+				assertTrue(successor.getStart() >= predecessor.getEnd(), "active finish-start dependency constrains dates");
+				assertTrue(successor.getStart() > oldStart, "true opened predecessor changes the successor's schedule");
+			} else {
+				assertTrue(edge.isDisabled(), "a genuine " + scenario + " must be disabled");
+				assertFalse(other.isDisabled(), "the previously real edge remains enabled");
+			}
+		} finally {
+			factory.portfolio = originalPortfolio;
+			owner.getResourcePool().removeProject(owner);
+			target.getResourcePool().removeProject(target);
+			poolFactory.getResourcePools().removeIf(pool -> !originalPools.contains(pool));
+		}
+	}
+
+	private static void addExternalFixtureEdge(Dependency dependency) {
+		Task predecessor = (Task) dependency.getPredecessor();
+		Task successor = (Task) dependency.getSuccessor();
+		predecessor.getSuccessorList().add(dependency);
+		successor.getPredecessorList().add(dependency);
+	}
+
 	@Test
 	void restoresProjectionWhenFailureOccursBeforePortfolioReplacement() {
 		ProjectFactory factory = ProjectFactory.getInstance();
