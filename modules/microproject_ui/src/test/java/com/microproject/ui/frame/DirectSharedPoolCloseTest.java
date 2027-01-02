@@ -38,6 +38,7 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 
 @Isolated("headless document factory and process-wide Swing error capture")
+@org.junit.jupiter.api.extension.ExtendWith(com.microproject.ui.testsupport.SwingDispatchExtension.class)
 class DirectSharedPoolCloseTest {
     private static final long DAY = 8L * 3_600_000;
     @TempDir Path folder;

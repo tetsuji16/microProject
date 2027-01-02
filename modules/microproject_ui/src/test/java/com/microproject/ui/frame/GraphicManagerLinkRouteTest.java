@@ -246,7 +246,7 @@ class GraphicManagerLinkRouteTest {
 	}
 
 	@Test
-	void objectEventsAskTheFrameManagerWhetherItsWorkspaceIsActive() {
+	void objectEventsAskTheFrameManagerWhetherItsWorkspaceIsActive() throws Exception {
 		GraphicManager graphicManager = new GraphicManager(new JPanel());
 		AtomicInteger activeChecks = new AtomicInteger();
 		com.microproject.ui.frame.workspace.FrameManager frameManager =
@@ -263,7 +263,7 @@ class GraphicManagerLinkRouteTest {
 		graphicManager.setFrameManager(frameManager);
 		ObjectEvent event = ObjectEvent.getInstance(this, new Object(), ObjectEvent.UPDATE, null);
 
-		graphicManager.objectChanged(event);
+		HeadlessDocumentFixture.onEdt(() -> graphicManager.objectChanged(event));
 
 		assertEquals(1, activeChecks.get(), "event handling must use the FrameManager lifecycle contract");
 	}

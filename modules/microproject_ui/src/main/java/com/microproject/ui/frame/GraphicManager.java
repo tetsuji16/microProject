@@ -1673,6 +1673,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void objectChanged(ObjectEvent objectEvent) {
+		// A job can open or close a document on its own thread, while the window of that document takes an update.
+		if (!SwingUtilities.isEventDispatchThread()) {
+			SwingUtilities.invokeLater(() -> objectChanged(objectEvent));
+			return;
+		}
 		// A manager can receive a queued portfolio event while its enclosing test
 		// or application window is being disposed.  It is no longer a valid frame
 		// owner at that point; ignore the event rather than preventing the active
