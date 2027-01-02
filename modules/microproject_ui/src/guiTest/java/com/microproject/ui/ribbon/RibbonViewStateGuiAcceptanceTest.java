@@ -38,6 +38,83 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 class RibbonViewStateGuiAcceptanceTest {
 	private static final String FORMAT_PAINTER = "RibbonFormatPainter";
 
+	/** #4166: first visits to other tabs must not move the active document down. */
+	@Test
+	void firstPhysicalTabSwitchKeepsTheDocumentAndRibbonAtTheSameCoordinates() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		var requestedFamily = System.getProperty("microproject.ribbon.testFontFamily");
+		var preferences = new com.microproject.preference.GlobalPreferences();
+		String previousFamily = preferences.getFontFamily();
+		int previousSize = preferences.getFontSize();
+		try {
+			if (requestedFamily != null) javax.swing.SwingUtilities.invokeAndWait(() -> {
+				// Register the supplied test face before the real application reads its persisted
+				// typography setting. A direct UIManager override is discarded at startup.
+				RibbonMeasuredPriorityCompactionTest.regressionFont(requestedFamily);
+				com.microproject.ui.util.FlatLafSupport.initialize();
+				preferences.setFontFamily(requestedFamily);
+				preferences.setFontSize(13);
+				com.microproject.ui.util.FlatLafSupport.applyUserFontPreference(requestedFamily, 13);
+			});
+			try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+				fixture.restoreGanttView();
+				assertTrue(fixture.selectTab("TaskRibbonTask"));
+				fixture.robot.waitForIdle();
+				var document = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getMainView());
+				var task = fixture.tabButton("TaskRibbonTask");
+				var ribbon = fixture.onEdt(() -> (ModernRibbonPanel) javax.swing.SwingUtilities.getAncestorOfClass(ModernRibbonPanel.class, task));
+				assertNotNull(ribbon);
+				int height = fixture.onEdt(ribbon::getHeight);
+				int top = fixture.onEdt(() -> document.getLocationOnScreen().y - fixture.window.getLocationOnScreen().y);
+				assertTrue(height > 0 && top > 0);
+				recordRibbonGeometry(fixture, ribbon, task, "TaskRibbonTask-initial", requestedFamily, height, top);
+				for (String id : List.of("ResourceRibbonTask", "ReportRibbonTask", "ViewRibbonTask", "TaskRibbonTask")) {
+					assertTrue(fixture.selectTab(id), "visible tab " + id);
+					fixture.robot.waitForIdle();
+					assertEquals(height, fixture.onEdt(ribbon::getHeight), id + " changed ribbon height");
+					assertEquals(top, fixture.onEdt(() -> document.getLocationOnScreen().y - fixture.window.getLocationOnScreen().y),
+						id + " moved the active Gantt document");
+					recordRibbonGeometry(fixture, ribbon, fixture.tabButton(id), id, requestedFamily, height, top);
+				}
+			}
+		} finally {
+			if (requestedFamily != null) javax.swing.SwingUtilities.invokeAndWait(() -> {
+				preferences.setFontFamily(previousFamily);
+				preferences.setFontSize(previousSize);
+				com.microproject.ui.util.FlatLafSupport.applyUserFontPreference(previousFamily, previousSize);
+			});
+		}
+	}
+
+	private static void recordRibbonGeometry(RibbonCommandGuiFixture fixture, ModernRibbonPanel ribbon,
+			AbstractButton tab, String stage, String requestedFamily, int height, int top) throws Exception {
+		assertNotNull(tab);
+		var font = fixture.onEdt(tab::getFont);
+		if (requestedFamily != null) {
+			assertEquals(requestedFamily, font.getFamily(), stage + " real tab font");
+			assertEquals(13f, font.getSize2D(), stage + " real tab font size");
+			var visibleCommand = fixture.onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(ribbon).stream()
+				.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+				.filter(button -> button.isShowing() && button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) == null
+					&& button.getActionCommand() != null && button.getActionCommand().startsWith("Ribbon")
+					&& button.getText() != null && !button.getText().isBlank())
+				.findFirst().orElseThrow(() -> new AssertionError(stage + " no showing text-bearing command")));
+			var commandFont = fixture.onEdt(visibleCommand::getFont);
+			assertEquals(requestedFamily, commandFont.getFamily(), stage + " real command-font family");
+			assertEquals(13f, commandFont.getSize2D(), stage + " real command-font size");
+		}
+		System.out.println("ribbon4166 physical " + stage + " font=" + font.getFamily() +
+			" pt=" + font.getSize2D() + " height=" + height + " documentY=" + top);
+		String directory = System.getProperty("microproject.ribbon.testScreenshotDir");
+		if (directory != null) {
+			var bounds = fixture.onEdt(() -> new java.awt.Rectangle(ribbon.getLocationOnScreen(), ribbon.getSize())
+				.intersection(ribbon.getGraphicsConfiguration().getBounds()));
+			assertTrue(bounds.width > 0 && bounds.height > 0, "ribbon must be visible to capture");
+			javax.imageio.ImageIO.write(fixture.robot.createScreenCapture(bounds), "png",
+				new java.io.File(directory, "robot-" + stage + ".png"));
+		}
+	}
+
 	@Test
 	void aViewButtonStaysPressedOnReclickAndTheStateMovesWithTheView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");

@@ -60,6 +60,11 @@ public interface RibbonDropDownSource {
 		}
 	}
 
+	/** The choices and callback belonging to a single drop-down opening. */
+	default PopupSnapshot choiceSnapshot(String commandId) {
+		return new PopupSnapshot(choices(commandId), index -> select(commandId, index));
+	}
+
 	default PopupSnapshot popupSnapshot(String commandId) {
 		return new PopupSnapshot(popupEntries(commandId), index -> selectPopupEntry(commandId, index));
 	}

@@ -17,6 +17,7 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.transaction.ModelMemento;
 import com.microproject.transaction.ProjectMutationState;
+import com.microproject.transaction.RestorationFailure;
 import com.microproject.util.Environment;
 
 /**
@@ -184,36 +185,34 @@ final class CommandRollback {
 	/** The caller must see the fatal error itself, not the edit failure that a refused input also gives. */
 	void rethrowFatalRestoreFailure(Throwable editFailure) {
 		if (fatalRestoreFailure == null) return;
-		primaryFailure(editFailure, fatalRestoreFailure);
+		RestorationFailure.primary(editFailure, fatalRestoreFailure);
 		throw fatalRestoreFailure;
 	}
 
-	/** Joins the failure of an edit and of its restore, and returns the one that the caller receives. */
-	Throwable primaryFailure(Throwable editFailure, Throwable restoreFailure) {
-		if (restoreFailure != fatalRestoreFailure) {
-			if (restoreFailure != editFailure) editFailure.addSuppressed(restoreFailure);
-			return editFailure;
+	/** Record failed restoration before its caller can catch it and continue the outer command. */
+	Throwable recordFailedRestore(Throwable edit, Throwable restore) {
+		if (fatalRestoreFailure == null && RestorationFailure.isFatal(restore)) fatalRestoreFailure = (Error) restore;
+		if (fatalRestoreFailure != null) {
+			RestorationFailure.primary(restore, fatalRestoreFailure);
+			return RestorationFailure.primary(edit, fatalRestoreFailure);
 		}
-		try {
-			if (!leadsTo(editFailure, restoreFailure) && !leadsTo(restoreFailure, editFailure))
-				restoreFailure.addSuppressed(editFailure);
-		} catch (VirtualMachineError noRoomForTheDiagnosis) {
-			// The documents still have to be protected, and the first error still has to arrive.
-		}
-		return restoreFailure;
+		requireOutermostRollback(edit);
+		return RestorationFailure.primary(edit, restore);
 	}
 
-	private static boolean leadsTo(Throwable from, Throwable to) {
-		Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		List<Throwable> open = new ArrayList<>(List.of(from));
-		while (!open.isEmpty()) {
-			Throwable current = open.removeLast();
-			if (current == to) return true;
-			if (!seen.add(current)) continue;
-			if (current.getCause() != null) open.add(current.getCause());
-			open.addAll(List.of(current.getSuppressed()));
-		}
-		return false;
+	static Throwable reportExternalRestoreFailure(Throwable edit, Throwable restore) {
+		CommandRollback rollback = current();
+		return rollback == null ? RestorationFailure.primary(edit, restore) : rollback.recordFailedRestore(edit, restore);
+	}
+
+	static Error pendingFatalRestoreFailure() {
+		CommandRollback rollback = current();
+		return rollback == null ? null : rollback.fatalRestoreFailure;
+	}
+
+	static Throwable pendingUnrepairedRestoreFailure() {
+		CommandRollback rollback = current();
+		return rollback == null ? null : rollback.unrepairedFailure;
 	}
 
 	/** Restores the captures made since the position, newest first. A fatal error ends that for the whole command. */
@@ -225,6 +224,7 @@ final class CommandRollback {
 				restores.removeLast().run();
 			} catch (Throwable current) {
 				// Fatal JVM termination is not an independent recoverable restore failure.
+				if (failure != null && RestorationFailure.isFatal(current)) RestorationFailure.primary(failure, current);
 				throwIfFatal(current);
 				if (failure == null) failure = current;
 				else if (failure != current) failure.addSuppressed(current);
@@ -237,11 +237,11 @@ final class CommandRollback {
 		}
 	}
 
-	@SuppressWarnings("removal")
 	private void throwIfFatal(Throwable failure) {
-		if (!(failure instanceof VirtualMachineError || failure instanceof ThreadDeath)) return;
+		if (!RestorationFailure.isFatal(failure)) return;
 		if (fatalRestoreFailure == null) fatalRestoreFailure = (Error) failure;
-		throw (Error) failure;
+		else RestorationFailure.primary(failure, fatalRestoreFailure);
+		throw fatalRestoreFailure;
 	}
 
 	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */

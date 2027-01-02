@@ -351,4 +351,146 @@ class FatalRestoreFailureTest {
 		b.assertUncertain();
 		assertEquals(2, warnings.size());
 	}
+	/** #4250: the inner restore failed ordinarily; catching its edit exception cannot commit the outer command. */
+	@ParameterizedTest
+	@ValueSource(classes = { AssertionError.class, IllegalStateException.class })
+	void caughtOrdinaryRestoreFailureCannotReportOuterSuccess(Class<? extends Throwable> kind) throws Exception {
+		Throwable broken = kind.getConstructor().newInstance();
+		var refused = new IllegalArgumentException("B edit failed");
+		boolean[] success = { false };
+		assertThrows(Throwable.class, () -> success[0] = a.edit(() -> {
+			a.project.beforeRestore(() -> olderRestores.add("A"));
+			a.rename("Half of A");
+			assertSame(refused, assertThrows(Throwable.class, () -> b.edit(() -> {
+				b.rename("Half of B");
+				b.project.beforeRestore(() -> sneak(broken));
+				throw refused;
+			})));
+			assertEquals(List.of(broken), List.of(refused.getSuppressed()));
+		}));
+		assertFalse(success[0]);
+		assertEquals(List.of("A"), olderRestores, "ordinary failures still run older restores");
+		assertEquals(a.original, a.task.getName());
+		assertEquals(b.original, b.task.getName());
+		a.assertUncertain();
+		b.assertUncertain();
+		c.assertUntouched();
+		assertEquals(2, warnings.size());
+		assertFalse(ProjectMutationState.isCoordinatorHeldByCurrentThread());
+	}
+
+	/** Fault injection through the real ProjectTaskMutation caller, not a native GUI nesting claim. */
+	private static final class BrokenRestoreTask extends NormalTask {
+		private Error restoreFailure;
+		private int failedRestores;
+
+		BrokenRestoreTask(Project owner) { super(owner); }
+
+		@Override public void restoreDetail(Object source, Object backup, boolean isChild) {
+			if (restoreFailure != null) {
+				failedRestores++;
+				throw restoreFailure;
+			}
+			super.restoreDetail(source, backup, isChild);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(classes = { OutOfMemoryError.class, InternalError.class, ThreadDeath.class })
+	void actualTaskMutationRestoreFatalCannotBeCaughtAndCommittedOutside(Class<? extends Error> kind) throws Exception {
+		Error fatal = error(kind);
+		var refused = new IllegalStateException("inner task mutation failed");
+		// Add the injected task before recording this fresh document's baseline.
+		var undo = new DataFactoryUndoController();
+		Project owner = Project.createProject(ResourcePool.createRourcePool("D", undo), undo);
+		owner.initialize(false, false);
+		owner.setName("D");
+		owner.setFileName("D.mpo");
+		BrokenRestoreTask fault = new BrokenRestoreTask(owner);
+		owner.connectTask(fault);
+		owner.addToDefaultOutline(null, com.microproject.node.NodeFactory.getInstance().createNode(fault));
+		fault.setName("Original D");
+		owner.recalculate();
+		owner.markSaved();
+		undo.clear();
+		long revision = owner.getMutationState().revision();
+		var events = new ArrayList<Object>();
+		owner.addObjectListener(events::add);
+		owner.addScheduleListener(events::add);
+		try {
+			Throwable[] observedInside = { null };
+			boolean[] reported = { false };
+			Error escaped = assertThrows(Error.class, () -> reported[0] = a.edit(() -> {
+				a.project.beforeRestore(() -> olderRestores.add("A"));
+				a.rename("Half of A");
+				observedInside[0] = assertThrows(Throwable.class, () ->
+					ProjectTaskMutation.run(owner, ProjectTaskSnapshot::capture, this, this, "injected",
+						new ProjectTaskMutation.Operation() {
+							@Override public void authorize() { }
+							@Override public void apply() {
+								fault.setName("Half of D");
+								fault.restoreFailure = fatal;
+								throw refused;
+							}
+						}));
+			}));
+			assertSame(fatal, escaped);
+			assertSame(fatal, observedInside[0]);
+			assertFalse(reported[0]);
+			assertEquals(1, fault.failedRestores, "first fatal restore must not be retried");
+			assertEquals(List.of(), olderRestores);
+			assertTrue(owner.isContentUncertain());
+			assertTrue(owner.isReadOnly());
+			assertTrue(owner.keepsLastGoodState(owner.getFileName()));
+			assertEquals(revision, owner.getMutationState().revision());
+			assertEquals(List.of(), events);
+			assertFalse(undo.canUndo());
+			assertFalse(undo.getEditSupport().hasPendingHistory());
+			a.assertUncertain();
+			b.assertUntouched();
+			c.assertUntouched();
+			assertTrue(diagnosis(escaped).contains(refused));
+		} finally { owner.dispose(); }
+	}
+
+	/** An enclosing staged transaction may not publish after its apply callback caught an unrepaired edit. */
+	@ParameterizedTest
+	@ValueSource(classes = { AssertionError.class, IllegalStateException.class })
+	void nestedStagedTransactionDoesNotCommitAfterOrdinaryRestoreFailure(Class<? extends Throwable> kind) throws Exception {
+		var broken = kind.getConstructor().newInstance();
+		var refused = new IllegalArgumentException("B edit failed");
+		var stages = new ArrayList<String>();
+		var observed = new Throwable[1];
+		assertThrows(Throwable.class, () -> a.edit(() -> {
+			a.rename("Half of A");
+			var steps = new com.microproject.transaction.ModelTransaction.Steps<String, Boolean>() {
+				@Override public void validate() { }
+				@Override public void authorize() { }
+				@Override public String capture() { return a.task.getName(); }
+				@Override public com.microproject.transaction.ModelTransaction.Mutation<Boolean> apply() {
+					a.rename("Staged A");
+					assertSame(refused, assertThrows(Throwable.class, () -> b.edit(() -> {
+						b.rename("Half of B");
+						b.project.beforeRestore(() -> sneak(broken));
+						throw refused;
+					})));
+					return com.microproject.transaction.ModelTransaction.Mutation.changed(Boolean.TRUE);
+				}
+				@Override public void schedule() { stages.add("schedule"); }
+				@Override public void checkInvariants() { stages.add("invariant"); }
+				@Override public void restore(String before) { stages.add("restore"); a.task.setName(before); }
+				@Override public void commit(Boolean value) { stages.add("commit"); }
+			};
+			observed[0] = assertThrows(com.microproject.transaction.ModelTransaction.ModelTransactionException.class,
+				() -> com.microproject.transaction.ModelTransaction.execute(steps, Project.modelRestoreBoundary(List.of(a.project))));
+		}));
+		assertEquals(List.of("restore"), stages);
+		assertTrue(diagnosis(observed[0]).contains(refused));
+		assertEquals(a.original, a.task.getName());
+		assertEquals(b.original, b.task.getName());
+		a.assertUncertain();
+		b.assertUncertain();
+		c.assertUntouched();
+	}
+
 }

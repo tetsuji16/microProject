@@ -112,6 +112,16 @@ final class RibbonButtonStyler {
 		return button;
 	}
 
+	/** Same measurements as the displayed controls, without creating or registering commands. */
+	int largeLabelHeight(String text, String commandId) {
+		return RibbonButtonMetrics.large(text, commandId, 0, theme).preferredSize().height;
+	}
+
+	int mediumRowHeight() {
+		return RibbonButtonMetrics.inlineHeight(new JLabel().getFontMetrics(theme.buttonFont()),
+			theme.inlineButtonHeight(), MEDIUM_ICON_SIZE, theme);
+	}
+
 	private void applyButtonSize(AbstractButton button, RibbonButtonMetrics metrics) {
 		Dimension sizeValue = metrics.preferredSize();
 		button.setMinimumSize(sizeValue);
@@ -286,12 +296,16 @@ final class RibbonButtonStyler {
 		}
 
 		static RibbonButtonMetrics large(AbstractButton button, RibbonTheme theme) {
+			return large(button.getText(), button.getActionCommand(), splitButtonExtraWidth(button), theme);
+		}
+
+		static RibbonButtonMetrics large(String text, String commandId, int splitExtraWidth, RibbonTheme theme) {
 			RibbonButtonStyler styler = new RibbonButtonStyler(theme);
-			String plainText = button.getText() == null ? "" : button.getText();
+			String plainText = text == null ? "" : text;
 			// Recent Projects is a single Japanese phrase. Splitting it by glyphs
 			// makes the command look broken, and its measured width is known, so let
 			// the ribbon allocate the width required for one line.
-			boolean keepSingleLine = "RibbonRecentProjects".equals(button.getActionCommand());
+			boolean keepSingleLine = "RibbonRecentProjects".equals(commandId);
 			String displayText = keepSingleLine ? plainText : styler.toLargeButtonText(plainText);
 			JLabel probe = new JLabel(displayText);
 			probe.setFont(theme.buttonFont());
@@ -301,7 +315,7 @@ final class RibbonButtonStyler {
 			int preferredWidth = Math.max(
 				longLabelMinWidth,
 				Math.max(LARGE_ICON_SIZE + LARGE_HORIZONTAL_PADDING, textSize.width + LARGE_HORIZONTAL_PADDING))
-				+ splitButtonExtraWidth(button);
+				+ splitExtraWidth;
 			int preferredHeight = Math.max(
 				theme.largeButtonHeight(),
 				LARGE_ICON_SIZE
@@ -320,10 +334,12 @@ final class RibbonButtonStyler {
 				minWidth,
 				iconSize + INLINE_ICON_TEXT_GAP + metrics.stringWidth(text) + INLINE_HORIZONTAL_PADDING)
 				+ splitButtonExtraWidth(button);
-			int preferredHeight = Math.max(
-				minHeight,
-				Math.max(iconSize, metrics.getHeight()) + theme.buttonVerticalInset());
+			int preferredHeight = inlineHeight(metrics, minHeight, iconSize, theme);
 			return new RibbonButtonMetrics(text, new Dimension(preferredWidth, preferredHeight));
+		}
+
+		static int inlineHeight(FontMetrics metrics, int minHeight, int iconSize, RibbonTheme theme) {
+			return Math.max(minHeight, Math.max(iconSize, metrics.getHeight()) + theme.buttonVerticalInset());
 		}
 
 		String displayText() {
