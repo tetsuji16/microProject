@@ -308,6 +308,7 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane is not editing it");
 		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "timeline must own formatting after its click");
+		verifyTimelineChooserEdits(robot, onEdt(manager::getActiveTimelineDialog));
 		var target = onEdt(() -> { var cell = sheet.getCellRect(1, 1, true); var origin = sheet.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell; });
 		click(robot, target);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() == null && manager.getCurrentFrame().isTimelineVisible()),
@@ -332,12 +333,152 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		assertTrue(onEdt(first::isTimelineVisible));
 		assertFalse(onEdt(second::isTimelineVisible));
 		assertFalse(onEdt(this::timelineChecked), "background restoration must not check the front document's ribbon");
-		onEdt(() -> { manager.setCurrentFrame(first); return null; });
-		GuiAcceptanceSupport.await(() -> onEdt(this::timelineChecked), "returning to the first document must restore its check");
+		// The logical frame alone does not bring its native window forward (#4206 CI).
+		// A real caption click must precede an on-screen click in the first document.
+		var ownerWindow = onEdt(() -> SwingUtilities.getWindowAncestor(first));
+		// The scrollable sheet can extend beyond the window. Verify the pane that owns Close.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ownerWindow, onEdt(first::getTimelineView), robot, false,
+			"first document before Timeline Close");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && timelineChecked()),
+			"physically returning to the first document must restore its check");
 		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
 		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
+		var close = onEdt(() -> find(first.getTimelineView(), javax.swing.JButton.class).stream()
+			.filter(button -> "timelineClose".equals(button.getName()) && button.isShowing()).findFirst().orElseThrow());
+		var beforeView = onEdt(first::getActiveTopView);
+		var beforeRow = onEdt(sheet::getSelectedRow);
+		var dirty = onEdt(() -> first.getProject().isDirty());
+		var undo = onEdt(() -> first.getProject().getUndoController().getUndoNames(100));
+		var closeBounds = screenBounds(close);
+		var closePoint = new Point(closeBounds.x + closeBounds.width / 2, closeBounds.y + closeBounds.height / 2);
+		robot.mouseMove(closePoint.x, closePoint.y);
+		robot.waitForIdle();
+		var pointer = java.awt.MouseInfo.getPointerInfo();
+		assertTrue(pointer != null && Math.abs(pointer.getLocation().x - closePoint.x) <= 1
+			&& Math.abs(pointer.getLocation().y - closePoint.y) <= 1, "pointer must reach the owning Close button");
+		assertTrue(onEdt(() -> {
+			var active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+			var origin = ownerWindow.getLocationOnScreen();
+			var hit = SwingUtilities.getDeepestComponentAt(ownerWindow, closePoint.x - origin.x, closePoint.y - origin.y);
+			return active == ownerWindow && (hit == close || hit != null && SwingUtilities.isDescendingFrom(hit, close));
+		}), "the foreground document's actual Close control must own the click");
+		click(robot, closeBounds);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !first.isTimelineVisible()), "close must hide the owning pane");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && !timelineChecked()),
+			"close must clear its owning ribbon check");
+		GuiAcceptanceSupport.await(() -> onEdt(sheet::isFocusOwner), "close must return the sheet keyboard");
+		org.junit.jupiter.api.Assertions.assertSame(beforeView, onEdt(first::getActiveTopView));
+		assertEquals(beforeRow, onEdt(sheet::getSelectedRow));
+		assertEquals(dirty, onEdt(() -> first.getProject().isDirty()));
+		assertEquals(undo, onEdt(() -> first.getProject().getUndoController().getUndoNames(100)));
+		assertFalse(onEdt(second::isTimelineVisible));
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, viewTitle)));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> first.isTimelineVisible() && timelineChecked()), "reopen after Close");
+		var dialog = onEdt(() -> {
+			var d = new TimelineDialogBox(window, first.getProject());
+			d.setLocationRelativeTo(window); d.setVisible(true); return d;
+		});
+		try {
+			click(robot, screenBounds(onEdt(() -> dialog.getRootPane().getDefaultButton())));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isDisplayable()), "standalone Close must dispose the dialog");
+			assertTrue(onEdt(first::isTimelineVisible));
+		} finally { onEdt(() -> { dialog.dispose(); return null; }); }
+
 		onEdt(() -> { manager.setCurrentFrame(second); return null; });
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
+	}
+
+	/** Run in the already open document: physical controls, repaint after history, and read-only replay. */
+	private void verifyTimelineChooserEdits(Robot robot, TimelineDialogBox timeline) throws Exception {
+		var pane = onEdt(() -> manager.getCurrentFrame().getTimelineView());
+		var chooser = onEdt(() -> find(pane, JTable.class).stream().filter(JTable::isShowing).findFirst().orElseThrow());
+		var chosen = onEdt(() -> timeline.allTasks().getFirst());
+		var milestone = onEdt(() -> timeline.allTasks().stream().filter(t -> t != chosen).findFirst().orElseThrow());
+		var project = onEdt(chosen::getOwningProject);
+		var history = project.getUndoController();
+		onEdt(() -> {
+			milestone.setDuration(0);
+			assertTrue(milestone.isMilestone());
+			assertTrue(timeline.displayedTasks().isEmpty());
+			return null;
+		});
+		var checkbox = onEdt(() -> {
+			int row = chooser.convertRowIndexToView(timeline.allTasks().indexOf(chosen));
+			var cell = chooser.getCellRect(row, 0, true);
+			var origin = chooser.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell;
+		});
+		click(robot, checkbox);
+		GuiAcceptanceSupport.await(() -> onEdt(chosen::isDisplayOnTimeline), "chooser checkbox did not show the task");
+		var shown = onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)));
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(chosen::isDisplayOnTimeline));
+		assertFalse(Arrays.equals(shown, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))),
+			"undo must remove the rendered task without a second click");
+		onEdt(() -> { history.redo(); return null; });
+		assertTrue(Arrays.equals(shown, onEdt(() -> pixels(timeline.renderPicture(TimelineDialogBox.PictureSize.EMAIL)))));
+		onEdt(() -> { timeline.selectTasks(java.util.List.of(chosen)); return null; });
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TimelineFormat.contextualTitle"));
+		if (!onEdt(tab::isSelected)) click(robot, screenBounds(tab));
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Timeline Format was not active");
+		clickCommand(robot, "RibbonTimelineCallout");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> timeline.getSettings().isCallout(chosen.getUniqueId())), "callout not shown");
+		onEdt(() -> { history.undo(); return null; });
+		assertFalse(onEdt(() -> timeline.getSettings().isCallout(chosen.getUniqueId())));
+		assertTrue(onEdt(chosen::isDisplayOnTimeline));
+		var mark = GuiAcceptanceSupport.findShowingButtonByText(pane,
+			com.microproject.ui.dialog.UsabilityStrings.text("timeline.selectMilestones"));
+		var clear = GuiAcceptanceSupport.findShowingButtonByText(pane,
+			com.microproject.ui.dialog.UsabilityStrings.text("common.clear"));
+		click(robot, screenBounds(mark));
+		GuiAcceptanceSupport.await(() -> onEdt(milestone::isDisplayOnTimeline), "bulk chooser did not show the milestone");
+		assertTrue(onEdt(chosen::isDisplayOnTimeline));
+		click(robot, screenBounds(clear));
+		assertTrue(onEdt(() -> timeline.displayedTasks().isEmpty()));
+		onEdt(() -> { history.undo(); return null; });
+		assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
+		var steps = onEdt(() -> history.getUndoNames(100));
+		onEdt(() -> { project.setReadOnly(true); timeline.settingsChanged(); return null; });
+		try {
+			assertFalse(onEdt(clear::isEnabled));
+			assertFalse(onEdt(mark::isEnabled));
+			click(robot, screenBounds(clear));
+			assertTrue(onEdt(() -> chosen.isDisplayOnTimeline() && milestone.isDisplayOnTimeline()));
+			assertEquals(steps, onEdt(() -> history.getUndoNames(100)));
+			onEdt(() -> {
+				var snapshot = timelineProperties(timeline);
+				assertFalse(timeline.canInsertBar());
+				assertEquals(-1, timeline.insertBar());
+				assertEquals(snapshot, timelineProperties(timeline));
+				return null;
+			});
+		} finally {
+			onEdt(() -> { project.setReadOnly(false); timeline.settingsChanged(); return null; });
+		}
+		onEdt(() -> {
+			timeline.selectTasks(java.util.List.of());
+			int emptyBar = timeline.insertBar();
+			assertTrue(emptyBar > 0);
+			assertEquals(0, timeline.getSettings().barOf(chosen.getUniqueId()));
+			timeline.selectTasks(java.util.List.of(chosen, milestone));
+			int populatedBar = timeline.insertBar();
+			assertEquals(emptyBar + 1, populatedBar);
+			assertEquals(populatedBar, timeline.getSettings().barOf(chosen.getUniqueId()));
+			assertEquals(populatedBar, timeline.getSettings().barOf(milestone.getUniqueId()));
+			timeline.selectTasks(java.util.List.of());
+			while (timeline.getSettings().canAddBar()) assertTrue(timeline.insertBar() > 0);
+			timeline.selectTasks(java.util.List.of(chosen));
+			assertFalse(timeline.canInsertBar());
+			var action = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE_INSERT_BAR);
+			assertFalse(action.isEnabled(), "the user must not be offered Insert Bar on a full timeline");
+			var snapshot = timelineProperties(timeline);
+			var historyBefore = history.getUndoNames(100);
+			assertEquals(-1, timeline.insertBar(), "a stale command cannot repurpose the last bar");
+			assertEquals(snapshot, timelineProperties(timeline));
+			assertEquals(historyBefore, history.getUndoNames(100));
+			return null;
+		});
 	}
 
 	@Test

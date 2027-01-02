@@ -35,7 +35,7 @@ import java.util.Set;
 import com.microproject.ui.dialog.CalendarViewSettings.TextStyle;
 
 /** Display choices of the Timeline view that the Timeline Format tab edits. */
-public final class TimelineViewSettings implements ViewSettingsState {
+public final class TimelineViewSettings implements ViewSettingsState, com.microproject.ui.view.TimelineVisibilityCommand.Callouts {
 	public enum TextItem { LABEL, DATES }
 
 	public static final int MIN_TEXT_LINES = 1;
@@ -113,10 +113,11 @@ public final class TimelineViewSettings implements ViewSettingsState {
 	/** How many timeline bars the view shows, at least one. */
 	public int getBarCount() { return barCount; }
 
-	/** Appends an empty timeline bar and returns its index. */
+	public boolean canAddBar() { return barCount < MAX_BARS; }
+
+	/** Appends an empty bar, or returns -1 without changing the layout when already full. */
 	public int addBar() {
-		if (barCount < MAX_BARS) barCount++;
-		return barCount - 1;
+		return canAddBar() ? barCount++ : -1;
 	}
 
 	/** The timeline bar a task is on; bars that no longer exist fall back to the first. */

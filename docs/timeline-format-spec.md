@@ -2,11 +2,13 @@
 
 Specification basis: Microsoft, "Create a timeline in Project"
 (https://support.microsoft.com/en-us/project/create-a-timeline-in-project), Timeline Tools > Format.
-Implementation: `GraphicManager.registerTimelineTeamPlannerFormatActions`, `TimelineDialogBox`,
+Implementation: `ViewFormatCommands.registerTimelineTeamPlannerFormatActions`, `TimelineDialogBox`,
 `TimelineViewSettings`. Issue: #942 (Report object formatting is tracked separately, see the end).
 
-The tab is shown while the Timeline view is the active top view and hidden otherwise
-(`GraphicManager.contextualRibbonDescriptor`). Commands are enabled only when a Timeline exists;
+The Timeline is a document-owned upper pane, not an exclusive working view. Showing it does not
+switch the editing context. Focusing its contents selects Timeline Format; returning to the working
+view leaves the pane visible. Its Close button hides only that pane and restores the working view;
+Close in the independent window disposes just that window. Commands require the active Timeline;
 the three selection commands are additionally enabled only while at least one task is selected in the
 Timeline chooser (`GraphicManager`, `timelineSelection`).
 
@@ -27,7 +29,7 @@ the command only produces a clipboard image or opens a dialog.
 | TimelineViewOverlappedTasksShow | View | Overlapping tasks | View | No |
 | TimelineViewPanAndZoomShow | View | Pan and zoom bar | View | No |
 | TimelineViewTextLineHeight | View | Text line count (1 to 4) | View | No |
-| TimelineInsertBar | View, selected tasks | New empty bar; selected tasks move onto it and are displayed | View and Task | Display flag only |
+| TimelineInsertBar | View, selected tasks | New empty bar; selected live editable tasks move onto it and are displayed. Disabled at the 20-bar limit or in a read-only project; no fallback to the last bar | View and Task | Display flag only |
 | TimelineAddExistingTasks | Chosen tasks | Chosen tasks shown | Task | Yes |
 | TimelineInsertTask | New task | New task shown on the timeline | Task | Yes |
 | TimelineInsertCallout | New task | New task shown as a callout | Task and View | Yes |
@@ -44,8 +46,15 @@ read-only or foreign-project tasks are left unchanged and create no history entr
 identical setting creates no history entry. These rules are exercised by
 `TimelineTeamPlannerRibbonGuiAcceptanceTest` (select, command, Undo/Redo, read-only and foreign task).
 
-## Report Tools (not implemented)
+## Report object formatting
 
-Report Design/Format tabs need selectable chart, table, shape and picture objects inside a report. The
-report view has no such editing model, so the tabs are not shown and no placeholder commands exist.
-This remains open under #942 and #1180 (Phase 3).
+Selecting the table of a **named custom Table report** shows Table Design. Its Banded Rows
+command changes alternating row backgrounds in the preview and exported PDF. The style belongs
+to this named report preset in the current project's MPO, not to the task rows or other reports.
+One document Undo/Redo reverses/reapplies it. Changing report or leaving the view clears the
+object selection. A read-only project cannot change the style.
+
+The built-in table reports and the builder's Chart/Comparison previews are not selectable
+formatting objects. Chart, shape and picture editing remain open under #942 and #1180 (Phase 3);
+no corresponding placeholder tabs or commands should be offered. Named table evidence:
+`NamedTableReportGuiAcceptanceTest.physicalNamedTableSelectionBandedRowsUndoAndMpoRoundTrip`.
