@@ -300,6 +300,177 @@ class DocumentAdmissionTest {
 		assertPublished(candidate, true);
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"true,true,1", "false,false,1", "true,false,2", "false,true,2"})
+	void failedAdmissionRestoresActiveExternalLinksInBothOwnersAndRetry(boolean chooser, boolean poolWins, int failOn) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var portfolio = factory.getPortfolio();
+		Project peer1 = activePeer("first", 1932L), peer2 = activePeer("second", 1933L);
+		NormalTask firstSuccessor = peer1.createScriptedTask(); firstSuccessor.setUniqueId(88201L);
+		NormalTask secondSuccessor = peer2.createScriptedTask(); secondSuccessor.setUniqueId(88301L);
+		Project candidate;
+		NormalTask candidatePredecessor, candidateLocal;
+		NormalTask candidatePlaceholder;
+		com.microproject.model.dependency.Dependency candidateOwned;
+		try (var admission = DocumentAdmission.begin()) {
+			Project building = read();
+			building.setUniqueId(1931L);
+			building.setFileName("C:/plans/" + name + ".mpo");
+			candidatePredecessor = building.createScriptedTask(); candidatePredecessor.setUniqueId(88101L);
+			candidateLocal = building.createScriptedTask(); candidateLocal.setUniqueId(88102L);
+			candidatePlaceholder = externalPlaceholder(building, peer2, secondSuccessor);
+			candidateOwned = externalLink(candidateLocal, candidatePlaceholder);
+			candidate = admission.accept(building);
+		}
+		var candidatePool = candidate.getResourcePool();
+		var candidateResource = candidatePool.getResourceList().getFirst();
+		NormalTask peerPlaceholder = externalPlaceholder(peer1, candidate, candidatePredecessor);
+		var peerOwned = externalLink(peerPlaceholder, firstSuccessor);
+		var assignments = com.microproject.model.assignment.AssignmentService.getInstance();
+		assignments.newAssignment(candidatePredecessor, candidateResource, 1D, 0L, this, false);
+		var peerAssignments = new ArrayList<com.microproject.model.assignment.Assignment>();
+		for (int index = 0; index < 2; index++) {
+			Project peer = List.of(peer1, peer2).get(index);
+			var resource = peer.getResourcePool().newResourceInstance();
+			resource.setName("peer resource");
+			resource.setUniqueId(candidateResource.getUniqueId());
+			peerAssignments.add(assignments.newAssignment(List.of(firstSuccessor, secondSuccessor).get(index), resource, 1D, 0L, this, false));
+			peer.setSharedResourcePoolFile(candidate.getFileName());
+			peer.setSharedResourcePoolProjectId(candidate.getUniqueId());
+			peer.setResourcePoolTakesPrecedence(poolWins);
+		}
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		candidatePredecessor.setDuration(3L * day);
+		candidateLocal.setDuration(3L * day);
+		firstSuccessor.setDuration(day);
+		secondSuccessor.setDuration(day);
+		var projects = List.of(peer1, peer2, candidate);
+		for (Project project : projects) project.initialize(false, false);
+		assertTrue(factory.addProject(peer1, false, false));
+		assertTrue(factory.addProject(peer2, false, false));
+		for (Project project : projects) {
+			project.recalculate();
+			project.markSaved();
+			project.getUndoController().clear();
+			project.getUndoController().addEdit(new javax.swing.undo.AbstractUndoableEdit() {
+				@Override public String getPresentationName() { return "existing history"; }
+			});
+		}
+		long oldFirstStart = firstSuccessor.getStart(), oldSecondStart = secondSuccessor.getStart();
+		assertTrue(oldFirstStart < candidatePredecessor.getEnd());
+		assertTrue(oldSecondStart < candidateLocal.getEnd());
+		assertFalse(peerOwned.isDisabled()); assertFalse(candidateOwned.isDisabled());
+		var oldDates = projectDates(projects);
+		var dirty = projects.stream().map(Project::captureDirtyState).toList();
+		var revisions = projects.stream().map(project -> project.getMutationState().revision()).toList();
+		var undo = projects.stream().map(project -> project.getUndoController().getUndoPresentationName()).toList();
+		var resources = peerAssignments.stream().map(assignment -> assignment.getResource()).toList();
+		var pools = projects.stream().map(Project::getResourcePool).toList();
+		var work = peerAssignments.stream().map(assignment -> assignment.getWork(null)).toList();
+		var events = new java.util.concurrent.atomic.AtomicInteger();
+		for (Project project : projects) {
+			project.addObjectListener(event -> events.incrementAndGet());
+			project.addScheduleListener(event -> events.incrementAndGet());
+		}
+		var creates = new java.util.concurrent.atomic.AtomicInteger();
+		portfolio.getObjectEventManager().addListener(event -> {
+			if (event.isCreate() && event.getObject() == candidate) creates.incrementAndGet();
+		});
+		var hook = com.microproject.model.resource.SharedResourcePoolService.class
+			.getDeclaredMethod("failAfterFirstRewireForTest", Runnable.class);
+		hook.setAccessible(true);
+		var rewires = new java.util.concurrent.atomic.AtomicInteger();
+		var refused = new IllegalStateException("after active external links");
+		hook.invoke(null, new Runnable() {
+			@Override public void run() {
+				if (rewires.incrementAndGet() != failOn) {
+					try { hook.invoke(null, this); } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+					return;
+				}
+				assertSame(candidatePredecessor, peerOwned.getPredecessor());
+				assertSame(secondSuccessor, candidateOwned.getSuccessor());
+				assertFalse(peerOwned.isDisabled(), "real predecessor link was active before the refusal");
+				assertFalse(candidateOwned.isDisabled(), "real successor link was active before the refusal");
+				peer1.recalculate(); peer2.recalculate(); candidate.recalculate(); peer1.recalculate(); peer2.recalculate();
+				assertTrue(firstSuccessor.getStart() > oldFirstStart, "active admitted predecessor changes the earlier document");
+				assertTrue(secondSuccessor.getStart() > oldSecondStart, "candidate-owned admitted link changes the other earlier document");
+				throw refused;
+			}
+		});
+		try {
+			assertSame(refused, assertThrows(IllegalStateException.class, () -> openCandidate(factory, candidate, chooser)));
+		} finally { hook.invoke(null, (Object) null); }
+		assertEquals(failOn, rewires.get());
+		assertEquals(0, creates.get());
+		assertEquals(0, events.get(), "withdrawn graph and schedule facts are not published");
+		assertNull(portfolio.exactAttachedProjectNode(candidate));
+		assertSame(peerPlaceholder, peerOwned.getPredecessor());
+		assertSame(candidatePlaceholder, candidateOwned.getSuccessor());
+		assertTrue(peerPlaceholder.isExternal()); assertTrue(candidatePlaceholder.isExternal());
+		assertFalse(peerOwned.isDisabled()); assertFalse(candidateOwned.isDisabled());
+		assertTrue(peer1.getTaskList().stream().anyMatch(task -> task == peerPlaceholder));
+		assertTrue(candidate.getTaskList().stream().anyMatch(task -> task == candidatePlaceholder));
+		var restoredDates = projectDates(projects);
+		assertEquals(oldDates.size(), restoredDates.size());
+		oldDates.forEach((task, dates) -> assertEquals(dates, restoredDates.get(task), task.getName()));
+		for (int index = 0; index < projects.size(); index++) {
+			Project project = projects.get(index);
+			assertSame(pools.get(index), project.getResourcePool());
+			assertEquals(dirty.get(index), project.captureDirtyState());
+			assertEquals(revisions.get(index).longValue(), project.getMutationState().revision());
+			assertEquals(undo.get(index), project.getUndoController().getUndoPresentationName());
+			assertTrue(project.getUndoController().canUndo());
+			assertEquals(0, project.retainedExternalTaskResolutionCount());
+			if (index < peerAssignments.size()) {
+				assertSame(resources.get(index), peerAssignments.get(index).getResource());
+				assertEquals(work.get(index).longValue(), peerAssignments.get(index).getWork(null));
+			}
+		}
+		assertTrue(openCandidate(factory, candidate, chooser));
+		assertEquals(1, creates.get());
+		assertSame(candidatePredecessor, peerOwned.getPredecessor());
+		assertSame(secondSuccessor, candidateOwned.getSuccessor());
+		assertFalse(peerOwned.isDisabled()); assertFalse(candidateOwned.isDisabled());
+		peer1.recalculate(); peer2.recalculate(); candidate.recalculate();
+		assertTrue(firstSuccessor.getStart() > oldFirstStart);
+		assertTrue(secondSuccessor.getStart() > oldSecondStart);
+		for (Project project : projects) assertEquals(0, project.retainedExternalTaskResolutionCount());
+	}
+
+	private Project activePeer(String suffix, long uid) {
+		var undo = new DataFactoryUndoController();
+		Project peer = Project.createProject(ResourcePoolFactory.getInstance().createResourcePool(name + suffix, undo), undo);
+		peer.setName(name + suffix); peer.setUniqueId(uid); peer.setFileName("C:/plans/" + name + suffix + ".mpo");
+		return peer;
+	}
+
+	private static NormalTask externalPlaceholder(Project owner, Project target, NormalTask real) {
+		NormalTask placeholder = new NormalTask(owner);
+		placeholder.setExternal(true);
+		placeholder.setProjectId(target.getUniqueId());
+		placeholder.setUniqueId(real.getUniqueId());
+		placeholder.setExternalProjectFile(target.getFileName());
+		owner.connectTask(placeholder);
+		owner.addToDefaultOutline(null, com.microproject.node.NodeFactory.getInstance().createNode(placeholder));
+		owner.addExternalTask(placeholder);
+		return placeholder;
+	}
+
+	private static com.microproject.model.dependency.Dependency externalLink(Task predecessor, Task successor) {
+		var edge = com.microproject.model.dependency.Dependency.getInstance(predecessor, successor);
+		predecessor.getSuccessorList().add(edge); successor.getPredecessorList().add(edge);
+		com.microproject.model.dependency.DependencyService.getInstance().updateSentinels(edge);
+		return edge;
+	}
+
+	private static java.util.Map<Task, List<Long>> projectDates(List<Project> projects) {
+		var dates = new java.util.IdentityHashMap<Task, List<Long>>();
+		for (Project project : projects)
+			for (Task task : project.getTaskList())
+				dates.put(task, List.of(task.getStart(), task.getEnd(), (long) task.getCalculationStateCount()));
+		return dates;
+	}
+
 	@Test void newProjectThatIsNotAddedLeavesThePoolListAlone() {
 		var factory = ProjectFactory.createInstance();
 		var options = new com.microproject.session.CreateOptions();
