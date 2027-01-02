@@ -36,7 +36,7 @@ class Mpp14CalendarsTest {
 		hours.add(new LocalTimeRange(LocalTime.of(13, 0), LocalTime.of(17, 0)));
 		calendar.addCalendarException(LocalDate.of(2026, 12, 25)).setName("Holiday");
 		Map<String, byte[]> streams = new HashMap<>();
-		Mpp14Calendars.encode(project, streams);
+		Mpp14Calendars.encode(project, Mpp14ResourceIds.of(project), streams);
 		ByteBuffer meta = ByteBuffer.wrap(streams.get("   114/TBkndCal/VarMeta")).order(ByteOrder.LITTLE_ENDIAN);
 		int offset = meta.getInt(40);
 		ByteBuffer data = ByteBuffer.wrap(streams.get("   114/TBkndCal/Var2Data")).order(ByteOrder.LITTLE_ENDIAN);
@@ -155,6 +155,6 @@ class Mpp14CalendarsTest {
 		ProjectCalendar first = project.addCalendar();
 		ProjectCalendar second = project.addCalendar();
 		second.setUniqueID(first.getUniqueID());
-		assertThrows(IOException.class, () -> Mpp14Calendars.encode(project, new HashMap<>()));
+		assertThrows(IOException.class, () -> Mpp14Calendars.encode(project, Mpp14ResourceIds.of(project), new HashMap<>()));
 	}
 }

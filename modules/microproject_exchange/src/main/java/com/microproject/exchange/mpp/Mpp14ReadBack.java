@@ -85,11 +85,12 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
+		var resourceIds = Mpp14ResourceIds.of(source);
 		for (var resource : source.getResources()) {
 			if (Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(resource.getUniqueID())) {
 				continue;
 			}
-			var actual = read.getResourceByUniqueID(resource.getUniqueID());
+			var actual = read.getResourceByUniqueID(resourceIds.get(resource.getUniqueID()));
 			if (actual == null || !Objects.equals(resource.getName(), actual.getName())) {
 				throw new IOException("MPP14 resource mismatch for " + resource.getUniqueID());
 			}
@@ -110,7 +111,7 @@ final class Mpp14ReadBack {
 		for (var assignment : source.getResourceAssignments()) {
 			var actual = read.getResourceAssignments().getByUniqueID(assignment.getUniqueID());
 			if (actual == null || !Objects.equals(assignment.getTaskUniqueID(), actual.getTaskUniqueID())
-				|| !Objects.equals(resourceId(assignment.getResourceUniqueID()), resourceId(actual.getResourceUniqueID()))) {
+				|| !Objects.equals(resourceId(resourceIds.get(assignment.getResourceUniqueID())), resourceId(actual.getResourceUniqueID()))) {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
 			}
 			String key = "assignment " + assignment.getUniqueID();

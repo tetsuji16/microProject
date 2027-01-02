@@ -34,7 +34,7 @@ final class Mpp14Calendars {
 	private Mpp14Calendars() {
 	}
 
-	static void encode(ProjectFile project, Map<String, byte[]> streams) throws IOException {
+	static void encode(ProjectFile project, Mpp14ResourceIds resourceIds, Map<String, byte[]> streams) throws IOException {
 		int count = project.getCalendars().size();
 		ByteBuffer fixed = Mpp14Binary.buffer(Math.multiplyExact(count, 12));
 		Mpp14Variables variable = new Mpp14Variables();
@@ -51,7 +51,7 @@ final class Mpp14Calendars {
 					if (resource.getUniqueID() == null || resourceId != 0) {
 						throw new IOException("Invalid calendar resource association");
 					}
-					resourceId = resource.getUniqueID();
+					resourceId = resourceIds.get(resource.getUniqueID());
 				}
 			}
 			fixed.putInt(parent == null ? -1 : parent).putInt(resourceId).putInt(id);
