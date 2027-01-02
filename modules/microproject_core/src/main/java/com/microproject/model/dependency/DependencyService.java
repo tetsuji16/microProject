@@ -274,7 +274,10 @@ public class DependencyService {
 				}
 			}, true, removalProjects);
 		for (Dependency dependency : invalid)
-			warnCircularCrossProjectLinkMessage(dependency.getPredecessor(), dependency.getSuccessor());
+			// An enclosing admission must receive its inverse before any observer runs. A refused
+			// candidate withdraws this warning with the other provisional publications.
+			ProjectMutationState.publishAfterAllScopes(() ->
+				warnCircularCrossProjectLinkMessage(dependency.getPredecessor(), dependency.getSuccessor()));
 		return () -> throwRestoreFailure(restoreExternalResolution(null, snapshot, removalRollbacks, endpoints, affectedOwners, failedRestore));
 	}
 
