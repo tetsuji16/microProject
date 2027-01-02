@@ -44,6 +44,20 @@ import com.microproject.undo.DataFactoryUndoController;
 class CriticalChainServiceTest {
 	private static final long HOUR = 3_600_000L;
 	@Test
+	void bufferThresholdsAndRemainingWork() throws Exception {
+		var method = CriticalChainService.class.getDeclaredMethod("buffer", long.class, long.class);
+		method.setAccessible(true);
+		var expected = java.util.List.of("GREEN", "AMBER", "RED", "RED");
+		int index = 0;
+		for (long used : new long[] {0, 1, 2, 4}) {
+			var result = (CriticalChainService.Buffer) method.invoke(null, 3L, used);
+			assertEquals(expected.get(index++), result.status().name());
+			assertEquals(Math.max(0L, 3L - used), result.remainingMillis());
+			assertEquals(used, result.consumedMillis());
+		}
+	}
+
+	@Test
 	void analyzeApplyRefreshDiscardStaleGenerations() {
 		CriticalChainService.Generation generations = new CriticalChainService.Generation();
 		long analyze = generations.begin();

@@ -165,7 +165,7 @@ class TaskSheetBulkEditRollbackTest {
 	}
 
 	/** #3361: the text of every cell can be read, but clearing Complete on finished work is refused. */
-	@ParameterizedTest
+	@ParameterizedTest(name = "aPasteThatOneCellRefusesChangesNothing[{index}] {arguments}")
 	@CsvSource({"0,false", "1,false", "2,false", "3,false", "0,true", "2,true"})
 	void aPasteThatOneCellRefusesChangesNothing(int completedIndex, boolean menuPaste) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();

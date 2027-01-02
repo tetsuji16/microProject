@@ -1,0 +1,23 @@
+{
+	"dependencies": [
+		"contrib",
+		"core"
+	],
+	"inputs": "Project snapshots or external files",
+	"outputs": "Parsed project or serialized file, POD import only",
+	"forbidden": "Choose active document or mutate Swing selection",
+	"example": "com.microproject.exchange.CcpmExistingFileRoundTripTest",
+	"rules": [
+		{
+			"id": "exchange.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_exchange"
+		},
+		{
+			"id": "exchange.appliedCcpmValuesSurviveSavingAndReopening",
+			"kind": "junit",
+			"target": "com.microproject.exchange.CcpmExistingFileRoundTripTest",
+			"method": "appliedCcpmValuesSurviveSavingAndReopening"
+		}
+	]
+}

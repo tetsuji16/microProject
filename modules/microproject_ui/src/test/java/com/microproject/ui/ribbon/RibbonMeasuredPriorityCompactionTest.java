@@ -5,6 +5,7 @@
  */
 package com.microproject.ui.ribbon;
 
+import static com.microproject.ui.LayoutDiagnostics.describe;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -103,13 +104,13 @@ class RibbonMeasuredPriorityCompactionTest {
 				assertTrue(ribbon.selectTab("ViewRibbonTask"), language + " could not expose ViewRibbonTask");
 				resize(host, width);
 				assertEquals(reservedHeight, ribbon.getPreferredSize().height,
-					language + " selecting ViewRibbonTask must keep the measured ribbon height");
+					() -> language + " selecting ViewRibbonTask must keep the measured ribbon height" + describe(ribbon));
 				for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
 					if ("FileRibbonTask".equals(tab)) continue;
 					assertTrue(ribbon.selectTab(tab), language + " could not expose " + tab);
 					resize(host, width);
 					assertEquals(reservedHeight, ribbon.getPreferredSize().height,
-						language + " selecting " + tab + " must keep the measured ribbon height");
+						() -> language + " selecting " + tab + " must keep the measured ribbon height" + describe(ribbon));
 				}
 			} finally {
 				try { UIManager.setLookAndFeel(previousLaf); }

@@ -1,0 +1,6 @@
+# Copyright (c) 2026 microProject
+# SPDX-License-Identifier: MIT
+# Production class | Jupiter test class or - | Exclusion reason or -
+com.microproject.model.gantt.GanttDrawing	com.microproject.contracts.ValueContractTest	-
+com.microproject.ui.view.spreadsheet.command.TaskCommandResult	com.microproject.contracts.ValueContractTest	-
+com.microproject.schedule.ccpm.CriticalChainManagementFields	-	Constant field identifiers and immutable column lists only

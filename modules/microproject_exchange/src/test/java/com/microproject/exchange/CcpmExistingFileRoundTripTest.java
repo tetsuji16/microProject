@@ -53,7 +53,7 @@ class CcpmExistingFileRoundTripTest {
 	@TempDir
 	Path directory;
 
-	@ParameterizedTest(name = "{0}")
+	@ParameterizedTest(name = "appliedCcpmValuesSurviveSavingAndReopening[{index}] {arguments}")
 	@CsvSource({
 		"/CCPM path comparison English.mpo, false, 0",
 		"/old-ccpm-samples/pre-history-path-ja.mpo, true, 0",

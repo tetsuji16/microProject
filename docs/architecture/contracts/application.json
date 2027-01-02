@@ -1,0 +1,22 @@
+{
+	"dependencies": [
+		"core"
+	],
+	"inputs": "File requests, policies and session state",
+	"outputs": "Validated workflow decisions and session actions",
+	"forbidden": "Open corrupt archives in a live session",
+	"example": "com.microproject.application.ProjectLoadWorkflowTest",
+	"rules": [
+		{
+			"id": "application.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "microproject_application"
+		},
+		{
+			"id": "application.rejectsMissingAndCorruptArchivesBeforeAnySessionAccess",
+			"kind": "junit",
+			"target": "com.microproject.application.ProjectLoadWorkflowTest",
+			"method": "rejectsMissingAndCorruptArchivesBeforeAnySessionAccess"
+		}
+	]
+}

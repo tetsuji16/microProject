@@ -59,6 +59,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JViewport;
+import javax.swing.JTextArea;
 import javax.swing.ToolTipManager;
 
 import com.microproject.configuration.Configuration;
@@ -146,11 +147,54 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		side.add(unscheduledPane);
 		side.setPreferredSize(new Dimension(220, 100));
 		add(side, BorderLayout.LINE_END);
-		add(footer, BorderLayout.SOUTH);
+		JPanel status = new JPanel(new BorderLayout());
+		status.add(capacityReadout(canvas), BorderLayout.CENTER);
+		status.add(footer, BorderLayout.SOUTH);
+		add(status, BorderLayout.SOUTH);
 		canvas.setReloadListener(this::refreshSideTaskLists);
 		settingsChanged();
 		FlatUiSupport.styleDialogComponents(getContentPane());
 		DialogSizing.applyInitialSize(this, new Dimension(720, 460), new Dimension(1120, 680), getOwner());
+	}
+
+	static JScrollPane capacityReadout(TeamPlannerCanvas canvas) {
+		// Readable without waiting for a transient tooltip. Wrapping keeps the Close button
+		// available even at narrow widths or with a long resource name.
+		JTextArea readout = new JTextArea(UsabilityStrings.text("team.util.title"), 2, 1);
+		readout.setName("TeamPlannerCapacityReadout");
+		readout.setFont(FlatUiSupport.uiFont());
+		readout.setLineWrap(true);
+		readout.setWrapStyleWord(true);
+		readout.setEditable(false);
+		// It is read-only, so Tab should leave it normally, not insert a tab.
+		for (int direction : new int[] {java.awt.KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS,
+				java.awt.KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS}) {
+			readout.setFocusTraversalKeys(direction, java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+				.getDefaultFocusTraversalKeys(direction));
+		}
+		readout.setOpaque(false);
+		readout.getAccessibleContext().setAccessibleName(UsabilityStrings.text("team.util.label"));
+		canvas.getAccessibleContext().addPropertyChangeListener(event -> {
+			if (javax.accessibility.AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY.equals(event.getPropertyName())) {
+				readout.setText((String) event.getNewValue());
+				readout.setCaretPosition(0);
+			}
+		});
+		JScrollPane pane = new JScrollPane(readout, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		pane.setBorder(null);
+		pane.getViewport().setLayout(new javax.swing.ViewportLayout() {
+			@Override public void layoutContainer(java.awt.Container container) {
+				super.layoutContainer(container);
+				// Adding a vertical scrollbar changes the wrap width. Measure the text *after*
+				// ViewportLayout assigns that width, not at the previous width used above.
+				var viewport = (JViewport) container;
+				int height = Math.max(viewport.getExtentSize().height, readout.getPreferredSize().height);
+				if (readout.getHeight() != height)
+					viewport.setViewSize(new Dimension(readout.getWidth(), height));
+			}
+		});
+		return pane;
 	}
 
 	private JSplitPane createSchedulePane() {
@@ -321,6 +365,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private long timelineStart;
 		private long timelineEnd;
 		private TeamPlannerService.Slot dragged;
+		private boolean inspectingCapacity;
 		private Point dragOrigin;
 		private Point dragPoint;
 
@@ -335,7 +380,20 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			ToolTipManager.sharedInstance().registerComponent(this);
 			MouseAdapter mouse = new MouseAdapter() {
 				public void mousePressed(MouseEvent event) {
+					inspectingCapacity = false;
 					dragged = slotAt(event.getPoint());
+					int capacityRow = heatRowAt(event.getPoint());
+					if (dragged == null && javax.swing.SwingUtilities.isLeftMouseButton(event) && capacityRow > 0) {
+						// Inspecting a period is not a clear-selection or drag command.
+						inspectingCapacity = true;
+						heatRow = capacityRow;
+						heatPeriod = timescaleStart(atX(event.getX()), getTimescale());
+						heatFocusVisited = true;
+						updateHeatDescription();
+						requestFocusInWindow();
+						repaint();
+						return;
+					}
 					if (dragged != null) {
 						if (!event.isControlDown()) selection.clear();
 						if (!selection.add(dragged.task())) selection.remove(dragged.task());
@@ -356,6 +414,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 
 				public void mouseReleased(MouseEvent event) {
+					if (inspectingCapacity) { inspectingCapacity = false; return; }
 					if (dragged != null) {
 						commitDrag(event.getPoint());
 					}
@@ -835,8 +894,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		public String getToolTipText(MouseEvent event) {
 			TeamPlannerService.Slot slot = slotAt(event.getPoint());
 			if (slot == null) {
-				int row = targetRow(event.getY());
-				if (row <= 0 || event.getY() < heatY(row) || event.getX() < 0 || atX(event.getX()) > timelineEnd) return null;
+				int row = heatRowAt(event.getPoint());
+				if (row < 0) return null;
 				long start = timescaleStart(atX(event.getX()),getTimescale());
 				long end = nextTimescaleStart(start,getTimescale());
 				var r = rows.get(row);
@@ -873,6 +932,11 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private int rowOf(Resource resource) {
 			Resource normalized = resource == null ? ResourceImpl.getUnassignedInstance() : resource;
 			return rows.indexOf(normalized);
+		}
+
+		private int heatRowAt(Point point) {
+			int row = targetRow(point.y);
+			return row > 0 && point.y >= heatY(row) && point.x >= 0 && atX(point.x) <= timelineEnd ? row : -1;
 		}
 
 		private int targetRow(int y) {

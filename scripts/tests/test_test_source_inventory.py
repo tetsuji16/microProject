@@ -30,6 +30,29 @@ class TestSourceInventoryTest(unittest.TestCase):
 			self.assertEqual([["full", "smoke"], ["full"]], [c["gates"] for c in test["contracts"]])
 			self.assertEqual("diagnostic", report["classification"])
 
+	def test_cli_links_contracts_to_original_method_name_lines(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/example/Lines.java"
+			source.parent.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("", encoding="utf-8")
+			lines = [
+				"/* header", " * @Test void notATest() {}", " */",
+				"class Lines {", "    // @Test void notATestEither() {}",
+				'    String sample = """', "        @Test void ignored() {}", '        """;',
+				"    @Test void first() {}", "    @Test", "    void", "    second() {}", "}",
+			]
+			for separator in ("\n", "\r\n"):
+				with self.subTest(separator=repr(separator)):
+					source.write_bytes(separator.join(lines).encode("utf-8"))
+					run = subprocess.run(
+						[sys.executable, str(REPO_ROOT / "scripts/test_source_inventory.py"),
+						 "--repo", str(root), "--check"], capture_output=True, text=True, check=True,
+					)
+					cases = json.loads(run.stdout)["sources"][0]["contracts"]
+					self.assertEqual([("first", 9), ("second", 12)],
+					                 [(c["method"], c["line"]) for c in cases])
+
 	def test_flags_ambiguous_method_ids_and_inventories_resources(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)

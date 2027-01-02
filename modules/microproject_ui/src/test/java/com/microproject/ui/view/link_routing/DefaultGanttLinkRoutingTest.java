@@ -27,6 +27,16 @@ class DefaultGanttLinkRoutingTest {
 			List<Point> points = points(path);
 			assertEquals(new Point(20, 10), points.getFirst(), kind + " source endpoint");
 			assertEquals(new Point(80, 50), points.getLast(), kind + " target endpoint");
+			// Check both horizontal approaches, not just the two supplied coordinates.
+			int departure = Integer.compare(points.get(1).x(), 20);
+			int approach = Integer.compare(80, points.get(points.size() - 2).x());
+			List<Integer> directions = switch (kind) {
+				case FS -> List.of(1, 1);
+				case SS -> List.of(-1, 1);
+				case FF -> List.of(1, -1);
+				case SF -> List.of(-1, -1);
+			};
+			assertEquals(directions, List.of(departure, approach), kind + " departure and approach");
 			assertEquals(20, routing.getFirstX(), kind + " arrow source x");
 			assertEquals(80, routing.getLastX(), kind + " arrow target x");
 		}

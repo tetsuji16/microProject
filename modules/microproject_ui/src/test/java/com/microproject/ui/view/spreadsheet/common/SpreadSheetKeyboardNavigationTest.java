@@ -896,6 +896,26 @@ class SpreadSheetKeyboardNavigationTest {
 	}
 
 	@Test
+	void ctrlDeleteInEditorDeletesOneWordAndCancelRestoresTheCell() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 1, false, false);
+			var before = rowValues(sheet, 1);
+			assertTrue(sheet.editActiveCell());
+			var text = editorText(sheet);
+			text.setText("Alpha beta");
+			text.setCaretPosition(6);
+			keyInEditor(text, KeyEvent.VK_DELETE, InputEvent.CTRL_DOWN_MASK);
+			assertEquals("Alpha ", text.getText());
+			assertEditStillOnOriginalCell(sheet, "Ctrl+Delete");
+			assertEquals(before, rowValues(sheet, 1));
+			sheet.getCellEditor().cancelCellEditing();
+			assertSingleCell(sheet, 1, 1);
+			assertEquals(before, rowValues(sheet, 1));
+		});
+	}
+
+	@Test
 	void ctrlDeleteChangesOnlyTheActiveCellAfterAMoveOrAClickAndOneUndoRestores() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			for (boolean moved : new boolean[] {true, false}) {

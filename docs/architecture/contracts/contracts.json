@@ -1,0 +1,20 @@
+{
+	"dependencies": [],
+	"inputs": "Drawing coordinates, edit status and task IDs",
+	"outputs": "Immutable drawing, command result and CCPM column definitions",
+	"forbidden": "Depend on Swing, persistence, application or scheduling implementations",
+	"example": "com.microproject.contracts.ValueContractTest",
+	"rules": [
+		{
+			"id": "contracts.dependencies",
+			"kind": "verifyArchitectureBoundaries",
+			"target": "java.base"
+		},
+		{
+			"id": "contracts.commandSnapshotsCannotBeChangedByTheCaller",
+			"kind": "junit",
+			"target": "com.microproject.contracts.ValueContractTest",
+			"method": "commandSnapshotsCannotBeChangedByTheCaller"
+		}
+	]
+}
