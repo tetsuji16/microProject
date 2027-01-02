@@ -125,6 +125,29 @@ public class CellUtility {
 		editor.setBorder(new StableLayoutBorder(editor.getBorder(), layout));
 	}
 
+	/**
+	 * Composite editors reserve the same frame and padding as the cell renderer.
+	 * Align only the nested text using both Swing baselines at the actual row height;
+	 * the calendar button, cell background and visible frame keep their geometry.
+	 */
+	public static void alignCompositeEditorText(JComponent editor, JTextField text, javax.swing.JLabel reference) {
+		if (editor.getWidth() <= 0 || editor.getHeight() <= 0 || text.getWidth() <= 0 || text.getHeight() <= 0) return;
+		reference.setFont(text.getFont());
+		// A nonempty plain label measures the font baseline without interpreting a typed draft as HTML.
+		reference.setText("0");
+		reference.setBorder(stableLayoutBorder(reference, FlatUiSupport.tableCellBorder()));
+		int desired = reference.getBaseline(editor.getWidth(), editor.getHeight());
+		int actual = text.getBaseline(text.getWidth(), text.getHeight());
+		if (desired < 0 || actual < 0) return;
+		Insets frame = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(editor);
+		int minY = frame.top;
+		int maxY = editor.getHeight() - frame.bottom - text.getHeight();
+		if (maxY >= minY) {
+			int y = Math.max(minY, Math.min(maxY, desired - actual));
+			text.setLocation(text.getX(), y);
+		}
+	}
+
 	private static final class StableLayoutBorder extends AbstractBorder {
 		private static final long serialVersionUID = 1L;
 		private final Border painter;

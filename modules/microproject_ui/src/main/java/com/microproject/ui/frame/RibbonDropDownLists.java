@@ -224,22 +224,28 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 	}
 
 	@Override
-	public void select(String commandId, int index) {
-		if (GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId)) {
-			TeamPlannerDialogBox planner = manager.getActiveTeamPlannerDialog();
-			if (planner != null) {
-				if (!TimescaleCommands.chooseTeamPlannerTimescale(planner, index))
+	public PopupSnapshot choiceSnapshot(String commandId) {
+		if (!GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId))
+			return RibbonDropDownSource.super.choiceSnapshot(commandId);
+		TeamPlannerDialogBox planner = manager.getActiveTeamPlannerDialog();
+		if (planner != null) {
+			return new PopupSnapshot(List.of(TimescaleCommands.teamPlannerTimescaleLabels()), index -> {
+				if (manager.getActiveTeamPlannerDialog() != planner
+						|| !TimescaleCommands.chooseTeamPlannerTimescale(planner, index))
 					return;
 				manager.setMeAsLastGraphicManager();
 				manager.setZoomButtons();
-				return;
-			}
-			GanttView ganttView = manager.getActiveGanttView();
-			if (ganttView == null || index < 0 || index >= ganttView.getScaleCount())
-				return;
-			manager.setMeAsLastGraphicManager();
-			ganttView.setScale(index);
-			manager.setZoomButtons();
+			});
+		}
+		GanttView owner = manager.getActiveGanttView();
+		TimescaleCommands commands = new TimescaleCommands(manager);
+		return new PopupSnapshot(commands.timescaleLabels(owner), index -> commands.chooseGanttScale(owner, index));
+	}
+
+	@Override
+	public void select(String commandId, int index) {
+		if (GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId)) {
+			choiceSnapshot(commandId).choose().accept(index);
 			return;
 		}
 		if (GraphicManager.RIBBON_FONT_NAME_ID.equals(commandId) || GraphicManager.RIBBON_FONT_SIZE_ID.equals(commandId)) {
