@@ -163,9 +163,11 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		close.setName("ccpm.navigation.restore");
 		close.addActionListener(event -> restore.run());
 		int divider = getDividerLocation();
+		// The task sheet views hide the chart; wrapping it would give it its old room back.
+		boolean chart = getRightComponent() != null && getRightComponent().isVisible();
 		navigationBanner = under(close, getLeftComponent());
 		setLeftComponent(navigationBanner);
-		if (getRightComponent() != null) {
+		if (chart) {
 			// An equally high strip keeps every chart row level with its sheet row.
 			javax.swing.JComponent strip = new javax.swing.JPanel() {
 				private static final long serialVersionUID = 1L;
@@ -173,8 +175,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			};
 			navigationSpacer = under(strip, getRightComponent());
 			setRightComponent(navigationSpacer);
+			setDividerLocation(divider);
 		}
-		setDividerLocation(divider);
 	}
 	private static JPanel under(Component top, Component content) {
 		JPanel wrapper = new JPanel(new BorderLayout());
@@ -189,7 +191,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationBanner.getComponent(1));
 		if (navigationSpacer != null && getRightComponent() == navigationSpacer)
 			setRightComponent(navigationSpacer.getComponent(1));
-		setDividerLocation(divider);
+		if (navigationSpacer != null) setDividerLocation(divider);
 		navigationBanner = null;
 		navigationSpacer = null;
 	}

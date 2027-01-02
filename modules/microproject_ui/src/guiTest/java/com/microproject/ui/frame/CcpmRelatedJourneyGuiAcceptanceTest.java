@@ -43,6 +43,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.dialog.CriticalChainStatusDialogBox;
+import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
@@ -100,6 +101,39 @@ class CcpmRelatedJourneyGuiAcceptanceTest {
 			click(robot, new Rectangle(node.x - 1, node.y - 1, 2, 2), 1);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> ("task:" + design.getUniqueId()).equals(graph.getSelectedNodeKey())),
 				"the node was not selected");
+
+			// Analysing again keeps the chosen node and its row, not the task the view was opened with.
+			var embedded = onEdt(() -> (CriticalChainStatusDialogBox) ((javax.swing.JComponent) find(window.window(),
+				component -> component instanceof javax.swing.JComponent panel && panel.getClientProperty(
+					CriticalChainStatusDialogBox.EMBEDDED_DIALOG_PROPERTY) != null)).getClientProperty(
+						CriticalChainStatusDialogBox.EMBEDDED_DIALOG_PROPERTY));
+			SwingUtilities.invokeAndWait(embedded::refreshEmbeddedNetwork);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> graph(window.window()) != null && graph(window.window()) != graph
+				&& graph(window.window()).getSelectedNodeKey() != null), "the network was not analysed again");
+			CriticalChainGraphPanel again = onEdt(() -> graph(window.window()));
+			assertEquals("task:" + design.getUniqueId(), onEdt(again::getSelectedNodeKey));
+			assertEquals(design, onEdt(() -> sheet.singleSelectedNode().getImpl()));
+
+			// A node whose row is filtered out says so instead of leaving another row selected silently.
+			NormalTask filtered = tasks.get(5);
+			SwingUtilities.invokeAndWait(() -> {
+				var cache = (ViewNodeModelCache) sheet.getCache();
+				var transformer = (com.microproject.ui.view.model.transform.NodeCacheTransformer) cache.getVisibleNodes()
+					.getTransformer();
+				transformer.setCcpmTaskFilter(value -> value.getImpl() != filtered);
+				cache.update();
+				again.selectTask(filtered.getUniqueId());
+			});
+			assertTrue(onEdt(() -> find(window.window(), component -> component instanceof javax.swing.JLabel label
+				&& label.isShowing() && UsabilityStrings.text("ccpm.impact.hidden").equals(label.getText())) != null),
+				"no hidden-row message");
+			SwingUtilities.invokeAndWait(() -> {
+				var cache = (ViewNodeModelCache) sheet.getCache();
+				((com.microproject.ui.view.model.transform.NodeCacheTransformer) cache.getVisibleNodes().getTransformer())
+					.setCcpmTaskFilter(null);
+				cache.update();
+				again.selectTask(design.getUniqueId());
+			});
 			SwingUtilities.invokeAndWait(() -> assertTrue(frame.activateView(MenuActionConstants.ACTION_CCPM_MANAGEMENT)));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.singleSelectedNode() != null
 				&& sheet.singleSelectedNode().getImpl() == design), "the node's row was not selected");

@@ -133,6 +133,8 @@ final class CriticalChainTrendChart extends JPanel {
 	/** Position of a drawn sample in this component, or null when this view does not draw it. */
 	Point pointFor(Sample sample) { return marks(getWidth(), getHeight()).get(sample); }
 
+	boolean hits(int x, int y) { return sampleAt(x, y) != null; }
+
 	private void pick(Sample sample) {
 		select(sample);
 		listener.accept(sample);

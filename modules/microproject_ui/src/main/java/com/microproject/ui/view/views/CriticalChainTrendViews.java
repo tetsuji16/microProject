@@ -113,7 +113,10 @@ public final class CriticalChainTrendViews extends JPanel {
 			for (JComponent source : new JComponent[] {table, chart}) {
 				source.addMouseListener(new java.awt.event.MouseAdapter() {
 					@Override public void mouseClicked(java.awt.event.MouseEvent event) {
-						if (event.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(event)) activate();
+						// Empty space keeps the earlier selection, which must not open.
+						boolean onSample = source == chart ? chart.hits(event.getX(), event.getY())
+							: table.rowAtPoint(event.getPoint()) >= 0;
+						if (onSample && event.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(event)) activate();
 					}
 				});
 				source.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "ccpm.show");

@@ -320,6 +320,35 @@ class CriticalChainTrendViewsTest {
 		});
 	}
 
+	@Test
+	void aDoubleClickOnEmptySpaceDoesNotOpenThePreviouslySelectedPoint() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			List<Map<Long,String>> opened = new ArrayList<>();
+			views.setTaskActivationListener(opened::add);
+			((JTabbedPane) find(views, "ccpm.trend.tabs")).setSelectedIndex(2);
+			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
+			chart.setSize(600, 300);
+			JTable table = (JTable) find(views, "ccpm.trend.date.table");
+			table.setSize(600, 300);
+			table.setRowSelectionInterval(1, 1);
+			doubleClick(chart, 1, 1);
+			doubleClick(table, 5, table.getHeight() - 2);
+			assertEquals(List.of(), opened);
+			var point = chart.pointFor(chart.selected());
+			doubleClick(chart, point.x, point.y);
+			assertEquals(List.of(Map.of(2L, "Secret 2")), opened);
+		});
+	}
+
+	private static void doubleClick(Component target, int x, int y) {
+		for (int id : new int[] {java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_CLICKED})
+			target.dispatchEvent(new java.awt.event.MouseEvent(target, id, 0L, 0, x, y, 2, false,
+				java.awt.event.MouseEvent.BUTTON1));
+	}
+
 	private static CriticalChainTrend.Sample sample(long time, CriticalChainTrend.Basis basis, long overrun) {
 		return new CriticalChainTrend.Sample(Instant.ofEpochMilli(time), List.of(), basis, 50D, UNIT, 4 * UNIT,
 			overrun, 0L, 20D, false, null, null);

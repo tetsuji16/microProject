@@ -76,7 +76,13 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private JButton jumpRelated;
 	private CriticalChainImpactPanel impact;
 
-	public void setInitialTask(com.microproject.model.task.Task task) { initialTask = task; }
+	/** The node last chosen in this view; it outranks the opening task when the analysis runs again. */
+	private String chosenNode;
+
+	public void setInitialTask(com.microproject.model.task.Task task) {
+		initialTask = task;
+		chosenNode = null;
+	}
 
 	private com.microproject.ui.frame.DocumentFrame navigationFrame() {
 		var manager = com.microproject.ui.frame.GraphicManager.getInstance(owner);
@@ -120,7 +126,9 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		var frame = navigationFrame();
 		if (frame == null || key == null || !key.startsWith("task:")) return;
 		var task = TaskNavigationIdentity.resolve(project, Long.parseLong(key.substring(5)));
-		if (receipt.resolve(frame.getProject(), task) != null) frame.selectCcpmRow(task);
+		// A filtered or collapsed row stays hidden, so the sheet still shows another task as selected.
+		if (receipt.resolve(frame.getProject(), task) != null && frame.canNavigateCcpm() && !frame.selectCcpmRow(task))
+			setNavigationFeedback("ccpm.impact.hidden");
 	}
 
 	private void navigateRelated() {
@@ -460,11 +468,16 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 							JPanel details = new JPanel(new BorderLayout());
 							if (graph != null) {
 								details.add(createNavigation(receipt), BorderLayout.SOUTH);
+								String chosen = chosenNode;
 								graph.setSelectionListener(key -> {
+									chosenNode = key;
 									updateRelated(key, true);
 									if (embeddedNetwork) selectSheetRow(receipt, key);
 								});
-								if (initialTask != null && receipt.resolve(project, initialTask) != null) {
+								if (chosen != null) {
+									graph.selectKey(chosen);
+									if (graph.getSelectedNodeKey() == null) updateRelated(null, true);
+								} else if (initialTask != null && receipt.resolve(project, initialTask) != null) {
 									graph.selectTask(initialTask.getUniqueId());
 									if (graph.getSelectedNodeKey() == null) {
 										updateRelated("task:" + initialTask.getUniqueId(), false);

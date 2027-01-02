@@ -171,6 +171,29 @@ class CcpmRelatedNavigationTest {
 		}
 	}
 
+	@Test
+	void revealingKeepsTheFullWidthWhereTheChartIsHidden() throws Exception {
+		for (String view : List.of(com.microproject.ui.menu.MenuActionConstants.ACTION_CCPM_MANAGEMENT,
+				com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET)) {
+			try (var fx = new HeadlessDocumentFixture("A", "B")) {
+				HeadlessDocumentFixture.onEdt(() -> {
+					assertTrue(fx.frame.activateView(view));
+					var split = fx.frame.getGanttView();
+					split.setSize(1200, 600);
+					split.doLayout();
+					int full = split.getLeftComponent().getWidth();
+					assertTrue(full > 1100, view + " sheet width " + full);
+					assertTrue(fx.frame.revealCcpmTask(fx.task(1)));
+					split.doLayout();
+					assertEquals(full, split.getLeftComponent().getWidth(), view + " during the reveal");
+					fx.frame.endCcpmNavigation();
+					split.doLayout();
+					assertEquals(full, split.getLeftComponent().getWidth(), view + " after the reveal");
+				});
+			}
+		}
+	}
+
 	private static java.awt.Component find(java.awt.Container parent, String name) {
 		for (var child : parent.getComponents()) {
 			if (name.equals(child.getName())) return child;
