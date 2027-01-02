@@ -54,6 +54,7 @@ import com.microproject.job.JobRunnable;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.PlanGenerations;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
@@ -445,7 +446,19 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoExternalPredecessors.isStandalone(manifest) ? MpoExternalPredecessors.signature(parts.projectXml) : null);
 	}
 
+	/** One admission covers the embedded XML and every sidecar: the document is accepted only when all were valid. */
 	private Project finishArchive(ArchiveParts parts) throws Exception {
+		Project previous = project;
+		try (DocumentAdmission admission = DocumentAdmission.begin()) {
+			return admission.accept(restoreArchive(parts));
+		} catch (Exception | Error refused) {
+			if (project != previous) MpoExtractionOwnershipRegistry.close(project);
+			project = previous;
+			throw refused;
+		}
+	}
+
+	private Project restoreArchive(ArchiveParts parts) throws Exception {
 		ValidatedArchive archive = validateArchive(parts);
 		ManifestData manifestData = archive.manifest();
 		OperationLog.DocumentLog operationLog = archive.operationLog();
@@ -808,9 +821,9 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// The capture already contains all local edits. Only materialize a second
 		// project if the validated merge has something to add to that capture.
 		if (merge != null && (appliesExternalOperations || !merge.extensions().entries.isEmpty()
-				|| merge.ganttAnnotation() != captured.ganttAnnotation().current())) {
-			// Apply concurrent operations only to an isolated candidate.  The live
-			// Project and its operation state are committed after the archive replace.
+				|| merge.ganttAnnotation() != captured.ganttAnnotation().current())) try (var _ = DocumentAdmission.begin()) {
+			// Apply concurrent operations only to an isolated candidate that is never
+			// accepted.  The live Project and its operation state are committed after the archive replace.
 			Project outputProject = copyOfCapture(captured);
 			boolean structural = merge.replayOperations().stream().anyMatch(op ->
 				!merge.alreadyAppliedOperationIds().contains(op.id())
@@ -854,7 +867,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 						protectPublisherOriginal(target.toPath());
 			if (project.findTransientDocumentState(AggregateWitness.class) != null) {
 				Project verified;
-				try (InputStream input = Files.newInputStream(temporary.toPath())) {
+				try (var _ = DocumentAdmission.begin(); InputStream input = Files.newInputStream(temporary.toPath())) {
 					verified = new MpoFileImporter().loadProject(input);
 				}
 				if (!aggregateRows(project).equals(aggregateRows(verified)) || !aggregateCalendarState(project).equals(aggregateCalendarState(verified)))
@@ -1209,15 +1222,17 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
 		if (operations.stream().allMatch(operation -> alreadyAppliedOperationIds.contains(operation.id()))) return;
 		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
-		Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
-			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml()),
-			captured.entries().get(RESOURCE_EXACT_VALUES_ENTRY)).project();
-		MpoDependencyLags.restore(preflight, captured.entries().get(MpoDependencyLags.ENTRY),
-			captured.entries().get(TASK_IDENTITIES_ENTRY));
-		// Preflight is an internal validation pass.  Keep it independent from
-		// the overridable commit-stage seam so an injected commit failure cannot
-		// accidentally make the archive replacement happen later than intended.
-		applyMergedOperationsOnEdtInternal(preflight, operations, alreadyAppliedOperationIds);
+		try (var _ = DocumentAdmission.begin()) {
+			Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
+				MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml()),
+				captured.entries().get(RESOURCE_EXACT_VALUES_ENTRY)).project();
+			MpoDependencyLags.restore(preflight, captured.entries().get(MpoDependencyLags.ENTRY),
+				captured.entries().get(TASK_IDENTITIES_ENTRY));
+			// Preflight is an internal validation pass.  Keep it independent from
+			// the overridable commit-stage seam so an injected commit failure cannot
+			// accidentally make the archive replacement happen later than intended.
+			applyMergedOperationsOnEdtInternal(preflight, operations, alreadyAppliedOperationIds);
+		}
 	}
 
 	/** Test seam for proving that a failed atomic replacement is non-destructive. */
@@ -1803,30 +1818,37 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		return task.getEffectiveWorkCalendar().add(boundary, 0L, false) == task.getStart();
 	}
 
+	/** The recovery copy is written to a file and never opened, so its admission is not accepted. */
+	private MpoCapture captureRecovery(MpoCapture captured, MpoExtensions externalExtensions) throws IOException {
+		try (var _ = DocumentAdmission.begin()) {
+			Project recoveryProject = copyForRecovery(captured);
+			if (externalExtensions != null && !externalExtensions.entries.isEmpty()) {
+				MpoExtensions recoveryExtensions = recoveryProject.getOrCreateTransientDocumentState(MpoExtensions.class,
+						MpoExtensions::new);
+				for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
+					// The destination retains its own report presets. The conflict
+					// copy must describe the captured local project, not revive the remote slot.
+					if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
+						|| MpoProjectFields.ENTRY.equals(entry.getKey())
+						|| WorkBoardCodec.ENTRY.equals(entry.getKey())
+						|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
+						|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
+					recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
+				}
+			}
+			return captureModel(recoveryProject, MpoSidecarJson.serializeProject(recoveryProject));
+		}
+	}
+
 	private Path persistRecoveryCopy(File target, MpoCapture captured, MpoOperationState local,
 			java.util.List<OperationLog.Operation> mergedOperations, MpoExtensions externalExtensions) throws IOException {
-		Project recoveryProject = copyForRecovery(captured);
-		if (externalExtensions != null && !externalExtensions.entries.isEmpty()) {
-			MpoExtensions recoveryExtensions = recoveryProject.getOrCreateTransientDocumentState(MpoExtensions.class,
-					MpoExtensions::new);
-			for (java.util.Map.Entry<String, byte[]> entry : externalExtensions.entries.entrySet()) {
-				// The destination retains its own report presets. The conflict
-				// copy must describe the captured local project, not revive the remote slot.
-				if (MpoReportPresets.ENTRY.equals(entry.getKey()) || MpoProjectNotes.ENTRY.equals(entry.getKey())
-					|| MpoProjectFields.ENTRY.equals(entry.getKey())
-					|| WorkBoardCodec.ENTRY.equals(entry.getKey())
-					|| MpoNativeOrigin.ENTRY.equals(entry.getKey())
-					|| MpoCivilFinishDay.ENTRY.equals(entry.getKey())) continue;
-				recoveryExtensions.entries.putIfAbsent(entry.getKey(), entry.getValue().clone());
-			}
-		}
 		MpoOperationState recoveryState = local.copy();
 		recoveryState.operations.clear();
 		recoveryState.operations.addAll(mergedOperations);
 		try {
 			recoveryState.json = new OperationLog().writeJsonl(recoveryState.documentId,
 				recoveryState.operations, recoveryState.appliedOperationIds);
-			MpoCapture recoveryCapture = captureModel(recoveryProject, MpoSidecarJson.serializeProject(recoveryProject));
+			MpoCapture recoveryCapture = captureRecovery(captured, externalExtensions);
 			recoveryState.remapTaskIds(MpoSidecarJson.readTaskIdentities(recoveryCapture.entries().get(TASK_IDENTITIES_ENTRY)));
 			File temporary = createTemporaryFile(target);
 			boolean moved = false;
