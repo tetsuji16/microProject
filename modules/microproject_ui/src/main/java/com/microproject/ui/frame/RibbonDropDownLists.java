@@ -234,12 +234,7 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 				manager.setZoomButtons();
 				return;
 			}
-			GanttView ganttView = manager.getActiveGanttView();
-			if (ganttView == null || index < 0 || index >= ganttView.getScaleCount())
-				return;
-			manager.setMeAsLastGraphicManager();
-			ganttView.setScale(index);
-			manager.setZoomButtons();
+			new TimescaleCommands(manager).chooseGanttScale(manager.getActiveGanttView(), index);
 			return;
 		}
 		if (GraphicManager.RIBBON_FONT_NAME_ID.equals(commandId) || GraphicManager.RIBBON_FONT_SIZE_ID.equals(commandId)) {
