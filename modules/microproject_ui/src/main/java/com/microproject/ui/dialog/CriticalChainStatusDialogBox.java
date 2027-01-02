@@ -42,8 +42,6 @@ import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.PhysicalButtonRoute;
 import com.microproject.util.UiServices;
 import java.util.Locale;
-import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.ui.view.CcpmNavigationStrings;
 import com.microproject.ui.view.TaskNavigationIdentity;
 
 /** Read-only CCPM result surface used by the Report and View ribbon commands. */
@@ -140,66 +138,19 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		if (!embeddedNetwork) dispose();
 	}
 
-	/** Shows the tasks behind an opened trend point: one directly, several or renamed ones by choice. */
+	/** Checks that the document can still be navigated, then leaves the choice to {@link CcpmTrendTasks}. */
 	void showTrendTasks(com.microproject.ui.frame.DocumentFrame frame, java.util.Map<Long,String> frozen) {
 		if (frame == null || frame.getProject() != project || !frame.canNavigateCcpm()) {
 			setNavigationFeedback("ccpm.navigation.stale");
 			return;
 		}
-		var choices = new java.util.ArrayList<TaskNavigationIdentity.Lookup>();
-		var unavailable = new java.util.ArrayList<String>();
-		frozen.forEach((id, name) -> {
-			var found = TaskNavigationIdentity.lookUp(project, id, name);
-			if (found.task() != null) choices.add(found);
-			else unavailable.add(CcpmNavigationStrings.text("unavailable." + found.availability(), String.valueOf(id),
-				PrivacyDisplayMode.taskName(project, id, name)));
-		});
-		if (choices.isEmpty()) {
-			showFeedback(String.join(" ", unavailable));
-			return;
-		}
-		var chosen = choices.size() == 1 && unavailable.isEmpty()
-			&& choices.get(0).availability() == TaskNavigationIdentity.Availability.AVAILABLE
-			? choices.get(0) : chooseTask(choices, unavailable);
-		if (chosen == null) return;
-		if (!frame.revealCcpmTask(chosen.task())) {
-			setNavigationFeedback("ccpm.impact.hidden");
-			return;
-		}
-		if (!embeddedNetwork) dispose();
-	}
-
-	private String choiceText(TaskNavigationIdentity.Lookup choice) {
-		String text = "#" + choice.id() + " " + PrivacyDisplayMode.taskName(project, choice.task());
-		return choice.availability() != TaskNavigationIdentity.Availability.RENAMED ? text : text + " — "
-			+ CcpmNavigationStrings.text("choose.renamed", PrivacyDisplayMode.taskName(project, choice.id(), choice.frozenName()));
-	}
-
-	private TaskNavigationIdentity.Lookup chooseTask(java.util.List<TaskNavigationIdentity.Lookup> choices,
-			java.util.List<String> unavailable) {
-		var list = new javax.swing.JList<>(choices.stream().map(this::choiceText).toArray(String[]::new));
-		list.setName("ccpm.trend.choose");
-		list.getAccessibleContext().setAccessibleName(CcpmNavigationStrings.text("choose.message"));
-		list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
-		list.setSelectedIndex(0);
-		list.setVisibleRowCount(Math.min(8, choices.size()));
-		list.addAncestorListener(new javax.swing.event.AncestorListener() {
-			@Override public void ancestorAdded(javax.swing.event.AncestorEvent event) { list.requestFocusInWindow(); }
-			@Override public void ancestorRemoved(javax.swing.event.AncestorEvent event) { }
-			@Override public void ancestorMoved(javax.swing.event.AncestorEvent event) { }
-		});
-		var content = new JPanel(new BorderLayout(0, 4));
-		content.add(new JLabel(CcpmNavigationStrings.text("choose.message")), BorderLayout.NORTH);
-		content.add(new JScrollPane(list), BorderLayout.CENTER);
-		if (!unavailable.isEmpty()) {
-			var reasons = new JPanel(new java.awt.GridLayout(0, 1));
-			for (String reason : unavailable) reasons.add(new JLabel(reason));
-			content.add(reasons, BorderLayout.SOUTH);
-		}
-		int answer = javax.swing.JOptionPane.showConfirmDialog(this, content, CcpmNavigationStrings.text("choose.title"),
-			javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE);
-		return answer == javax.swing.JOptionPane.OK_OPTION && list.getSelectedIndex() >= 0
-			? choices.get(list.getSelectedIndex()) : null;
+		new CcpmTrendTasks(this, project).show(frozen, task -> {
+			if (!frame.revealCcpmTask(task)) {
+				setNavigationFeedback("ccpm.impact.hidden");
+				return;
+			}
+			if (!embeddedNetwork) dispose();
+		}, this::showFeedback);
 	}
 
 	private void showFeedback(String text) {

@@ -154,26 +154,44 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private CcpmSelectionDetails ccpmSelectionDetails;
 	private com.microproject.ui.dialog.CcpmLevelingPanel ccpmComparison;
 	private JPanel navigationBanner;
-	private Component navigationOriginal;
+	private JPanel navigationSpacer;
 
 	/** Document-local navigation banner, independent of the CCPM management preset. */
 	public void showNavigationBanner(Runnable restore) {
 		if (navigationBanner != null) return;
-		navigationOriginal = getLeftComponent();
-		navigationBanner = new JPanel(new BorderLayout());
-		navigationBanner.setMinimumSize(new Dimension(0, 0));
 		javax.swing.JButton close = new javax.swing.JButton(com.microproject.ui.dialog.UsabilityStrings.text("ccpm.navigation.restore"));
 		close.setName("ccpm.navigation.restore");
 		close.addActionListener(event -> restore.run());
-		navigationBanner.add(close, BorderLayout.NORTH);
-		navigationBanner.add(navigationOriginal, BorderLayout.CENTER);
+		int divider = getDividerLocation();
+		navigationBanner = under(close, getLeftComponent());
 		setLeftComponent(navigationBanner);
+		if (getRightComponent() != null) {
+			// An equally high strip keeps every chart row level with its sheet row.
+			javax.swing.JComponent strip = new javax.swing.JPanel() {
+				private static final long serialVersionUID = 1L;
+				@Override public Dimension getPreferredSize() { return new Dimension(0, close.getPreferredSize().height); }
+			};
+			navigationSpacer = under(strip, getRightComponent());
+			setRightComponent(navigationSpacer);
+		}
+		setDividerLocation(divider);
+	}
+	private static JPanel under(Component top, Component content) {
+		JPanel wrapper = new JPanel(new BorderLayout());
+		wrapper.setMinimumSize(new Dimension(0, 0));
+		wrapper.add(top, BorderLayout.NORTH);
+		wrapper.add(content, BorderLayout.CENTER);
+		return wrapper;
 	}
 	public void hideNavigationBanner() {
 		if (navigationBanner == null) return;
-		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationOriginal);
+		int divider = getDividerLocation();
+		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationBanner.getComponent(1));
+		if (navigationSpacer != null && getRightComponent() == navigationSpacer)
+			setRightComponent(navigationSpacer.getComponent(1));
+		setDividerLocation(divider);
 		navigationBanner = null;
-		navigationOriginal = null;
+		navigationSpacer = null;
 	}
 	public Runnable rememberNavigationViewport() {
 		var left = leftScrollPane.getViewport();

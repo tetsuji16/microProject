@@ -128,11 +128,20 @@ class CcpmRelatedJourneyGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()
 				&& sheet.singleSelectedNode() != null && sheet.singleSelectedNode().getImpl() == review),
 				"the bar's task was not revealed");
+			assertRowsLevel(frame, sheet);
+			SwingUtilities.invokeAndWait(() -> frame.getGanttView().setDividerLocation(
+				frame.getGanttView().getDividerLocation() + 80));
+			robot.waitForIdle();
+			assertRowsLevel(frame, sheet);
+			robot.delay(2_000);
+			assertEquals(List.of(), onEdt(CcpmRelatedJourneyGuiAcceptanceTest::emptyToolTips));
 			capture(robot, window.window(), "4-revealed");
 			click(robot, onEdt(() -> bounds(find(window.window(), "ccpm.navigation.restore"))), 1);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.singleSelectedNode() != null
 				&& sheet.singleSelectedNode().getImpl() == tasks.get(tasks.size() - 1)
 				&& viewport.getViewPosition().equals(scrolled)), "selection and scroll position were not restored");
+			robot.waitForIdle();
+			assertRowsLevel(frame, sheet);
 
 			// Several tasks in one bar are chosen from a list, with names still masked.
 			SwingUtilities.invokeAndWait(() -> PrivacyDisplayMode.toggle(project));
@@ -165,6 +174,34 @@ class CcpmRelatedJourneyGuiAcceptanceTest {
 			assertEquals(finish, onEdt(design::getEnd).longValue());
 			assertNotEquals(0, onEdt(sheet::getRowCount).intValue());
 		}
+	}
+
+	/** The selected sheet row and its chart row share one y in the window. */
+	private static void assertRowsLevel(DocumentFrame frame, SpreadSheet sheet) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var gantt = frame.getGanttView().getGantt();
+			int row = sheet.getSelectedRow();
+			int top = 0;
+			for (int above = 0; above < row; above++) top += gantt.getRowHeights().heightOf(above);
+			var window = SwingUtilities.getWindowAncestor(sheet);
+			assertEquals(SwingUtilities.convertPoint(sheet, 0, sheet.getCellRect(row, 0, true).y, window).y,
+				SwingUtilities.convertPoint(gantt, 0, top, window).y, "sheet and chart rows are out of line");
+		});
+	}
+
+	/** Visible tooltips with nothing to say, which look like an empty box. */
+	private static List<String> emptyToolTips() {
+		var found = new java.util.ArrayList<String>();
+		for (Window window : Window.getWindows()) {
+			if (!window.isShowing()) continue;
+			find((Container) window, component -> {
+				if (component instanceof javax.swing.JToolTip tip && tip.isShowing()) {
+					if (tip.getTipText() == null || tip.getTipText().isBlank()) found.add(window.getClass().getName());
+				}
+				return false;
+			});
+		}
+		return found;
 	}
 
 	/** Waits for the buffer dialog, opens a plan view and selects one of its rows. */
