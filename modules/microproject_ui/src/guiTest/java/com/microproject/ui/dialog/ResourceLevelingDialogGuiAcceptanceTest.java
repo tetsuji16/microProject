@@ -82,6 +82,46 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		});
 	}
 
+	/** Secondary regression in the existing dialog-input journey, not a new input mechanism. */
+	@org.junit.jupiter.api.Tag("gui-journey")
+	@Test
+	void staleCcpmApplyShowsRepreviewGuidanceThenAcceptsTheFreshPlan() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Project project = newConflictProject();
+		SwingUtilities.invokeAndWait(() -> ((ResourceImpl)resourceNamed(project, "Shared resource"))
+			.setBookingTypeKind(BookingType.Kind.COMMITTED));
+		var dialog = openDialog(project, null, true);
+		var apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+		var preview = findButton(dialog, UsabilityStrings.text("leveling.preview"));
+		var service = new com.microproject.schedule.ccpm.CriticalChainService();
+		var before = taskStarts(project);
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(apply.isEnabled());
+			((com.microproject.model.assignment.Assignment)taskNamed(project, "Conflict B")
+				.getAssignments().iterator().next()).forceUnits(0.5D);
+		});
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> {
+			org.junit.jupiter.api.Assertions.assertFalse(apply.isEnabled());
+			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.previewRequired")));
+			assertNull(service.findBaseline(project));
+			assertEquals(before, taskStarts(project));
+		});
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> assertTrue(apply.isEnabled()));
+		click(robot, apply);
+		SwingUtilities.invokeAndWait(() -> assertNotNull(service.findBaseline(project)));
+		SwingUtilities.invokeAndWait(() -> project.setReadOnly(true));
+		click(robot, preview);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(preview.isEnabled());
+			org.junit.jupiter.api.Assertions.assertFalse(apply.isEnabled());
+			org.junit.jupiter.api.Assertions.assertFalse(findButton(dialog, UsabilityStrings.text("leveling.clear")).isEnabled());
+			assertNotNull(findText(dialog.getContentPane(), UsabilityStrings.text("ccpm.planReadOnly")));
+		});
+	}
+
 	@Test
 	void typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
@@ -1009,14 +1049,8 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 	}
 
 	private static void runOnEdt(Runnable operation) {
-		try {
-			SwingUtilities.invokeAndWait(operation);
-		} catch (InterruptedException exception) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("Interrupted while reading project state on the EDT", exception);
-		} catch (java.lang.reflect.InvocationTargetException exception) {
-			throw new IllegalStateException("Project state inspection failed on the EDT", exception.getCause());
-		}
+		// Route snapshots are taken both by the Robot thread and inside a compound EDT assertion.
+		SwingUiDispatcher.runAndWait(operation);
 	}
 
 	private static ResourceLevelingDialogBox openDialog(Project project) throws Exception {

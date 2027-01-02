@@ -1045,6 +1045,11 @@ public class DefaultNodeModel implements NodeModel {
 
 	private void setFieldValueWithinBoundary(Field field, Node node, Object eventSource, Object value, FieldContext context,
 			int actionType, boolean topLevelEntry) throws FieldParseException {
+		// A user-authored date must be representable; history replay restores a previously
+		// stored value and is not a new request to enter that date at the edited schedule.
+		if (isUndo(actionType) && isEvent(actionType) && node != null && node.getImpl() instanceof Assignment
+				&& "Field.actualStart".equals(field.getId()))
+			field.validateValue(node.getImpl(), value, context);
 		ResourceImpl resource = node != null && node.getImpl() instanceof ResourceImpl direct ? direct : null;
 		// A legacy rate repair in a dated cost table must publish to the owning resource,
 		// not whichever resource or document is currently selected.
