@@ -22,6 +22,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.model.assignment.AssignmentService;
@@ -191,6 +192,53 @@ class ResourceLevelingDialogBoxTest {
 				ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
 			assertEquals("\u2014", model.getValueAt(0, 0));
 			assertEquals("\u2014", model.getValueAt(0, 1));
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = ';', quoteCharacter = '"', value = { "en-US;false;The task's constraint fixes its dates, so it is not moved.",
+		"en-US;true;The task is manually scheduled, so it is not moved.",
+		"ja-JP;false;制約で日付が固定されているため、タスクを動かしません。",
+		"ja-JP;true;手動スケジュールのため、タスクを動かしません。" })
+	@ResourceLock(Resources.LOCALE)
+	void fixedTasksThatOverloadAResourceAreListedWithTheReason(String tag, boolean manual, String reason) throws Exception {
+		try (var ignored = LocaleOracleFixture.use(tag)) {
+			var project = sharedResourceProject(8L * 3_600_000L);
+			for (var task : project.getTaskList()) {
+				if (manual) task.setManuallyScheduled(true);
+				else ((NormalTask) task).setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.MSO, project.getStart());
+			}
+			project.recalculate();
+			var session = new ResourceLevelingDialogBox.ApplySession(project, new CriticalChainService());
+			var plan = session.preview(null, settings(false)).levelingPlan();
+			assertFalse(plan.hasChanges());
+			var panel = new ResourceLevelingDialogBox.UnresolvedPanel(project);
+			panel.setPlan(plan);
+			assertTrue(panel.isVisible());
+			assertEquals(2, panel.model.getRowCount());
+			for (int row = 0; row < 2; row++) {
+				assertEquals("Shared", panel.model.getValueAt(row, 0));
+				assertEquals(row == 0 ? "First" : "Second", panel.model.getValueAt(row, 1));
+				assertEquals(reason, panel.model.getValueAt(row, 2));
+			}
+		}
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ResourceLevelingService.ConflictReason.class, names = { "FIXED_BY_CONSTRAINT", "MANUALLY_SCHEDULED" })
+	void everyUsabilityBundleExplainsFixedTasks(ResourceLevelingService.ConflictReason reason) throws Exception {
+		var folder = java.nio.file.Path.of(ResourceLevelingDialogBox.class.getResource("usability.properties").toURI()).getParent();
+		try (var files = java.nio.file.Files.newDirectoryStream(folder, "usability*.properties")) {
+			int bundles = 0;
+			for (var file : files) {
+				var bundle = new java.util.Properties();
+				try (var reader = java.nio.file.Files.newBufferedReader(file)) {
+					bundle.load(reader);
+				}
+				assertLabel(bundle, "leveling.conflict.", reason, file.getFileName().toString());
+				bundles++;
+			}
+			assertTrue(bundles > 2);
 		}
 	}
 
