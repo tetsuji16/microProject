@@ -52,9 +52,8 @@ import com.microproject.persistence.data.DataObject;
 import com.microproject.options.EditOption;
 import com.microproject.undo.FieldEdit;
 import com.microproject.undo.TaskConstraintEdit;
+import com.microproject.model.resource.ResourceCalendarCommand;
 import com.microproject.model.resource.ResourceImpl;
-import com.microproject.node.Node;
-import com.microproject.node.model.NodeModel;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
@@ -252,15 +251,19 @@ public class FieldVerifier extends InputVerifier {
 			return true;
 		}
 		exception = null;
-		List<FieldState> priorStates = captureFieldStates();
+		// The command of a resource's calendar takes a failed edit back itself, with the calendar that the resource had.
+		List<FieldState> priorStates = choosesResourceCalendar() ? List.of() : captureFieldStates();
 		com.microproject.model.task.Project owner = owningProject();
 		long priorRevision = owner == null ? 0L : owner.getMutationState().revision();
 		try {
 			if (field.hasOptions())  {
 				if (newValue == null)
 					newValue = Select.EMPTY;
-				if (choosesResourceCalendar() && writeThroughResourceSheet((ResourceImpl) objectRef.getObject(), newValue)) {
-					setValue(newValue);
+				if (choosesResourceCalendar()) {
+					ResourceImpl resource = (ResourceImpl) objectRef.getObject();
+					ResourceCalendarCommand.choose(resource, field, newValue, source, context);
+					// The update can already have shown another resource, whose value this is not.
+					if (objectRef.getObject() == resource) setValue(newValue);
 					return true;
 				}
 				Object oldValue = field.getValue(objectRef, context);
@@ -356,15 +359,6 @@ public class FieldVerifier extends InputVerifier {
 			return true;
 		}
 		setValue(newValue); // set to new value for next time
-		return true;
-	}
-
-	/** Uses the command of the resource sheet, which settles all documents of the pool and records the step itself (#4117). */
-	private boolean writeThroughResourceSheet(ResourceImpl resource, Object chosen) throws FieldParseException {
-		NodeModel rows = resource.getResourcePool() == null ? null : resource.getResourcePool().getResourceOutline();
-		Node row = rows == null ? null : rows.search(resource);
-		if (row == null) return false;
-		rows.setFieldValue(field, row, source, chosen, context, NodeModel.NORMAL);
 		return true;
 	}
 
