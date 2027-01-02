@@ -1,0 +1,35 @@
+name: Defined-glyph PDF fixture diagnostic
+on:
+  push:
+    branches: ['qa/4257-defined-glyph-windows-8164dfbc']
+permissions:
+  contents: read
+jobs:
+  defined-glyph:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8164dfbc518bece365a9faf86222b5b3fcdf4747
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '8164dfbc518bece365a9faf86222b5b3fcdf4747') { throw 'Unexpected product SHA' }
+          .\gradlew.bat --no-daemon --max-workers=2 :microproject_ui:test --tests '*ReportPdfExportSafetyTest.assignedUnicodeWithoutAnAvailablePhysicalGlyphRefusesPdfUsingTheSameWorkingCatalogue' -PtestTimeZone=UTC
+          $result = $LASTEXITCODE
+          $report = 'modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.export.ReportPdfExportSafetyTest.xml'
+          if (Test-Path $report) { Get-Content -Raw $report }
+          else { throw 'Missing targeted JUnit report' }
+          exit $result
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: defined-glyph-targeted-windows
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.export.ReportPdfExportSafetyTest.xml
