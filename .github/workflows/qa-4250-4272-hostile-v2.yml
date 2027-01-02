@@ -1,0 +1,75 @@
+name: QA only hostile restoration boundary V2
+on:
+  push:
+    branches: ['qa/4250-4272-hostile-v2-ad3e51a9']
+    paths: ['.github/workflows/qa-4250-4272-hostile-v2.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'ad3e51a905178a5080664a8709114fdebf21551c'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: V1 source plus only new V2 tests, expect 9 red and 1 control
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout --detach '1c351f6f46df03b71da1ed20144aadec1d44f821'
+          git checkout 'ad3e51a905178a5080664a8709114fdebf21551c' -- modules/microproject_core/src/test/java/com/microproject/model/task/FatalRestoreFailureTest.java modules/microproject_core/src/test/java/com/microproject/model/resource/SharedResourcePoolServiceTest.java modules/microproject_core/src/test/java/com/microproject/transaction/ModelTransactionTest.java
+          git diff --cached --check
+          git diff --cached --stat
+          git write-tree
+          status=0
+          bash gradlew :microproject_core:test --tests '*FatalRestoreFailureTest.nestedStagedTransactionDoesNotCommitAfterOrdinaryRestoreFailure' --tests '*ModelTransactionTest.fatalRestoreLatchBeforeApplyStopsAllLaterSteps' --tests '*SharedResourcePoolServiceTest.previousResolutionIsProtectedWhenLaterShareHasFatalRestore' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain > /tmp/red.log 2>&1 || status=$?
+          tail -n 70 /tmp/red.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          expected={'ModelTransactionTest':(6,6),'FatalRestoreFailureTest':(2,2),'SharedResourcePoolServiceTest':(2,1)}
+          actual={}
+          for p in pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*.xml'):
+              root=ET.parse(p).getroot(); name=root.attrib['name'].split('.')[-1]
+              actual[name]=(int(root.attrib['tests']),int(root.attrib['failures']))
+              assert int(root.attrib.get('errors',0))==0 and int(root.attrib.get('skipped',0))==0
+              print(name,actual[name])
+              for testcase in root.findall('testcase'):
+                  for failure in testcase.findall('failure'): print('FAIL',testcase.attrib['name'],failure.attrib.get('message'))
+          assert actual==expected,(actual,expected)
+          assert int(os.environ['QA_EXIT'])!=0
+          PY
+      - name: Exact V2 complete owner contract suite
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git reset --hard 'ad3e51a905178a5080664a8709114fdebf21551c'
+          test "$(git rev-parse HEAD)" = 'ad3e51a905178a5080664a8709114fdebf21551c'
+          git rev-parse HEAD^{tree}
+          status=0
+          bash gradlew :microproject_core:test --tests '*FatalRestoreFailureTest' --tests '*ModelTransactionTest' --tests '*SharedResourcePoolServiceTest' --tests '*CommandRollbackTest' --tests '*CommandAnnouncementIsolationTest' --tests '*ResourceLevelingServiceTest' --tests '*UpdateProjectRequestTest' :microproject_ui:test --tests '*TaskFormatPainterServiceTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/green.log 2>&1 || status=$?
+          tail -n 60 /tmp/green.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          expected={'FatalRestoreFailureTest':34,'ModelTransactionTest':19,'SharedResourcePoolServiceTest':33,'CommandRollbackTest':70,'CommandAnnouncementIsolationTest':5,'ResourceLevelingServiceTest':89,'UpdateProjectRequestTest':15,'TaskFormatPainterServiceTest':9}
+          counts={}
+          for path in list(pathlib.Path('modules/microproject_core/build/test-results/test').glob('TEST-*.xml'))+list(pathlib.Path('modules/microproject_ui/build/test-results/test').glob('TEST-*.xml')):
+              root=ET.parse(path).getroot(); name=root.attrib['name'].split('.')[-1]
+              counts[name]=int(root.attrib['tests'])
+              print(name, {k:int(root.attrib.get(k,0)) for k in ['tests','failures','errors','skipped']})
+              for testcase in root.findall('testcase'):
+                  for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                      print('FAIL',name,testcase.attrib['name'],fail.attrib.get('message'), (fail.text or '')[:1300])
+              assert all(int(root.attrib.get(k,0))==0 for k in ('failures','errors','skipped')),name
+          assert counts==expected,(counts,expected)
+          assert int(os.environ['QA_EXIT'])==0
+          PY
