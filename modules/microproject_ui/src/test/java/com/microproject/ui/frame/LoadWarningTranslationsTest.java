@@ -19,7 +19,7 @@ import java.util.PropertyResourceBundle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class LoadWarningTranslationsTest {
 	private static PropertyResourceBundle read(String suffix) throws IOException {
@@ -39,8 +39,7 @@ class LoadWarningTranslationsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja",
-		"kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh_TW" })
+	@MethodSource("com.microproject.i18n.ClientTranslationCheck#languages")
 	void warningTextAndArgumentsArePresent(String language) throws IOException {
 		var base = read("");
 		var bundle = read("_" + language);

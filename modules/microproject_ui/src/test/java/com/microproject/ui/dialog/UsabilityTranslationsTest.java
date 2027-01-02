@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.microproject.ui.i18n.UsabilityText;
 
@@ -51,8 +51,7 @@ class UsabilityTranslationsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja",
-		"kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh_TW" })
+	@MethodSource("com.microproject.i18n.ClientTranslationCheck#languages")
 	void everyMessageHasTextAndPreservesArguments(String language) throws IOException {
 		var base = read("");
 		var bundle = read("_" + language);
