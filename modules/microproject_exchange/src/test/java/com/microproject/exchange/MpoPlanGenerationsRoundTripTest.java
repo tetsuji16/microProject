@@ -149,10 +149,25 @@ class MpoPlanGenerationsRoundTripTest {
 		ccpm.settings(source).setEnabled(true);
 		ccpm.apply(source, null);
 
+		NormalTask done = named(source, "First");
+		long actualStart = done.getStart();
+		long actualFinish = done.getEnd();
+		done.setActualStart(actualStart);
+		done.setActualFinish(actualFinish);
+		source.recalculate();
+		assertEquals(actualStart, done.getActualStart());
+		assertEquals(actualFinish, done.getActualFinish());
+		var beforeSave = ccpm.analysis(source);
+		assertEquals(List.of(done.getUniqueId(), named(source, "Second").getUniqueId(), named(source, "Third").getUniqueId()), beforeSave.criticalTaskIds());
+		assertEquals(Map.of(named(source, "Second").getUniqueId(), List.of(done.getUniqueId())), beforeSave.resourcePredecessors());
+		assertEquals(24L * HOUR, beforeSave.projectBuffer().plannedMillis());
+		assertEquals(0L, beforeSave.projectBuffer().consumedMillis());
 		Path file = directory.resolve("applied-chain.mpo");
 		save(source, file);
 		Project loaded = open(file);
 		var analysis = new CriticalChainService().analysis(loaded);
+		assertEquals(actualStart, named(loaded, "First").getActualStart(), "actual start after reopening");
+		assertEquals(actualFinish, named(loaded, "First").getActualFinish(), "actual finish after reopening");
 		long first = named(loaded, "First").getUniqueId();
 		long second = named(loaded, "Second").getUniqueId();
 		assertEquals(List.of(first, second, named(loaded, "Third").getUniqueId()), analysis.criticalTaskIds());
