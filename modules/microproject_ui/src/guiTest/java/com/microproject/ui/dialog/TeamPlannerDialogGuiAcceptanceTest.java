@@ -183,7 +183,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 	/** The side panes carry the words of the ribbon check boxes that show them, never a bundle key (#4228). */
 	@ParameterizedTest
 	@CsvSource({"en-US,Unassigned Tasks,Unscheduled Tasks", "ja-JP,未割り当てのタスク,スケジュール未設定のタスク",
-		"de-DE,Nicht zugeordnete Vorgänge,Nicht geplante Vorgänge"})
+		"de-DE,Nicht zugeordnete Vorgänge,Nicht geplante Vorgänge",
+		"el-GR,Μη ανατεθειμένες εργασίες,Μη προγραμματισμένες εργασίες"})
 	void sidePaneTitlesFollowTheDisplayLanguage(String language, String unassigned, String unscheduled) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		Locale original = Locale.getDefault(), display = Locale.getDefault(Locale.Category.DISPLAY),
