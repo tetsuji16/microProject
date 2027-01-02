@@ -1,4 +1,4 @@
-name: QA 3975 isolated PDF shaping research
+name: QA 3975 composite font and bidi research
 on:
   push:
     branches: [qa/3975-complex-script-probe-linux]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 026f323a7362739ba0fe96ca68c1523c7b7247e0
+          ref: f0b40d09ebcb8906c97939450335a37f5ddfeca9
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -21,19 +21,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "026f323a7362739ba0fe96ca68c1523c7b7247e0"
+          test "$(git rev-parse HEAD)" = "f0b40d09ebcb8906c97939450335a37f5ddfeca9"
           mkdir -p "$RUNNER_TEMP/3975-deps" "$RUNNER_TEMP/3975-classes" "$RUNNER_TEMP/3975-receipts"
           cd "$RUNNER_TEMP/3975-deps"
           curl --fail --retry 3 --location --silent --show-error -o openpdf-4.0.1.jar https://repo.maven.apache.org/maven2/com/github/librepdf/openpdf/4.0.1/openpdf-4.0.1.jar
           echo 'f05589afdc290ca162c6ecb0c57d6a348914e62c26967c6e05b77ad3695418c4  openpdf-4.0.1.jar' | sha256sum -c -
           base='https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac'
-          for font in NotoSansArabic NotoSansDevanagari NotoSansThai; do
+          for font in NotoSansArabic NotoSansDevanagari NotoSansThai NotoSans; do
             curl --fail --retry 3 --location --silent --show-error -o "$font-Regular.ttf" "$base/hinted/ttf/$font/$font-Regular.ttf"
           done
           curl --fail --location --silent --show-error -o OFL.txt "$base/LICENSE"
           test "$(git hash-object --no-filters NotoSansArabic-Regular.ttf)" = ce21d4f5ac8765b51b9eedb1bb5c0069ee8115a4
           test "$(git hash-object --no-filters NotoSansDevanagari-Regular.ttf)" = d9167f632b699b82eb81e0e0ad1ddb89bcdbd6c3
           test "$(git hash-object --no-filters NotoSansThai-Regular.ttf)" = 47c3fa8d536c10c2fd170e0cfe215fbbf0815e08
+          test "$(git hash-object --no-filters NotoSans-Regular.ttf)" = d55220958aa51eeeb85048d746eabe43d2cd9f14
           test "$(git hash-object --no-filters OFL.txt)" = c82d72e422e2d08c5ab439b6bac7c2177ea0c565
           cp OFL.txt "$RUNNER_TEMP/3975-receipts/"
           sha256sum openpdf-4.0.1.jar *-Regular.ttf OFL.txt | tee "$RUNNER_TEMP/3975-receipts/input-sha256.txt"
@@ -53,7 +54,7 @@ jobs:
           cp "$RUNNER_TEMP/3975-deps/OFL.txt" "$RUNNER_TEMP/3975-receipts/"
           deps="$RUNNER_TEMP/3975-deps"
           javac -encoding UTF-8 -cp "$deps/openpdf-4.0.1.jar" -d "$RUNNER_TEMP/3975-classes" research/3975/ComplexScriptProbe.java
-          java -Djava.awt.headless=true -cp "$RUNNER_TEMP/3975-classes:$deps/openpdf-4.0.1.jar" ComplexScriptProbe "$RUNNER_TEMP/3975-results" "$deps/NotoSansArabic-Regular.ttf" "$deps/NotoSansDevanagari-Regular.ttf" "$deps/NotoSansThai-Regular.ttf" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/generator.log"
+          java -Djava.awt.headless=true -cp "$RUNNER_TEMP/3975-classes:$deps/openpdf-4.0.1.jar" ComplexScriptProbe "$RUNNER_TEMP/3975-results" "$deps/NotoSansArabic-Regular.ttf" "$deps/NotoSansDevanagari-Regular.ttf" "$deps/NotoSansThai-Regular.ttf" "$deps/NotoSans-Regular.ttf" 2>&1 | tee "$RUNNER_TEMP/3975-receipts/generator.log"
       - name: Independent render and extraction (failure is evidence, not pass)
         shell: bash
         run: |
@@ -63,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-3975-complex-script-research
+          name: qa-3975-composite-script-research
           path: |
             ${{ runner.temp }}/3975-results
             ${{ runner.temp }}/3975-receipts
