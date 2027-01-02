@@ -139,6 +139,35 @@ class RibbonMeasuredPriorityCompactionTest {
 						}
 					}
 				}
+				// Repeated contextual visibility and theme changes are not new dimensions
+				// of the same stable reservation. All previously visible bodies must
+				// retain exactly one registry ownership after an identical layout pass.
+				var stableCommandCounts = registeredCounts(factory);
+				for (boolean dark : new boolean[] { true, false }) {
+					int beforeHide = document.getY();
+					ribbon.setVisibleContextualTabs(java.util.List.of());
+					resize(desktop, UIScale.scale(1584));
+					assertEquals(beforeHide, document.getY(), "hiding contextual tabs must not shift the document");
+					if (dark) com.formdev.flatlaf.FlatDarkLaf.setup();
+					else FlatLightLaf.setup();
+					oldFonts.keySet().forEach(key -> UIManager.put(key, font));
+					SwingUtilities.updateComponentTreeUI(desktop);
+					ribbon.setVisibleContextualTabs(MenuDefinitionSupport.ribbonTaskIds());
+					assertTrue(ribbon.selectTab("TaskRibbonTask"));
+					resize(desktop, UIScale.scale(960));
+					resize(desktop, UIScale.scale(1584));
+					int themeHeight = document.getY();
+					for (String tab : MenuDefinitionSupport.ribbonTaskIds()) {
+						if ("FileRibbonTask".equals(tab)) continue;
+						assertTrue(ribbon.selectTab(tab));
+						resize(desktop, UIScale.scale(1584));
+						assertEquals(themeHeight, document.getY(), "theme/context switch moved document on " + tab);
+					}
+					if (!dark) {
+						assertEquals(initialHeight, themeHeight, "restoring theme must not accumulate height");
+						assertEquals(stableCommandCounts, registeredCounts(factory), "restored geometry must not accumulate command controls");
+					}
+				}
 				// A typography change must invalidate already built inactive tab bodies.
 				for (int size : new int[] {18, 13}) {
 					var changedFont = new javax.swing.plaf.FontUIResource(family, java.awt.Font.PLAIN, size);
@@ -217,6 +246,16 @@ class RibbonMeasuredPriorityCompactionTest {
 		} catch (ReflectiveOperationException failure) {
 			throw new AssertionError("read actual ribbon control targets", failure);
 		}
+	}
+
+	/** Count actual registered objects rather than the deduplicated reachability set. */
+	private static Map<String, Integer> registeredCounts(SwingRibbonFactory factory) {
+		var result = new TreeMap<String, Integer>();
+		for (var tab : factory.createModel(MenuManager.STANDARD_RIBBON).getTabs())
+			for (var band : tab.getBands())
+				for (var spec : band.getButtons())
+					result.put(spec.getId(), factory.getRibbonControlsFromId(spec.getId()).size());
+		return result;
 	}
 
 	private static void resize(JPanel host, int width) {

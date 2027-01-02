@@ -168,7 +168,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private final Map<String, Integer> bandHeights;
 	private record HeightGeometry(java.awt.Font commandFont, java.awt.Font captionFont,
 		int surfaceHeight, int largeHeight, int inlineHeight, int titleHeight, int buttonInset,
-		int horizontalInset, java.awt.geom.AffineTransform deviceTransform) {}
+		int horizontalInset, javax.swing.LookAndFeel lookAndFeel,
+		java.awt.geom.AffineTransform deviceTransform) {}
 	private HeightGeometry measuredHeightGeometry;
 	private int standardBodyHeight;
 	private final List<Consumer<RibbonDisplayMode>> displayModeListeners = new ArrayList<>();
@@ -2383,7 +2384,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		var configuration = getGraphicsConfiguration();
 		return new HeightGeometry(theme.buttonFont(), theme.bandTitleFont(),
 			theme.surfaceHeight(), theme.largeButtonHeight(), theme.inlineButtonHeight(), theme.bandTitleHeight(),
-			theme.buttonVerticalInset(), theme.horizontalInset(),
+			theme.buttonVerticalInset(), theme.horizontalInset(), javax.swing.UIManager.getLookAndFeel(),
 			configuration == null ? null : configuration.getDefaultTransform());
 	}
 
@@ -2391,7 +2392,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		HeightGeometry geometry = currentHeightGeometry();
 		if (!geometry.equals(measuredHeightGeometry)) {
 			// Width selects a presentation, but every possible standard presentation
-			// shares the same height envelope. Font and monitor changes invalidate it.
+			// shares the same height envelope. Font, theme and monitor changes invalidate it.
+			// Model and bundles are immutable for this panel: customization and locale
+			// changes create a new panel. Include all contextual tabs intentionally so
+			// showing or hiding one does not shift the document area.
 			bandHeights.clear();
 			measuredHeightGeometry = geometry;
 			standardBodyHeight = Math.max(theme.surfaceHeight(), bandFactory.reservedStandardBandHeight(model.getTabs()) + 6)
