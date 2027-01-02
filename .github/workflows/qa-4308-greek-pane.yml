@@ -1,0 +1,74 @@
+name: QA 4308 exact Greek ribbon label
+on:
+  push:
+    branches: [qa/4308-greek-pane-exact]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 804995898fa11e3509c25d8c816169e8d096518f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact candidate and shipped translation contract
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '804995898fa11e3509c25d8c816169e8d096518f') { throw 'wrong product SHA' }
+          git diff --check 85e742b94629774cab49072af23edd728150002c HEAD
+          java -cp modules/microproject_core/src/main/resources modules/microproject_core/src/test/java/com/microproject/i18n/ClientTranslationCheck.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Resolve and build
+        shell: pwsh
+        run: |
+          python scripts/resolve_dependencies.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exact candidate physical GUI and same-test baseline
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $filter = 'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.sidePaneTitlesFollowTheDisplayLanguage'
+          $xmlDir = 'modules/microproject_ui/build/test-results/guiTest'
+          $evidence = Join-Path $env:RUNNER_TEMP 'greek-4308'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          function Read-Results($phase) {
+            $cases = @(Get-ChildItem $xmlDir -Filter 'TEST-*.xml' | ForEach-Object { ([xml](Get-Content $_.FullName -Raw)).testsuite.testcase } | Where-Object { $_.name -like '*sidePaneTitlesFollowTheDisplayLanguage*' })
+            $bad = @($cases | Where-Object { $_.failure -or $_.error })
+            $skips = @($cases | Where-Object { $_.skipped })
+            foreach ($case in $cases) { Write-Host "$phase CASE $($case.name) FAILED=$([bool]($case.failure -or $case.error)) SKIP=$([bool]$case.skipped)" }
+            foreach ($case in $bad) { Write-Host "$phase FAILURE $($case.failure.message)" }
+            if ($cases.Count -ne 4 -or $skips.Count -ne 0) { throw "$phase expected four executed cases" }
+            Copy-Item $xmlDir (Join-Path $evidence $phase) -Recurse
+            return $bad
+          }
+          pwsh -NoProfile -File .github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter $filter -Locale ja -Scale 1.0
+          if ($LASTEXITCODE -ne 0) { throw 'candidate GUI failed' }
+          $candidateBad = @(Read-Results 'candidate')
+          if ($candidateBad.Count -ne 0) { throw 'candidate has failed cases' }
+          $artifact = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          if (Test-Path $artifact) { Copy-Item $artifact (Join-Path $evidence 'candidate-gui') -Recurse }
+          git checkout 85e742b94629774cab49072af23edd728150002c -- modules/microproject_ui/src/main/resources/com/microproject/ui/menu/menu_el.properties
+          if ($LASTEXITCODE -ne 0) { throw 'restore old resource failed' }
+          Remove-Item -Recurse -Force $xmlDir
+          pwsh -NoProfile -File .github/scripts/run-gui-acceptance.ps1 -Suite full -TestFilter $filter -Locale ja -Scale 1.0
+          $baselineExit = $LASTEXITCODE
+          $baselineBad = @(Read-Results 'baseline')
+          if ($baselineExit -eq 0 -or $baselineBad.Count -ne 1 -or $baselineBad[0].name -notmatch 'el-GR' -or $baselineBad[0].failure.message -notmatch 'ανατεταγμένες') { throw 'baseline must fail the Greek mismatch only' }
+          Write-Host 'Exact candidate 4/4; unchanged baseline wording exactly one expected Greek RED.'
+      - name: Upload exact proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: greek-4308-proof
+          path: ${{ runner.temp }}/greek-4308
+          if-no-files-found: warn
