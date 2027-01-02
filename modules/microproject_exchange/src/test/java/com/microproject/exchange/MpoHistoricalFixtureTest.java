@@ -62,13 +62,50 @@ class MpoHistoricalFixtureTest {
 			throws Exception {
 		Path fixture = Path.of("modules", "microproject_exchange", "testdata", "mpo", filename);
 		if (!Files.isRegularFile(fixture)) fixture = Path.of("testdata", "mpo", filename);
-		Project imported = load(Files.readAllBytes(fixture));
+		byte[] originalBytes = Files.readAllBytes(fixture);
+		Project imported = load(originalBytes);
 		literalResourceRows(imported, sameName, expected);
+		var literalCounts = switch (filename) {
+			case FIXED_FIXTURE -> Map.of(1L, 0);
+			case FIXTURE -> Map.of(1L, 8, 3L, 0);
+			case V024_FIXTURE -> Map.<Long, Integer>of();
+			default -> throw new AssertionError("unknown historical fixture " + filename);
+		};
+		var before = historicalRowAssignments(imported, sameName);
+		var actualCounts = new LinkedHashMap<Long, Integer>();
+		before.forEach((uid, assignments) -> actualCounts.put(uid, assignments.size()));
+		assertEquals(literalCounts, actualCounts, "each ambiguous row must keep its own assignments");
 		ByteArrayOutputStream saved = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(imported, saved));
 		Project reopened = load(saved.toByteArray());
 		literalResourceRows(reopened, sameName, expected);
+		assertEquals(before, historicalRowAssignments(imported, sameName), "save must not mutate the source row graph");
+		assertEquals(before, historicalRowAssignments(reopened, sameName), "each real resource UID retains its assignment UID, task UID and work");
 		assertEquals(resourceNames(imported), resourceNames(reopened));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(originalBytes, Files.readAllBytes(fixture));
+	}
+
+	private record HistoricalAssignment(long uid, long taskUid, long work) { }
+
+	private static Map<Long, List<HistoricalAssignment>> historicalRowAssignments(Project project, String name) {
+		var rows = new LinkedHashMap<Long, List<HistoricalAssignment>>();
+		for (var resource : project.getResourcePool().getResourceList()) {
+			if (!name.equals(resource.getName())) continue;
+			var assignments = new java.util.ArrayList<HistoricalAssignment>();
+			for (Object value : resource.getAssignments()) {
+				Assignment assignment = (Assignment) value;
+				assertSame(resource, assignment.getResource(), "resource inverse reference");
+				assertSame(project, assignment.getTask().getOwningProject(), "assignment belongs to this open/reopened document");
+				assertTrue(assignment.getTask().getAssignments().stream().anyMatch(other -> other == assignment),
+					"task's assignment list points to the same instance");
+				assignments.add(new HistoricalAssignment(assignment.getUniqueId(), assignment.getTask().getUniqueId(),
+					assignment.getWork(null)));
+			}
+			assignments.sort(java.util.Comparator.comparingLong(HistoricalAssignment::uid)
+				.thenComparingLong(HistoricalAssignment::taskUid).thenComparingLong(HistoricalAssignment::work));
+			assertEquals(null, rows.put(resource.getUniqueId(), List.copyOf(assignments)), "distinct resource UID");
+		}
+		return rows;
 	}
 
 	private static void literalResourceRows(Project project, String name, int expected) {
