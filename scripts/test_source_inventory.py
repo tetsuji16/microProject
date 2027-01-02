@@ -53,21 +53,42 @@ def jqwik_names(searchable: str, package_annotations: set[str] | frozenset[str] 
     """Return the simple annotation names that mean jqwik's own in this file."""
     return {
         name for name in ("Property", "Example")
-        if not re.search(rf"@\s*interface\s+{name}\b", searchable)
-        and (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
+        if (re.search(rf"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*{name}\s*;", searchable)
              or name not in package_annotations
              and re.search(r"\bimport\s+net\s*\.\s*jqwik\s*\.\s*api\s*\.\s*\*\s*;", searchable)
              and not re.search(rf"\bimport\s+[\w.\s]+\.\s*{name}\s*;", searchable))
     }
 
 
+
+def local_annotation_scopes(searchable: str) -> dict[str, list[tuple[int, int]]]:
+    """An annotation member shadows imports throughout its containing type body, including nested bodies."""
+    scopes: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    tokens = re.compile(r"[{}]|@\s*interface\s+(Property|Example)\b")
+    stack: list[tuple[int, set[str]]] = []
+    for token in tokens.finditer(searchable):
+        if token[0] == "{":
+            stack.append((token.start(), set()))
+        elif token[0] == "}":
+            if stack:
+                start, names = stack.pop()
+                for name in names:
+                    scopes[name].append((start, token.end()))
+        elif stack:
+            stack[-1][1].add(token[1])
+        else:
+            scopes[token[1]].append((0, len(searchable)))
+    return scopes
+
 def test_annotations(searchable: str, package_annotations: set[str] | frozenset[str] = frozenset()) -> list[re.Match[str]]:
     """Return the Jupiter and jqwik test annotations in source order."""
     names = jqwik_names(searchable, package_annotations)
+    local_scopes = local_annotation_scopes(searchable) if names else {}
     return sorted(
         [*TEST_ANNOTATION.finditer(searchable),
          *(match for match in JQWIK_ANNOTATION.finditer(searchable)
-           if match["package"] or match["name"] in names)],
+           if match["package"] or (match["name"] in names and not any(
+               start <= match.start() < end for start, end in local_scopes.get(match["name"], ()))))],
         key=re.Match.start,
     )
 

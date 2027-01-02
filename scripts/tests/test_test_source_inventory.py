@@ -168,6 +168,22 @@ class TestSourceInventoryTest(unittest.TestCase):
 					self.assertEqual(len(expected), rows[name]["junit_annotations"])
 					self.assertEqual("test" if expected else "support", rows[name]["classification"])
 
+	def test_jqwik_nested_annotation_shadows_only_its_enclosing_type(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/p"
+			source.mkdir(parents=True)
+			(source / "Scopes.java").write_text(
+				"package p; import net.jqwik.api.Property; "
+				"class Real { @Property void real() {} } "
+				"class Other { @interface Property {} @Property void custom() {} "
+				"class Inner { @Property void inheritedCustom() {} "
+				"@net.jqwik.api.Property void explicitQualified() {} } } "
+				"class Later { @Property void later() {} }", encoding="utf-8")
+			row = inventory.test_sources(root)[0]
+			self.assertEqual(["real", "explicitQualified", "later"], [c["method"] for c in row["contracts"]])
+			self.assertEqual(3, row["junit_annotations"])
+
 	def test_ribbon_selector_count_stays_jupiter_only(self):
 		self.assertEqual([], inventory.TEST_ANNOTATION.findall(
 			"import net.jqwik.api.*; @Property void a() {} @net.jqwik.api.Example void b() {}"))
