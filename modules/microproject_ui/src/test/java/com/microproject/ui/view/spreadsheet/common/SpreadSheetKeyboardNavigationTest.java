@@ -895,8 +895,14 @@ class SpreadSheetKeyboardNavigationTest {
 		}
 	}
 
+	/**
+	 * The editor takes the key from the text field of the look and feel; the product binds none itself.
+	 * Windows and Linux use Ctrl+Delete. Both look and feels on macOS (Aqua and FlatLaf) follow the
+	 * system and use Option+Delete; Ctrl+Delete has no meaning in a text field there.
+	 */
 	@Test
 	void ctrlDeleteInEditorDeletesOneWordAndCancelRestoresTheCell() throws Exception {
+		boolean mac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac");
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = createSheet();
 			sheet.changeSelection(1, 1, false, false);
@@ -905,9 +911,9 @@ class SpreadSheetKeyboardNavigationTest {
 			var text = editorText(sheet);
 			text.setText("Alpha beta");
 			text.setCaretPosition(6);
-			keyInEditor(text, KeyEvent.VK_DELETE, InputEvent.CTRL_DOWN_MASK);
+			keyInEditor(text, KeyEvent.VK_DELETE, mac ? InputEvent.ALT_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
 			assertEquals("Alpha ", text.getText());
-			assertEditStillOnOriginalCell(sheet, "Ctrl+Delete");
+			assertEditStillOnOriginalCell(sheet, mac ? "Option+Delete" : "Ctrl+Delete");
 			assertEquals(before, rowValues(sheet, 1));
 			sheet.getCellEditor().cancelCellEditing();
 			assertSingleCell(sheet, 1, 1);

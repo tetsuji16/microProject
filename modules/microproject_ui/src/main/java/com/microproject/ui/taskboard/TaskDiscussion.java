@@ -92,16 +92,19 @@ final class TaskDiscussion {
 		return path;
 	}
 
-	/** Only when explicitly requested. No network paths, opening files, or following reference symlinks. */
+	/** Only when explicitly requested. No network paths, opening files, or following links below the document's folder. */
 	static boolean hasLocalFile(String document, String reference) {
-		if (document == null || document.replace('\\', '/').startsWith("//")) return false;
+		if (document == null || isNetworkPath(document)) return false;
 		try {
 			Path location = Path.of(document);
 			if (!location.isAbsolute() || location.getParent() == null) return false;
 			Path base = location.getParent();
 			if (!base.equals(base.normalize())) return false;
-			Path target = base.resolve(portablePath(reference));
-			Path path = target.getRoot();
+			Path target = Path.of(portablePath(reference));
+			// The document is already open from this folder: links above it, such as /var on macOS
+			// or a junction to another drive, are resolved unless they lead to a network share.
+			Path path = base.toRealPath();
+			if (isNetworkPath(path.toString())) return false;
 			for (int i = 0; i < target.getNameCount(); i++) {
 				path = path.resolve(target.getName(i));
 				var entry = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -113,6 +116,10 @@ final class TaskDiscussion {
 		} catch (IllegalArgumentException | IOException | SecurityException unavailable) {
 			return false;
 		}
+	}
+
+	private static boolean isNetworkPath(String path) {
+		return path.replace('\\', '/').startsWith("//");
 	}
 
 	private TaskDiscussion() {}
