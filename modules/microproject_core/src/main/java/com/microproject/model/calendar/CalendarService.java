@@ -583,7 +583,7 @@ public class CalendarService {
 
 	private void collectDependentCalendars(WorkingCalendar base, List<WorkingCalendar> calendars) {
 		addIdentity(calendars, base);
-		for (WorkingCalendar derived : getDerivedCalendars())
+		for (WorkingCalendar derived : calendarsToInvalidate())
 			if (derived != null && derived != base && derived.dependsOn(base)) addIdentity(calendars, derived);
 	}
 
@@ -651,7 +651,16 @@ public class CalendarService {
 	public void invalidateDerivedConcrete(WorkingCalendar base) {
 		if (base == null)
 			return;
-		invalidateDerivedInList(getDerivedCalendars(), base);
+		invalidateDerivedInList(calendarsToInvalidate(), base);
+	}
+
+	/** The registered calendars and those of documents which are not open: an edit has to reach both. */
+	private List<WorkingCalendar> calendarsToInvalidate() {
+		return ProjectMutationState.coordinated(() -> {
+			Set<WorkingCalendar> calendars = new LinkedHashSet<>(getDerivedCalendars());
+			calendars.addAll(CalendarAdmission.pendingDerived());
+			return new ArrayList<>(calendars);
+		});
 	}
 
 	private void invalidateDerivedInList(List<WorkingCalendar> calendars, WorkingCalendar base) {
@@ -666,12 +675,13 @@ public class CalendarService {
 		ProjectMutationState.coordinated(() -> {
 			if (cal.isBaseCalendar()) {
 				if (cal.getName() == null || cal.getName().isBlank()) return;
-				if (!baseCalendars.contains(cal)) {
+				if (!getBaseCalendars().contains(cal)) {
 					boolean found = findBaseCalendar(cal.getName()) != null;
 					if (found) return;
-					baseCalendars.add(cal);
+					CalendarAdmission admission = CalendarAdmission.current();
+					(admission == null ? baseCalendars : admission.bases).add(cal);
 				}
-			} else if (!baseCalendars.contains(cal))
+			} else if (!getBaseCalendars().contains(cal))
 				addDerivedCalendar(cal);
 		});
 	}
@@ -687,12 +697,21 @@ public class CalendarService {
 				addDerivedCalendar(cal);
 		});
 	}
-	private boolean hasDerivedCalendar(WorkingCalendar calendar) {
+	boolean hasDerivedCalendar(WorkingCalendar calendar) {
 		WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
 		return derivedCalendars.contains(new WeakIdentityReference<>(calendar, null));
 	}
 
-	private void addDerivedCalendar(WorkingCalendar calendar) {
+	void removeDerivedCalendar(WorkingCalendar calendar) {
+		derivedCalendars.remove(new WeakIdentityReference<>(calendar, null));
+	}
+
+	void addDerivedCalendar(WorkingCalendar calendar) {
+		CalendarAdmission admission = CalendarAdmission.current();
+		if (admission != null) {
+			if (!hasDerivedCalendar(calendar)) admission.addDerived(calendar);
+			return;
+		}
 		WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
 		if (derivedCalendars.add(new WeakIdentityReference<>(calendar, clearedDerivedCalendars))) derivedRegistrationCount++;
 	}
@@ -703,7 +722,11 @@ public class CalendarService {
 	}
 
 	public ArrayList<WorkingCalendar> getBaseCalendars() {
-		return ProjectMutationState.coordinated(() -> new ArrayList<>(baseCalendars));
+		return ProjectMutationState.coordinated(() -> {
+			ArrayList<WorkingCalendar> snapshot = new ArrayList<>(baseCalendars);
+			for (CalendarAdmission admission : CalendarAdmission.visible()) snapshot.addAll(admission.bases);
+			return snapshot;
+		});
 	}
 	public ArrayList<WorkingCalendar> getDerivedCalendars() {
 		return ProjectMutationState.coordinated(() -> {
@@ -715,6 +738,7 @@ public class CalendarService {
 				snapshot.add(calendar);
 				return false;
 			});
+			for (CalendarAdmission admission : CalendarAdmission.visible()) snapshot.addAll(admission.derived());
 			return snapshot;
 		});
 	}

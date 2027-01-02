@@ -26,6 +26,7 @@ import com.microproject.exchange.MpoFileImporter;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourceType;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -339,8 +340,7 @@ class CostResourceAmountImportTest {
         Project owner = openXml(current);
         var pool = owner.getResourcePool();
         var factory = com.microproject.model.resource.ResourcePoolFactory.getInstance();
-        pool.addProject(owner);
-        factory.registerPool(pool);
+        assertTrue(ProjectFactory.createInstance().addProject(owner, false, false));
         try {
             var resource = com.microproject.model.resource.ResourcePool.findResource("ExistingResource");
             assertTrue(resource != null);
@@ -402,31 +402,60 @@ class CostResourceAmountImportTest {
     }
 
     @Test
-    void tentativePoolFailureDoesNotDisplaceLaterPoolOrResurrectEarlierFailedPool(@TempDir Path directory) throws Exception {
+    void refusedImportsNeitherDisplaceALaterDocumentNorReturnAnEarlierRefusedOne(@TempDir Path directory) throws Exception {
+        String ordinary = manualActualCostXml()
+            .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>");
         Path current = directory.resolve("current.xml");
-        java.nio.file.Files.writeString(current, manualActualCostXml()
-            .replace("<EditableActualCosts>1</EditableActualCosts>", "<EditableActualCosts>0</EditableActualCosts>")
-            .replace("ManualCostWorker", "ExistingResource"));
+        Path later = directory.resolve("later.xml");
+        java.nio.file.Files.writeString(current, ordinary.replace("ManualCostWorker", "ExistingResource"));
+        java.nio.file.Files.writeString(later, ordinary.replace("ManualCostWorker", "LaterResource"));
         Project owner = openXml(current);
-        var resource = com.microproject.model.resource.ResourcePool.findResource("ExistingResource");
-        assertTrue(resource != null);
-        var first = com.microproject.model.resource.ResourcePool.createTentativePool("first",
-            new com.microproject.undo.DataFactoryUndoController());
-        var second = com.microproject.model.resource.ResourcePool.createTentativePool("second",
-            new com.microproject.undo.DataFactoryUndoController());
+        assertTrue(ProjectFactory.createInstance().addProject(owner, false, false));
+        var pools = com.microproject.model.resource.ResourcePoolFactory.getInstance();
+        Project opened = null;
         try {
-            var later = second.pool().newResourceInstance();
-            later.setName("LaterResource");
-            first.close();
-            org.junit.jupiter.api.Assertions.assertSame(later,
-                com.microproject.model.resource.ResourcePool.findResource("LaterResource"));
-            second.close();
+            var resource = com.microproject.model.resource.ResourcePool.findResource("ExistingResource");
+            assertTrue(resource != null);
+            try (var _ = DocumentAdmission.begin()) {
+                refusedPool("FirstResource");
+                try (var _ = DocumentAdmission.begin()) {
+                    refusedPool("SecondResource");
+                }
+                org.junit.jupiter.api.Assertions.assertSame(resource,
+                    com.microproject.model.resource.ResourcePool.findResource("ExistingResource"));
+            }
             org.junit.jupiter.api.Assertions.assertSame(resource,
                 com.microproject.model.resource.ResourcePool.findResource("ExistingResource"));
+
+            // Another document opens on its own thread while this one is still being read.
+            try (var _ = DocumentAdmission.begin()) {
+                refusedPool("FirstResource");
+                opened = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        Project project = openXml(later);
+                        assertTrue(ProjectFactory.createInstance().addProject(project, false, false));
+                        return project;
+                    } catch (Exception failure) {
+                        throw new IllegalStateException(failure);
+                    }
+                }).get(60, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            org.junit.jupiter.api.Assertions.assertSame(
+                com.microproject.model.resource.ResourcePool.findResourceByName("LaterResource", opened.getResourcePool()),
+                com.microproject.model.resource.ResourcePool.findResource("LaterResource"));
         } finally {
-            first.close();
-            second.close();
+            for (Project project : java.util.Arrays.asList(opened, owner)) {
+                if (project == null) continue;
+                project.getResourcePool().removeProject(project);
+                pools.retireClosedPool(project.getResourcePool());
+            }
         }
+    }
+
+    private static void refusedPool(String resource) {
+        com.microproject.model.resource.ResourcePool.createRourcePool("refused",
+            new com.microproject.undo.DataFactoryUndoController()).newResourceInstance().setName(resource);
+        assertTrue(com.microproject.model.resource.ResourcePool.findResource(resource) == null);
     }
 
     @Test
@@ -447,7 +476,7 @@ class CostResourceAmountImportTest {
     }
 
     @Test
-    void tentativePoolRollbackCannotRestoreOwnerRetiredDuringImport(@TempDir Path directory) throws Exception {
+    void refusedImportCannotRestoreOwnerRetiredDuringImport(@TempDir Path directory) throws Exception {
         Path fallbackFile = directory.resolve("fallback.xml");
         Path priorFile = directory.resolve("prior.xml");
         String ordinary = manualActualCostXml()
@@ -459,21 +488,15 @@ class CostResourceAmountImportTest {
         Project prior = openXml(priorFile);
         var priorPool = prior.getResourcePool();
         var factory = com.microproject.model.resource.ResourcePoolFactory.getInstance();
-        fallbackPool.addProject(fallback);
-        factory.registerPool(fallbackPool);
-        priorPool.addProject(prior);
-        factory.registerPool(priorPool);
+        assertTrue(ProjectFactory.createInstance().addProject(fallback, false, false));
+        assertTrue(ProjectFactory.createInstance().addProject(prior, false, false));
         try {
             var expected = com.microproject.model.resource.ResourcePool.findResourceByName("FallbackResource", fallbackPool);
             assertTrue(expected != null);
-            try (var provisional = com.microproject.model.resource.ResourcePool.createTentativePool("provisional",
-                    new com.microproject.undo.DataFactoryUndoController())) {
-                var temporary = provisional.pool().newResourceInstance();
-                temporary.setName("TemporaryResource");
+            try (var _ = DocumentAdmission.begin()) {
+                refusedPool("TemporaryResource");
                 priorPool.removeProject(prior);
                 factory.retireClosedPool(priorPool);
-                org.junit.jupiter.api.Assertions.assertSame(temporary,
-                    com.microproject.model.resource.ResourcePool.findResource("TemporaryResource"));
             }
             org.junit.jupiter.api.Assertions.assertSame(expected,
                 com.microproject.model.resource.ResourcePool.findResource("FallbackResource"));

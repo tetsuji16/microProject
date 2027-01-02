@@ -19,7 +19,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.ResourcePoolFactory;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.exchange.mpx.converter.MpxImportState;
@@ -56,7 +59,7 @@ class MpoProjectLifetimeTest {
     @Test
     void discardedNativeReadsDoNotStayInCalendarConversionMaps() throws Exception {
         byte[] bytes = Files.readAllBytes(Path.of("..", "..", "samples", "CCPM sample English.mpo"));
-        Project live = opened.open(new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes)));
+        Project live = openAndRegister(bytes);
         CalendarService calendarService = CalendarService.getInstance();
         List<WorkingCalendar> existing = calendarService.getDerivedCalendars();
         ReferenceQueue<WorkingCalendar> queue = new ReferenceQueue<>();
@@ -65,7 +68,7 @@ class MpoProjectLifetimeTest {
             collectCalendarReferences(bytes, calendarService, abandoned, queue);
         }
         // A subsequent current document replaces the previous current-pool owner.
-        Project current = opened.open(new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes)));
+        Project current = openAndRegister(bytes);
         assertNotSame(live, current);
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (abandoned.stream().anyMatch(reference -> reference.get() != null)
@@ -79,19 +82,35 @@ class MpoProjectLifetimeTest {
         Reference.reachabilityFence(live);
         Reference.reachabilityFence(existing);
         Reference.reachabilityFence(current);
+        close(live);
+        close(current);
+    }
+
+    /** Only opening a document registers its calendars. */
+    private Project openAndRegister(byte[] bytes) throws Exception {
+        Project project = opened.open(new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes)));
+        assertTrue(ProjectFactory.createInstance().addProject(project, false, false));
+        return project;
+    }
+
+    private static void close(Project project) {
+        ResourcePool pool = project.getResourcePool();
+        pool.removeProject(project);
+        ResourcePoolFactory.getInstance().retireClosedPool(pool);
+        project.dispose();
     }
 
     private void collectCalendarReferences(byte[] bytes, CalendarService service,
             List<WeakReference<WorkingCalendar>> abandoned, ReferenceQueue<WorkingCalendar> queue) throws Exception {
         List<WorkingCalendar> before = service.getDerivedCalendars();
-        Project project = opened.open(new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes)));
+        Project project = openAndRegister(bytes);
         List<WorkingCalendar> newCalendars = service.getDerivedCalendars();
         newCalendars.removeAll(before);
         assertFalse(newCalendars.isEmpty(), "fixture imports document-local calendars");
         for (WorkingCalendar calendar : newCalendars) {
             abandoned.add(new WeakReference<>(calendar, queue));
         }
-        project.dispose();
+        close(project);
     }
 
     @Test

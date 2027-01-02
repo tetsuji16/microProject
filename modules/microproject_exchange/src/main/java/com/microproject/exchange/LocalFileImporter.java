@@ -43,6 +43,7 @@ import java.nio.file.Path;
 import com.microproject.job.Job;
 import com.microproject.port.SaveFailureFeedback;
 import com.microproject.job.JobRunnable;
+import com.microproject.model.task.DocumentAdmission;
 import com.microproject.model.task.Project;
 import com.microproject.persistence.data.DataUtil;
 import com.microproject.persistence.data.DocumentData;
@@ -77,7 +78,8 @@ public class LocalFileImporter extends FileImporter {
 		Project nativeProject = null;
 		Exception nativeFailure = null;
 		try (InputStream file = new FileInputStream(source.toFile())) {
-			try (var input = SafeObjectInput.create(file)) {
+			// Reading the objects already registers their calendars.
+			try (var admission = DocumentAdmission.begin(); var input = SafeObjectInput.create(file)) {
 				Object object = input.readObject();
 				if (object instanceof String) // Known POD versions start with a version marker.
 					object = input.readObject();
@@ -87,6 +89,7 @@ public class LocalFileImporter extends FileImporter {
 				nativeProject = new DataUtil().deserializeLocalDocument(data);
 				if (nativeProject == null)
 					throw new IOException("Native POD import returned no project");
+				admission.accept(nativeProject);
 			} catch (Exception failure) {
 				nativeFailure = failure;
 			}
