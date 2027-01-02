@@ -227,6 +227,210 @@ class CcpmLevelingPanelTest {
 	}
 
 	@Test
+	void shorteningPerTaskShowsTheReferenceCaseAppliesOnceAndUndoRedoKeepsIt() throws Exception {
+		var project = chain(6, 9, 6, 15);
+		var dates = dates(project);
+		var durations = durations(project);
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		List<String> questions = new ArrayList<>();
+		CcpmLevelingPanel[] opened = new CcpmLevelingPanel[1];
+		onEdt(() -> {
+			var panel = opened[0] = panel(project);
+			panel.preview();
+			assertFalse(named(panel, "ccpm.leveling.shorten.mode").getParent().getParent().getParent().isVisible(),
+				"the section starts closed");
+			perTask(panel);
+			var table = table(panel);
+			assertEquals(4, table.getRowCount(), "every task that can be edited stays listed");
+			assertFalse(button(panel, "apply").isEnabled(), "nothing is shortened yet");
+			assertTrue(summary(panel).startsWith(CcpmLevelingPanel.text("shorten.nothing")), summary(panel));
+			int index = 0;
+			for (String typed : new String[] { "4d", "6d", "4d", "10d" }) table.setValueAt(typed, index++, 2);
+
+			assertEquals(days(project, 6), table.getValueAt(0, 1));
+			assertEquals(days(project, 4), table.getValueAt(0, 2));
+			assertEquals(days(project, 2), table.getValueAt(0, 3));
+			assertEquals(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.summary"), 4L, days(project, 36),
+				days(project, 24), days(project, 12), days(project, 6), days(project, 30), 0, 0), summary(panel));
+			assertTrue(button(panel, "apply").isEnabled());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(dirty, project.needsSaving());
+			assertFalse(undo(project).canUndo());
+			assertEquals(dates, dates(project));
+
+			panel.shorteningConfirmation = question -> { questions.add(question); return false; };
+			button(panel, "apply").doClick();
+			assertEquals(List.of(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.confirm"), 4L,
+				days(project, 12), days(project, 6))), questions);
+			assertEquals(durations, durations(project));
+			assertNull(service.findBaseline(project));
+			assertFalse(undo(project).canUndo());
+
+			panel.shorteningConfirmation = question -> true;
+			button(panel, "apply").doClick();
+			assertEquals(1, applied);
+			assertTrue(result(panel).contains(days(project, 6)), result(panel));
+			assertTrue(result(panel).contains(days(project, 12)), result(panel));
+		});
+		var baseline = service.findBaseline(project);
+		assertEquals(6 * 8 * HOUR, baseline.projectBufferMillis());
+		var shortened = durations(project);
+		assertEquals(List.of(4 * 8 * HOUR, 6 * 8 * HOUR, 4 * 8 * HOUR, 10 * 8 * HOUR), shortened);
+		var generation = com.microproject.schedule.ccpm.PlanGenerations.read(project);
+
+		onEdt(() -> undo(project).undo());
+		assertEquals(durations, durations(project));
+		assertEquals(dates, dates(project));
+		assertNull(service.findBaseline(project));
+		assertFalse(undo(project).canUndo(), "one apply is one undo step");
+		onEdt(() -> undo(project).redo());
+		assertEquals(shortened, durations(project));
+		assertEquals(baseline, service.findBaseline(project));
+		assertEquals(generation, com.microproject.schedule.ccpm.PlanGenerations.read(project));
+
+		onEdt(() -> {
+			var panel = opened[0];
+			panel.preview();
+			assertFalse(((AbstractButton) named(panel, "ccpm.leveling.shorten")).isSelected(), "reopening keeps durations");
+			assertEquals(0, table(panel).getRowCount());
+			assertEquals(shortened, durations(project));
+		});
+	}
+
+	@Test
+	void invalidValuesDisableApplyAndExcludedOrIneligibleTasksSayWhy() throws Exception {
+		var project = chain(6, 9);
+		var milestone = task(project, "Gate", 0);
+		var started = task(project, "Running", 16);
+		project.recalculate();
+		started.setPercentComplete(0.5);
+		project.recalculate();
+		undo(project).discardAllEdits();
+		var durations = durations(project);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			perTask(panel);
+			var table = table(panel);
+			((AbstractButton) named(panel, "ccpm.leveling.changedOnly")).doClick();
+			assertEquals(4, table.getRowCount());
+			assertTrue(milestone.isMilestone());
+			assertEquals(CcpmLevelingPanel.text("shorten.reason.MILESTONE"), table.getValueAt(2, 5));
+			assertEquals(CcpmLevelingPanel.text("shorten.reason.STARTED"), table.getValueAt(3, 5));
+			assertFalse(table.isCellEditable(2, 2));
+			assertFalse(table.isCellEditable(3, 4));
+
+			table.setValueAt("4d", 0, 2);
+			assertTrue(button(panel, "apply").isEnabled());
+			for (String invalid : new String[] { "10d", "0d", "-1d", "soon", "50%" }) {
+				table.setValueAt(invalid, 1, 2);
+				assertFalse(button(panel, "apply").isEnabled(), invalid);
+				assertTrue(summary(panel).contains(invalid), summary(panel));
+				assertEquals(invalid, table.getValueAt(1, 2));
+			}
+			table.setValueAt(Boolean.TRUE, 1, 4);
+			assertTrue(button(panel, "apply").isEnabled(), "an excluded task's value no longer counts");
+			assertEquals(CcpmLevelingPanel.text("shorten.reason.EXCLUDED"), table.getValueAt(1, 5));
+			assertFalse(table.isCellEditable(1, 2));
+			assertEquals(days(project, 9), table.getValueAt(1, 2));
+
+			var share = (javax.swing.JTextField) named(panel, "ccpm.leveling.shorten.share");
+			share.setText("101");
+			assertFalse(button(panel, "apply").isEnabled(), "typed but not yet in the proposal");
+			share.postActionEvent();
+			assertEquals(CcpmLevelingPanel.text("shorten.invalidShare"), summary(panel));
+			assertFalse(button(panel, "apply").isEnabled());
+			share.setText("100");
+			share.postActionEvent();
+			assertTrue(button(panel, "apply").isEnabled());
+			assertEquals(durations, durations(project));
+			assertFalse(undo(project).canUndo());
+		});
+	}
+
+	@Test
+	void uniformShorteningRefusesStaleCancelledAndReadOnlyWithoutAPartialChange() throws Exception {
+		var project = chain(6, 9);
+		var dates = dates(project);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.shorteningConfirmation = question -> true;
+			panel.preview();
+			((AbstractButton) named(panel, "ccpm.leveling.shorten")).doClick();
+			mode(panel).setSelectedIndex(1);
+			var uniform = (javax.swing.JTextField) named(panel, "ccpm.leveling.shorten.uniform");
+			uniform.setText("100");
+			uniform.postActionEvent();
+			assertEquals(CcpmLevelingPanel.text("shorten.invalidUniform"), summary(panel));
+			assertFalse(button(panel, "apply").isEnabled());
+			uniform.setText("50");
+			uniform.postActionEvent();
+			assertTrue(button(panel, "apply").isEnabled());
+			assertFalse(table(panel).isCellEditable(0, 2), "a uniform shortening is not typed per task");
+			assertTrue(table(panel).isCellEditable(0, 4));
+
+			// Cancelled after the confirmation, as an interrupted apply would be.
+			panel.shorteningConfirmation = question -> { Thread.currentThread().interrupt(); return true; };
+			button(panel, "apply").doClick();
+			Thread.interrupted();
+			assertEquals(CcpmLevelingPanel.text("stale"), summary(panel));
+			assertEquals(dates, dates(project));
+			assertNull(service.findBaseline(project));
+			assertFalse(undo(project).canUndo());
+
+			button(panel, "again").doClick();
+			// The document changes while the confirmation is open.
+			panel.shorteningConfirmation = question -> {
+				project.getTaskList().getFirst().setName("Renamed");
+				((NormalTask) project.getTaskList().getFirst()).setDuration(80 * HOUR);
+				project.recalculate();
+				undo(project).discardAllEdits();
+				return true;
+			};
+			button(panel, "apply").doClick();
+			assertEquals(CcpmLevelingPanel.text("stale"), summary(panel));
+			assertEquals(List.of(80 * HOUR, 72 * HOUR), durations(project));
+			assertNull(service.findBaseline(project));
+			assertFalse(undo(project).canUndo());
+			assertEquals(0, applied);
+
+			button(panel, "again").doClick();
+			project.setReadOnly(true);
+			mode(panel).setSelectedIndex(2);
+			assertFalse(button(panel, "apply").isEnabled());
+			button(panel, "apply").doClick();
+			assertEquals(List.of(80 * HOUR, 72 * HOUR), durations(project));
+			project.setReadOnly(false);
+		});
+	}
+
+	@Test
+	void unsupportedPlansExplainThemselvesAndTheDueDateOfAnExistingBaselineIsCompared() throws Exception {
+		var project = chain(6, 9);
+		onEdt(() -> {
+			var panel = panel(project);
+			panel.preview();
+			button(panel, "apply").doClick();
+			var due = service.findBaseline(project).projectFinishMillis();
+			panel.preview();
+			perTask(panel);
+			table(panel).setValueAt("4d", 0, 2);
+			// 13 working days and 1 of buffer against the 15 planned.
+			assertTrue(summary(panel).endsWith(java.text.MessageFormat.format(CcpmLevelingPanel.text("shorten.due"),
+				com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(due), "−" + days(project, 1))), summary(panel));
+
+			var link = (com.microproject.model.dependency.Dependency)
+				project.getTaskList().get(1).getPredecessorList().iterator().next();
+			link.setLag(com.microproject.datatype.Duration.getInstance(0.5, com.microproject.datatype.TimeUnit.PERCENT));
+			project.recalculate();
+			button(panel, "again").doClick();
+			assertEquals(CcpmLevelingPanel.text("shorten.unsupported"), summary(panel));
+			assertFalse(button(panel, "apply").isEnabled());
+		});
+	}
+
+	@Test
 	void englishJapaneseAndGermanHaveTheSameTexts() throws Exception {
 		var base = bundle("");
 		assertEquals(10, base.getProperty("headers").split("[|]").length);
@@ -234,6 +438,7 @@ class CcpmLevelingPanelTest {
 			var translated = bundle(suffix);
 			assertEquals(base.stringPropertyNames(), translated.stringPropertyNames(), suffix);
 			assertEquals(10, translated.getProperty("headers").split("[|]").length, suffix);
+			assertEquals(10, translated.getProperty("shorten.headers").split("[|]").length, suffix);
 			for (String key : base.stringPropertyNames()) assertFalse(translated.getProperty(key).isBlank(), key);
 		}
 	}
@@ -245,6 +450,39 @@ class CcpmLevelingPanelTest {
 			result.load(reader);
 		}
 		return result;
+	}
+
+	/** A chain of finish-to-start tasks of the given lengths in days. */
+	private Project chain(int... days) throws Exception {
+		var project = project();
+		NormalTask previous = null;
+		for (int length : days) {
+			var task = task(project, "Step " + length, length * 8L);
+			if (previous != null)
+				DependencyService.getInstance().newDependency(previous, task, DependencyType.FS, 0L, this);
+			previous = task;
+		}
+		project.recalculate();
+		undo(project).discardAllEdits();
+		return project;
+	}
+
+	private static javax.swing.JComboBox<?> mode(Container panel) {
+		return (javax.swing.JComboBox<?>) named(panel, "ccpm.leveling.shorten.mode");
+	}
+
+	private static void perTask(Container panel) {
+		((AbstractButton) named(panel, "ccpm.leveling.shorten")).doClick();
+		mode(panel).setSelectedIndex(2);
+	}
+
+	private static String days(Project project, long days) {
+		return CcpmShorteningTrial.format(project, days * 8 * HOUR, com.microproject.datatype.TimeUnit.DAYS);
+	}
+
+	private static List<Long> durations(Project project) {
+		return project.getTaskList().stream()
+			.map(task -> com.microproject.datatype.Duration.millis(((NormalTask) task).getDuration())).toList();
 	}
 
 	private CcpmLevelingPanel panel(Project project) {

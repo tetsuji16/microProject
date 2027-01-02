@@ -778,15 +778,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			if (criticalChain) {
 				if (proposal == null || proposal.analysis().levelingPlan() != previewed)
 					throw new IllegalStateException("The displayed CCPM proposal is no longer available");
-				CriticalChainService.Analysis analysis;
-				try {
-					analysis = service.applyProposal(project, proposal);
-				} catch (CriticalChainService.CommittedPlanNoticeException notice) {
-					// The plan is in the document with its Undo step; only a display failed to follow it.
-					java.util.logging.Logger.getLogger(ResourceLevelingDialogBox.class.getName())
-						.log(java.util.logging.Level.WARNING, notice.getMessage(), notice);
-					analysis = notice.applied();
-				}
+				CriticalChainService.Analysis analysis = committed(() -> service.applyProposal(project, proposal));
 				result.showResult(resultText(analysis.levelingPlan(), analysis.projectBufferMillis(), true));
 			} else {
 				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
@@ -799,6 +791,24 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				result.showResult(resultText(previewed, 0L, false));
 			}
 			return true;
+		}
+
+		/** Applies a shown shortening. The caller reports it, because its summary differs from a plain leveling. */
+		CriticalChainService.Analysis applyCompression(CriticalChainService.CompressionProposal shortening) {
+			result.hideResult();
+			return committed(() -> service.applyCompression(project, shortening));
+		}
+
+		private static CriticalChainService.Analysis committed(
+				java.util.function.Supplier<CriticalChainService.Analysis> apply) {
+			try {
+				return apply.get();
+			} catch (CriticalChainService.CommittedPlanNoticeException notice) {
+				// The plan is in the document with its Undo step; only a display failed to follow it.
+				java.util.logging.Logger.getLogger(ResourceLevelingDialogBox.class.getName())
+					.log(java.util.logging.Level.WARNING, notice.getMessage(), notice);
+				return notice.applied();
+			}
 		}
 
 		/** Clears the Critical Chain plan and leveling delays once the user confirms. */
