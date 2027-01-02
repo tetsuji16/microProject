@@ -134,7 +134,7 @@ public final class CriticalChainReplay {
 		return new Point(at, null, null, null, null, null, null, null, null, completed, reason);
 	}
 
-	private static Double progress(PlanGenerations.Plan plan, Set<Long> completed) {
+	static Double progress(PlanGenerations.Plan plan, Set<Long> completed) {
 		long total = 0L;
 		long done = 0L;
 		for (Long id : plan.baseline().criticalTaskIds()) {

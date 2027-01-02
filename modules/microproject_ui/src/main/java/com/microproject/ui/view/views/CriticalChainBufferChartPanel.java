@@ -47,10 +47,10 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private static final int TOP = 30;
 	private static final int BOTTOM = 52;
 	private static final int MAX_HISTORY = 32;
-	private static final double GREEN_INTERCEPT = 10D;
-	private static final double GREEN_SLOPE = 0.50D;
-	private static final double AMBER_INTERCEPT = 35D;
-	private static final double AMBER_SLOPE = 0.55D;
+	static final double GREEN_INTERCEPT = 10D;
+	static final double GREEN_SLOPE = 0.50D;
+	static final double AMBER_INTERCEPT = 35D;
+	static final double AMBER_SLOPE = 0.55D;
 	enum Zone { GREEN, AMBER, RED }
 	private final Project project;
 	private final boolean recordProjectHistory;
@@ -458,11 +458,11 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 
 	static int observationCount(CriticalChainBufferChartPanel panel) { return panel.history.size(); }
 	public static CriticalChainBufferHistory.Point currentPoint(Project project, CriticalChainService.Buffer buffer) { return pointFor(project, buffer); }
-	private static boolean isDark() {
+	static boolean isDark() {
 		return ColorLuminance.isDark(MicroProjectTheme.tokens().appBackground());
 	}
 
-	private static Color backgroundColor() {
+	static Color backgroundColor() {
 		return isDark() ? MicroProjectTheme.tokens().tableBackground() : Color.WHITE;
 	}
 
