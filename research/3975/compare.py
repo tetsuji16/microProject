@@ -11,7 +11,8 @@ import unicodedata
 
 FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed")
 VARIANTS = ("GRAPHICS", "LAYOUT_NONE", "LAYOUT_RUN", "LAYOUT_WHOLE",
-            "COMPOSITE_VISUAL", "COMPOSITE_LOGICAL", "COMPOSITE_WHOLE")
+            "COMPOSITE_VISUAL", "COMPOSITE_LOGICAL", "COMPOSITE_WHOLE",
+            "CID_CLUSTER_VISUAL", "CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE")
 
 def run(argv, *, cwd=None):
     return subprocess.run([str(x) for x in argv], cwd=cwd, check=True,
@@ -30,6 +31,26 @@ def receipt(text, expected):
         "actual_codepoints": ["U+%04X" % ord(c) for c in text],
         "expected_codepoints": ["U+%04X" % ord(c) for c in expected],
     }
+
+def ink_metrics(reference, rendered):
+    # Diagnostic geometric comparison only: different font hinting/rasterization
+    # can change individual edge pixels. No text can be hidden/rewritten.
+    from PIL import Image, ImageChops, ImageFilter
+    def mask(path):
+        with Image.open(path) as image:
+            return image.convert("L").point(lambda n: 255 if n < 128 else 0)
+    a, b = mask(reference), mask(rendered)
+    if a.size != b.size:
+        raise ValueError(f"render dimensions differ: {a.size} != {b.size}")
+    ab, bb = a.getbbox(), b.getbbox()
+    if not ab or not bb:
+        raise ValueError("empty visible text ink")
+    aa, ba = a.histogram()[255], b.histogram()[255]
+    near_a = ImageChops.multiply(a, b.filter(ImageFilter.MaxFilter(5))).histogram()[255]
+    near_b = ImageChops.multiply(b, a.filter(ImageFilter.MaxFilter(5))).histogram()[255]
+    return {"size": a.size, "reference_bbox": ab, "pdf_bbox": bb,
+            "bbox_delta": [v-u for u,v in zip(ab,bb)],
+            "reference_ink_within_2px": near_a / aa, "pdf_ink_within_2px": near_b / ba}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -96,6 +117,11 @@ def main():
                         raise RuntimeError("render output missing")
                     row[engine + "_render"] = {"png": image_name, "bytes": image.stat().st_size,
                                                "sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
+                    reference = root / (sample + ("-AWT-composite.png" if variant.startswith(("COMPOSITE", "CID")) else "-AWT.png"))
+                    try:
+                        row[engine + "_render"]["ink_diagnostic"] = ink_metrics(reference, image)
+                    except Exception as exc:
+                        row[engine + "_render"]["ink_diagnostic_error"] = repr(exc)
                 except Exception as exc:
                     row[engine + "_render"] = {"error": repr(exc)}
     (root / "receipts.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -112,7 +138,7 @@ def main():
             "extract": {engine: {k: value for k, value in row.get(engine, {}).items()
                                   if k in ("exact", "actual", "actual_codepoints", "error")}
                         for engine in engines},
-            "render": {engine: "png" in row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")},
+            "render": {engine: row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")},
         }, ensure_ascii=False))
     survivors = [v for v in VARIANTS if all(
         all(result[n + "-" + v].get(e, {}).get("exact", False) for e in engines) and

@@ -9,6 +9,12 @@ import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.font.TextLayout;
 import java.awt.font.TextAttribute;
+import java.awt.font.FontRenderContext;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Path2D;
+import java.awt.geom.PathIterator;
+import java.util.Base64;
+import java.util.Comparator;
 import java.text.AttributedString;
 import java.text.Bidi;
 import java.util.ArrayList;
@@ -89,6 +95,11 @@ public final class ComplexScriptProbe {
                 }
                 var plan = plan(sample.text(), primary, fallback);
                 referenceComposite(out, sample, plan);
+                try { exportClusters(out, sample, plan); }
+                catch (Exception failure) {
+                    Files.writeString(out.resolve(sample.id() + ".clusters.error.txt"), failure.toString(), StandardCharsets.UTF_8);
+                    System.err.println(sample.id() + " cluster export failed: " + failure);
+                }
                 for (Composite variant : Composite.values()) {
                     Path pdf = out.resolve(sample.id() + "-" + variant + ".pdf");
                     try {
@@ -182,6 +193,145 @@ public final class ComplexScriptProbe {
         } finally { g.dispose(); }
         if (!ImageIO.write(image, "PNG", out.resolve(sample.id() + "-AWT-composite.png").toFile()))
             throw new IllegalStateException("No PNG writer");
+    }
+
+    private record Bucket(int start, int end, List<Integer> glyphs) {}
+    private record Cluster(int start, int end, double x, double advance, Path2D shape) {}
+
+    /**
+     * Export actual shaped glyph outlines and logical cluster intervals. This
+     * research ledger is consumed by a separate CID font generator; no production
+     * font implementation is changed. Font fallback clusters were already
+     * validated by plan(). Within each same-face whole script run, shape once.
+     */
+    private static void exportClusters(Path out, Sample sample, Plan plan) throws Exception {
+        var frc = new FontRenderContext(new AffineTransform(), false, true);
+        List<Cluster> clusters = new ArrayList<>();
+        double x = 0;
+        for (Run run : plan.visual()) {
+            String text = sample.text().substring(run.start(), run.end());
+            char[] chars = text.toCharArray();
+            var glyph = run.face().font().layoutGlyphVector(frc, chars, 0, chars.length,
+                (run.level() & 1) == 0 ? Font.LAYOUT_LEFT_TO_RIGHT : Font.LAYOUT_RIGHT_TO_LEFT);
+            var matcher = Pattern.compile("\\X").matcher(text);
+            List<Bucket> buckets = new ArrayList<>();
+            while (matcher.find()) buckets.add(new Bucket(matcher.start(), matcher.end(), new ArrayList<>()));
+            for (int i = 0; i < glyph.getNumGlyphs(); i++) {
+                if (glyph.getGlyphCode(i) == run.face().font().getMissingGlyphCode())
+                    throw new IllegalStateException("missing glyph after shaping");
+                int index = glyph.getGlyphCharIndex(i);
+                var owner = buckets.stream().filter(b -> b.start() <= index && index < b.end())
+                    .findFirst().orElseThrow(() -> new IllegalStateException("glyph index outside source text: " + index));
+                owner.glyphs().add(i);
+            }
+            // Many source clusters can become one ligature. The API associates
+            // the glyph with its first logical character. Keep the entire logical
+            // interval on that cluster, never silently drop a source character.
+            for (int i = 0; i < buckets.size();) {
+                if (!buckets.get(i).glyphs().isEmpty()) { i++; continue; }
+                if (i == 0) throw new IllegalArgumentException("initial unmapped grapheme; refusing ambiguous grouping");
+                mergeBuckets(buckets, i - 1, i);
+                i--;
+            }
+            // Reordered glyphs can interleave visual ranges. Merge intersecting
+            // ranges and intervening logical buckets until every cluster is
+            // contiguous, rather than physically splitting a shaping cluster.
+            boolean changed;
+            do {
+                changed = false;
+                for (int i = 0; i < buckets.size(); i++) {
+                    Bucket current = buckets.get(i);
+                    int low = current.glyphs().stream().mapToInt(Integer::intValue).min().orElseThrow();
+                    int high = current.glyphs().stream().mapToInt(Integer::intValue).max().orElseThrow();
+                    if (high - low + 1 == current.glyphs().size()) continue;
+                    int first = i, last = i;
+                    for (int k = 0; k < buckets.size(); k++) {
+                        if (buckets.get(k).glyphs().stream().anyMatch(n -> n >= low && n <= high)) {
+                            first = Math.min(first, k); last = Math.max(last, k);
+                        }
+                    }
+                    if (first == last) throw new IllegalStateException("noncontiguous cluster without owner");
+                    mergeBuckets(buckets, first, last);
+                    changed = true; break;
+                }
+            } while (changed);
+            for (Bucket bucket : buckets) {
+                int first = bucket.glyphs().stream().mapToInt(Integer::intValue).min().orElseThrow();
+                int last = bucket.glyphs().stream().mapToInt(Integer::intValue).max().orElseThrow();
+                double startX = glyph.getGlyphPosition(first).getX();
+                double advance = glyph.getGlyphPosition(last + 1).getX() - startX;
+                if (!Double.isFinite(advance) || advance < 0) throw new IllegalStateException("invalid cluster advance");
+                var outline = new Path2D.Double();
+                for (int g = first; g <= last; g++)
+                    outline.append(glyph.getGlyphOutline(g, (float) -startX, 0f), false);
+                clusters.add(new Cluster(run.start() + bucket.start(), run.start() + bucket.end(),
+                    x + startX, advance, outline));
+            }
+            x += glyph.getGlyphPosition(glyph.getNumGlyphs()).getX();
+        }
+        // Verify exact source coverage in logical order before any output.
+        List<Cluster> logical = clusters.stream().sorted(Comparator.comparingInt(Cluster::start)).toList();
+        int offset = 0;
+        for (Cluster cluster : logical) {
+            if (cluster.start() != offset || cluster.end() <= offset)
+                throw new IllegalStateException("cluster logical coverage gap");
+            offset = cluster.end();
+        }
+        if (offset != sample.text().length()) throw new IllegalStateException("logical coverage incomplete");
+        List<Cluster> visual = clusters.stream().sorted(Comparator.comparingDouble(Cluster::x)).toList();
+        double expectedX = 0;
+        for (Cluster cluster : visual) {
+            if (Math.abs(cluster.x() - expectedX) > 0.002)
+                throw new IllegalStateException("noncontiguous visual advance; would alter whitespace");
+            expectedX = cluster.x() + cluster.advance();
+        }
+        if (Math.abs(expectedX - x) > 0.002) throw new IllegalStateException("visual advance total mismatch");
+        var rows = new ArrayList<String>();
+        var line = new Path2D.Double();
+        for (Cluster cluster : logical) {
+            String part = sample.text().substring(cluster.start(), cluster.end());
+            rows.add(ledgerRow(cluster.start(), cluster.end(), cluster.x(), cluster.advance(), part, cluster.shape()));
+            line.append(cluster.shape().getPathIterator(AffineTransform.getTranslateInstance(cluster.x(), 0)), false);
+        }
+        Files.write(out.resolve(sample.id() + ".clusters.tsv"), rows, StandardCharsets.UTF_8);
+        Files.writeString(out.resolve(sample.id() + ".line.tsv"),
+            ledgerRow(0, sample.text().length(), 0, x, sample.text(), line) + "\n", StandardCharsets.UTF_8);
+        System.out.println(sample.id() + " exported " + clusters.size() + " shaping clusters, width=" + x);
+    }
+
+    private static void mergeBuckets(List<Bucket> buckets, int first, int last) {
+        var glyphs = new ArrayList<Integer>();
+        for (int i = first; i <= last; i++) glyphs.addAll(buckets.get(i).glyphs());
+        Bucket merged = new Bucket(buckets.get(first).start(), buckets.get(last).end(), glyphs);
+        buckets.subList(first, last + 1).clear();
+        buckets.add(first, merged);
+    }
+
+    private static String ledgerRow(int start, int end, double x, double advance, String text, Path2D shape) {
+        // Font units: 1000 points per 22-point em, invert AWT's downward Y.
+        double scale = 1000d / SIZE;
+        var path = shape.getPathIterator(AffineTransform.getScaleInstance(scale, -scale));
+        var out = new StringBuilder();
+        double[] p = new double[6];
+        while (!path.isDone()) {
+            int type = path.currentSegment(p);
+            char name;
+            int count;
+            switch (type) {
+                case PathIterator.SEG_MOVETO -> { name = 'M'; count = 2; }
+                case PathIterator.SEG_LINETO -> { name = 'L'; count = 2; }
+                case PathIterator.SEG_QUADTO -> { name = 'Q'; count = 4; }
+                case PathIterator.SEG_CUBICTO -> { name = 'C'; count = 6; }
+                case PathIterator.SEG_CLOSE -> { name = 'Z'; count = 0; }
+                default -> throw new IllegalStateException("unknown path type");
+            }
+            if (!out.isEmpty()) out.append(';');
+            out.append(name);
+            for (int i = 0; i < count; i++) out.append(' ').append(p[i]);
+            path.next();
+        }
+        return start + "\t" + end + "\t" + x * scale + "\t" + advance * scale + "\t" +
+            Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)) + "\t" + out;
     }
 
     private record DirectionalFace(Face face, boolean rtl) {}
