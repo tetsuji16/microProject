@@ -79,6 +79,25 @@ class ResourceLevelingServiceTest {
 		assertTrue(plan.isComplete());
 	}
 
+	/** Issue #4251: the shared unassigned placeholder has no capacity to level against. */
+	@Test
+	void unassignedPlaceholderHasNoLevelingCapacity() {
+		Fixture fixture = fixture();
+		NormalTask first = task(fixture.project, "First unassigned", 1L);
+		NormalTask second = task(fixture.project, "Second unassigned", 1L);
+		var assignments = AssignmentService.getInstance();
+		for (NormalTask task : List.of(first, second)) {
+			var real = assignments.newAssignment(task, fixture.resource, 1D, 0L, this);
+			assignments.remove(real, this, false);
+			assertTrue(task.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		}
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(
+			fixture.project, List.of(unassigned), wholeTaskOptions());
+		assertTrue(plan.changes().isEmpty(), "parallel unassigned work must not be delayed");
+		assertTrue(plan.isComplete(), "the unassigned row must not report an unresolved conflict");
+	}
+
 	@Test
 	void savedPoolReservationForClosedProjectRemainsFixedCapacity() {
 		DataFactoryUndoController poolUndo = new DataFactoryUndoController();

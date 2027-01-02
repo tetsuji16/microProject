@@ -100,6 +100,42 @@ class TeamPlannerServiceTest {
 			slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance()));
 	}
 
+	/** Issue #4251: the shared unassigned placeholder has no capacity, so its work is never overallocated. */
+	@Test void unassignedTasksAreNeverOverallocatedAcrossDocumentsAndParallelWork() {
+		Fixture firstDocument = fixture();
+		Fixture secondDocument = fixture();
+		NormalTask first = task(firstDocument.project, "First unassigned");
+		NormalTask parallel = task(firstDocument.project, "Parallel unassigned");
+		TeamPlannerService service = new TeamPlannerService();
+		Resource unassigned = ResourceImpl.getUnassignedInstance();
+		assertTrue(service.slots(firstDocument.project).stream().anyMatch(slot ->
+			slot.task() == first && slot.resource() == unassigned), "fixture");
+		AssignmentService assignments = AssignmentService.getInstance();
+		var real = assignments.newAssignment(parallel, firstDocument.first, 1D, 0L, this);
+		assignments.remove(real, this, false);
+		assertTrue(parallel.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		assertFalse(TeamPlannerService.isOverallocated(unassigned), "the unassigned row has no capacity");
+		assertFalse(service.isOverallocated(first), "parallel unassigned work does not overload a capacity");
+		assertFalse(service.isOverallocated(parallel), "parallel unassigned work does not overload a capacity");
+		assertTrue(service.overallocatedTasks(firstDocument.project).isEmpty());
+		assertTrue(service.slots(firstDocument.project).stream().noneMatch(TeamPlannerService.Slot::overallocated));
+
+		NormalTask other = task(secondDocument.project, "Unassigned after removing a resource");
+		var removed = assignments.newAssignment(other, secondDocument.first, 1D, 0L, this);
+		assignments.remove(removed, this, false);
+		assertTrue(other.getAssignments().stream().anyMatch(value -> value instanceof Assignment a && a.isDefault()));
+		assertFalse(service.isOverallocated(first), "another document's edit must not mark this task overallocated");
+		assertTrue(service.slots(firstDocument.project).stream().noneMatch(TeamPlannerService.Slot::overallocated));
+
+		NormalTask realFirst = task(firstDocument.project, "Real resource first");
+		NormalTask realSecond = task(firstDocument.project, "Real resource second");
+		assignments.newAssignment(realFirst, firstDocument.first, 1D, 0L, this);
+		assignments.newAssignment(realSecond, firstDocument.first, 1D, 0L, this);
+		firstDocument.project.recalculate();
+		assertTrue(TeamPlannerService.isOverallocated(firstDocument.first),
+			"a real resource with overlapping full-time assignments is still overallocated");
+	}
+
 	@Test void emptyInactiveAndUnscheduledTasksKeepTheirExistingListContracts() {
 		Fixture f = fixture();
 		NormalTask empty = task(f.project, "Empty imported assignment list");
