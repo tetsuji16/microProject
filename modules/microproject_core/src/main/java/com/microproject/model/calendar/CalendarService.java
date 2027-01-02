@@ -719,9 +719,6 @@ public class CalendarService {
 		});
 	}
 
-	public static final Object[] allBaseCalendars() {
-		return getInstance().getBaseCalendars().toArray();
-	}
 	public static final WorkCalendar findBaseCalendar(String name) {
 		return getInstance().findBaseCalendar(name,false);
 	}

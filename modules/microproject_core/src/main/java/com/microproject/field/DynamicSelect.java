@@ -26,6 +26,7 @@ package com.microproject.field;
 import java.lang.reflect.Method;
 
 
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.Collection;
 import java.util.List;
@@ -37,9 +38,11 @@ import com.microproject.util.ClassUtils;
 
 /**
  * This class represents a set of choices where the list of choices and the finder are specified via reflection.
- * It is used by Fields
+ * It is used by Fields. Both methods take the edited object, or null when there is none, because the same text can
+ * stand for another choice in another document: {@code list} is {@code (Object target) -> Collection} and
+ * {@code finder} is {@code (Object target, String text) -> Collection} with every choice that the text can mean.
  */
-public class DynamicSelect extends Select implements Finder {
+public class DynamicSelect extends Select {
 	private static final Logger logger = Logger.getLogger(DynamicSelect.class.getName());
 	/**
 	 * 
@@ -49,8 +52,13 @@ public class DynamicSelect extends Select implements Finder {
 	}
 	
 	public Object[] getKeyArrayWithoutNull() {
+		return getKeyArrayWithoutNull(null);
+	}
+
+	@Override
+	protected Object[] getKeyArrayWithoutNull(Object target) {
 		try {
-			return (Object[]) listMethod.invoke(null);
+			return ((Collection<?>) listMethod.invoke(null, target)).toArray();
 		} catch (Exception e) {
 			logger.severe("error calling keyArrayFromMethod for:" + listMethod);
 			return null;
@@ -64,37 +72,46 @@ public class DynamicSelect extends Select implements Finder {
 	private Method listMethod = null;
 	private Method finderMethod = null;
 	public void setList(String methodName) {
-		listMethod = ClassUtils.staticVoidMethodFromFullName(methodName);
+		listMethod = ClassUtils.staticMethodFromFullName(methodName, new Class<?>[] {Object.class});
 		if (listMethod == null)
 			logger.severe("invalid method in select:" + methodName);
 	}
 	public void setFinder(String finderName) {
-		finderMethod = ClassUtils.staticMethodFromFullName(finderName, new Class<?>[] {String.class});
+		finderMethod = ClassUtils.staticMethodFromFullName(finderName, new Class<?>[] {Object.class, String.class});
 		if (finderMethod == null)
 			logger.severe("invalid method in select:" + finderName);
 	}
 
 	public Object getValue(Object arg0) throws InvalidChoiceException  {
+		return getValue(arg0, null);
+	}
+
+	@Override
+	public Object getValue(Object arg0, Object target) throws InvalidChoiceException  {
 		if (arg0 == null)
 			return null;
 		String name = arg0.toString();
 		if (StringUtils.isEmpty(name))
 			return null;
-		Object result = find(name,null);
-		if (result == null && (!isAllowNull() || name != EMPTY))
-			throw new InvalidChoiceException(ObjectUtils.toString(name));
-		return result;
+		Collection<?> found = find(target, name);
+		if (found.size() > 1)
+			throw new AmbiguousChoiceException(name);
+		if (!found.isEmpty())
+			return found.iterator().next();
+		if (!isAllowNull() || name != EMPTY)
+			throw new InvalidChoiceException(name);
+		return null;
 	}
 	public Object getKey(Object arg0) {
 		return ObjectUtils.toString(arg0);
 	}
 
-	public Object find(Object key, Collection<?> container) {
-		String name = (String)key;
+	private Collection<?> find(Object target, String name) {
 		try {
-			return finderMethod.invoke(null, new Object[] {name});
+			return (Collection<?>) finderMethod.invoke(null, target, name);
 		} catch (Exception e) {
-			return null;
+			logger.log(Level.SEVERE, "error calling finder:" + finderMethod, e);
+			return List.of();
 		}
 	}
 	public boolean isStatic() {

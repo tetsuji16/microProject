@@ -404,7 +404,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public Object[] getOptions(Object object) {
 		if (select == null)
 			return null;
-		Object[] options=select.getKeyArray();
+		Object[] options=select.getKeyArray(object);
 		if (filter==null)
 			return options;
 		else return filter.getOptions(options, select.getValueList(), object);
@@ -817,11 +817,11 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		validateValue(null, value, context);
 	}
 
-	/** Validates against the destination row without writing, including its rate units or assignment calendar. */
+	/** Validates against the destination row without writing, including its rate units, document choices or assignment calendar. */
 	public void validateValue(Object target, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
-		value = parseInput(isRate() ? target : null, value, context);
+		value = parseInput(isRate() || hasDynamicSelect() ? target : null, value, context);
 		if (hasExternalType())
 			value = FieldConverter.convert(value, internalType, context);
 		if (range != null)
@@ -1081,6 +1081,15 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			fireEvent(object, source, context);
 	}
 
+	/**
+	 * The value of a row for {@link #restoreValue}. A choice of the document is kept as the chosen object, because
+	 * its text can also mean another one, such as a private calendar copy and the calendar it is named after (#4114).
+	 */
+	public Object getRestorableValue(Node node, WalkersNodeModel nodeModel, FieldContext context) {
+		return hasDynamicSelect() && !(node.getImpl() instanceof GroupNodeImpl) ? getValue(node.getImpl(), context)
+			: getValue(node, nodeModel, context);
+	}
+
 	/** True when {@link #restoreValue} can put the value back. */
 	public boolean canRestoreValue(Object object, Object value, FieldContext context) {
 		if (value != null) {
@@ -1240,7 +1249,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	protected Object preprocessText(Object object, String textValue, FieldContext context) throws FieldParseException {
-		return FieldTextParser.preprocess(select, isBoolean(), getId(), textValue);
+		return FieldTextParser.preprocess(select, isBoolean(), getId(), textValue, object);
 	}
 
 	/** Converts the displayed Yes/No text of a Boolean field to its value; unknown text is an invalid choice. */

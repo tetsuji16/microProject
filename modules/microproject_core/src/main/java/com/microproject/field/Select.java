@@ -56,8 +56,22 @@ public abstract class Select implements Map<Object, Object> {
 
 	public abstract Object[] getKeyArrayWithoutNull();
 
+	/** The choices for the edited object; only choices that differ between objects look at it. */
+	protected Object[] getKeyArrayWithoutNull(Object target) {
+		return getKeyArrayWithoutNull();
+	}
+
+	/** The value of a choice's text for the edited object; see {@link #getKeyArrayWithoutNull(Object)}. */
+	public Object getValue(Object key, Object target) throws InvalidChoiceException {
+		return getValue(key);
+	}
+
 	public Object[] getKeyArray() {
-		Object[] result = getKeyArrayWithoutNull();
+		return getKeyArray(null);
+	}
+
+	public Object[] getKeyArray(Object target) {
+		Object[] result = getKeyArrayWithoutNull(target);
 		if (result == null || !allowNull)
 			return result;
 		// if a null element should be added, add it at front
@@ -127,6 +141,15 @@ public abstract class Select implements Map<Object, Object> {
 			super(arg0, arg1);
 		}
 
+	}
+
+	/** The text fits several choices, so none of them is taken. */
+	public static class AmbiguousChoiceException extends InvalidChoiceException {
+		private static final long serialVersionUID = 1L;
+
+		public AmbiguousChoiceException(String text) {
+			super(text);
+		}
 	}
 
 	public int size() {

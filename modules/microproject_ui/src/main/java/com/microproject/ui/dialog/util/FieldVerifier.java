@@ -151,6 +151,12 @@ public class FieldVerifier extends InputVerifier {
 		}
 	}
 
+	/** A task or project takes the very calendar picked in the list; its name can also mean another one (#4114). */
+	private boolean choosesCalendarObject(Object chosen) {
+		return chosen instanceof com.microproject.model.calendar.WorkingCalendar && ("Field.taskCalendar".equals(field.getId())
+			|| objectRef.getObject() instanceof com.microproject.model.task.Project);
+	}
+
 	private boolean verifyInScope(JComponent component) {
 		if (updating) {
 			return true;
@@ -214,7 +220,7 @@ public class FieldVerifier extends InputVerifier {
 				return true;
 			}
 		}
-		if (!"Field.taskCalendar".equals(field.getId()) && newValue != null && value != null
+		if (!choosesCalendarObject(newValue) && newValue != null && value != null
 			&& newValue.toString().equals(value.toString()))
 			return true;
 		// A null string value displayed as an empty field is not an edit.
@@ -252,9 +258,8 @@ public class FieldVerifier extends InputVerifier {
 					&& objectRef.getObject() instanceof Task task ? task : null;
 				int oldConstraintType = constraintTask == null ? 0 : constraintTask.getConstraintType();
 				long oldConstraintDate = constraintTask == null ? 0L : constraintTask.getConstraintDate();
-				if ("Field.taskCalendar".equals(field.getId())
-					&& newValue instanceof com.microproject.model.calendar.WorkingCalendar calendar)
-					field.setValue(objectRef, source, calendar, context);
+				if (choosesCalendarObject(newValue))
+					field.setValue(objectRef, source, newValue, context);
 				else field.setText(objectRef,newValue.toString(),context);
 				Object updatedValue = field.getValue(objectRef, context);
 				EditSupport undoableEditSupport = objectRef.getDataFactory().getUndoController().getEditSupport();

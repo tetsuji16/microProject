@@ -405,8 +405,8 @@
 			<field property="taskCalendar" id="Field.taskCalendar"
 				dynamicOptions="true" help="Calendars">
 				<choice
-					list="com.microproject.model.calendar.CalendarService.allBaseCalendars"
-					finder="com.microproject.model.calendar.CalendarService.findBaseCalendar"
+					list="com.microproject.model.calendar.DocumentCalendars.choices"
+					finder="com.microproject.model.calendar.DocumentCalendars.named"
 					allowNull="true" />
 			</field>
 			<field property="wbsParent" id="Field.wbsParent"
@@ -503,8 +503,8 @@
 			<field property="baseCalendar" id="Field.baseCalendar"
 				dynamicOptions="true"  help="Calendars">
 				<choice
-					list="com.microproject.model.calendar.CalendarService.allBaseCalendars"
-					finder="com.microproject.model.calendar.CalendarService.findBaseCalendar"
+					list="com.microproject.model.calendar.DocumentCalendars.choices"
+					finder="com.microproject.model.calendar.DocumentCalendars.named"
 					allowNull="false" />
 			</field>
 		</class>

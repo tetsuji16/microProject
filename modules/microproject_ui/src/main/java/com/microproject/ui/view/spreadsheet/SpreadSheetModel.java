@@ -232,11 +232,16 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		try {
 			if (field.isBoolean() && value instanceof String text)
 				value = field.parseYesNo(text);
-			field.validateValue(getObjectInRow(row), value, validationContext(true));
+			field.validateValue(field.hasDynamicSelect() ? choiceTarget(getNodeInRow(row)) : getObjectInRow(row), value, validationContext(true));
 			TaskCommandGateway.validateResourceNames(getNodeInRow(row), field, value);
 		} catch (FieldParseException e) {
 			throw new RuntimeException(e);
 		}
+	}
+
+	/** The object whose document supplies a field's choices: that of the row, or for a blank row the sheet's document. */
+	Object choiceTarget(Node node) {
+		return node == null ? null : node.isVoid() ? getCache().getModel().getDataFactory() : node.getImpl();
 	}
 
 	/** Checks that the field accepts an empty value (a clear), without writing anything. */

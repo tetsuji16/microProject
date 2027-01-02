@@ -23,6 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
+import javax.swing.JComboBox;
+import javax.swing.JList;
+import javax.swing.ListCellRenderer;
+
 import com.microproject.configuration.Configuration;
 import com.microproject.model.calendar.WorkingCalendar;
 
@@ -38,6 +42,22 @@ public final class CalendarLabels {
 					&& java.util.Objects.equals(namesake.getName(), calendar.getName()))
 				return withUid(calendar);
 		return calendar.getName();
+	}
+
+	/** The items that a list component shows, for {@link #label}. */
+	static java.util.List<Object> items(JList<?> list) {
+		java.util.List<Object> items = new java.util.ArrayList<>();
+		for (int i = 0; i < list.getModel().getSize(); i++)
+			items.add(list.getModel().getElementAt(i));
+		return items;
+	}
+
+	/** Shows the calendars in the list of {@code choices} with their {@link #label}. */
+	public static void install(JComboBox<?> choices) {
+		ListCellRenderer<Object> original = (ListCellRenderer<Object>) choices.getRenderer();
+		((JComboBox<Object>) choices).setRenderer((list, item, index, selected, focused) -> original
+			.getListCellRendererComponent(list, item instanceof WorkingCalendar calendar ? label(calendar, items(list)) : item,
+				index, selected, focused));
 	}
 
 	static String withUid(WorkingCalendar calendar) {

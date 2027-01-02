@@ -51,6 +51,12 @@ public final class FieldTextParser {
 	 */
 	public static Object preprocess(Select select, boolean booleanField, String fieldId, String textValue)
 			throws FieldParseException {
+		return preprocess(select, booleanField, fieldId, textValue, null);
+	}
+
+	/** @param target the edited object, which decides what a text means when documents have different choices */
+	public static Object preprocess(Select select, boolean booleanField, String fieldId, String textValue, Object target)
+			throws FieldParseException {
 		Object value;
 		if (select != null) {
 			if (textValue == null)
@@ -59,7 +65,9 @@ public final class FieldTextParser {
 				textValue = Select.EMPTY;
 
 			try {
-				value = select.getValue(textValue);
+				value = select.getValue(textValue, target);
+			} catch (Select.AmbiguousChoiceException e) {
+				throw new FieldParseException(Messages.format("Message.ambiguousChoice", textValue));
 			} catch (InvalidChoiceException e) {
 				throw new FieldParseException(invalidChoiceMessage(textValue));
 			}
