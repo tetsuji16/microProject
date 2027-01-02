@@ -514,6 +514,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				return reportFailedModelRestore(owners, edit, restore);
 			}
 			@Override public Error pendingFatal() { return CommandRollback.pendingFatalRestoreFailure(); }
+			@Override public Throwable pendingUnrepaired() { return CommandRollback.pendingUnrepairedRestoreFailure(); }
 		};
 	}
 
