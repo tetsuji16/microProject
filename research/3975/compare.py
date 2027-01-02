@@ -9,12 +9,10 @@ import subprocess
 import sys
 import unicodedata
 
-FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed")
-RTL_VARIANTS = ("CID_CLUSTER_VISUAL", "CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE",
-                "CID_RTL_REVERSED", "CID_RTL_RUN_ACTUAL", "CID_RTL_TAGGED_VISUAL",
-                "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
+FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed", "ta", "km", "fa", "ur")
+RTL_FIXTURES = ("ar", "ar-mixed", "fa", "ur")
+RTL_VARIANTS = ("CID_CLUSTER_VISUAL", "CID_RTL_TAGGED_VISUAL", "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
 LTR_VARIANTS = ("CID_CLUSTER_VISUAL",)
-
 
 def run(argv, *, cwd=None):
     return subprocess.run([str(x) for x in argv], cwd=cwd, check=True,
@@ -76,7 +74,7 @@ def main():
             versions[name] = repr(exc)
     (root / "tool-versions.json").write_text(json.dumps(versions, ensure_ascii=False, indent=2), encoding="utf-8")
     for sample in FIXTURES:
-        for variant in (RTL_VARIANTS if sample.startswith("ar") else LTR_VARIANTS):
+        for variant in (RTL_VARIANTS if sample in RTL_FIXTURES else LTR_VARIANTS):
             stem = sample + "-" + variant
             document = root / (stem + ".pdf")
             row = {"sample": sample, "variant": variant, "exists": document.is_file(),
@@ -100,6 +98,11 @@ def main():
                         row["pdfjs_items"] = parsed["items"]
                         row["pdfjs_version"] = parsed["version"]
                         row["pdfjs_structure"] = parsed.get("structure")
+                        marked = parsed.get("markedStructureText")
+                        row["pdfjs_marked_structure"] = (receipt(marked, expected[sample]) if marked is not None
+                            else {"exact": False, "error": parsed.get("markedStructureError") or parsed.get("structureError") or "no structure text"})
+                        row["pdfjs_marked_items"] = parsed.get("markedItems")
+                        row["pdfjs_logical_ids"] = parsed.get("logicalIds")
                         actual = parsed["text"]
                     else:
                         actual = as_text(output.stdout)
@@ -111,9 +114,22 @@ def main():
                 try:
                     structural = run(["pdfinfo", "-struct-text", document])
                     row["poppler_structure"] = structural.stdout.decode("utf-8", "strict")
+                    # Only read the exact quoted text leaves in the API's
+                    # explicit logical structure, without character transforms.
+                    import re
+                    logical_text = "".join(match.group(1) for line in row["poppler_structure"].splitlines()
+                                           if (match := re.fullmatch(r'\s+"(.*)"', line)))
+                    row["poppler_marked_structure"] = receipt(logical_text, expected[sample])
                     (root / (stem + "-structure.txt")).write_text(row["poppler_structure"], encoding="utf-8")
                 except Exception as exc:
                     row["poppler_structure_error"] = repr(exc)
+            if variant.startswith("CID_RTL_TAGGED"):
+                box_path = document.with_name(document.name + ".pdfbox-structure.txt")
+                if box_path.exists():
+                    row["pdfbox_marked_structure"] = receipt(box_path.read_text(encoding="utf-8"), expected[sample])
+                else:
+                    box_error = document.with_name(document.name + ".pdfbox-structure.error.txt")
+                    row["pdfbox_marked_structure"] = {"exact": False, "error": box_error.read_text(encoding="utf-8") if box_error.exists() else "no PDFBox structural output"}
             for engine, command, image_name in (
                 ("poppler", ["pdftoppm", "-f", "1", "-l", "1", "-r", "144", "-png",
                              "-singlefile", document, root / (stem + "-POPPLER")], stem + "-POPPLER.png"),
@@ -150,18 +166,27 @@ def main():
                         for engine in engines},
             "render": {engine: row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")},
             "pdfjs_structure": row.get("pdfjs_structure"), "poppler_structure": row.get("poppler_structure"),
+            "structured_extraction": {name: row.get(name + "_marked_structure") for name in ("poppler", "pdfjs", "pdfbox")},
             "poppler_structure_error": row.get("poppler_structure_error"),
         }, ensure_ascii=False))
     def passes(row):
         return (all(row.get(engine, {}).get("exact", False) for engine in engines)
                 and all("png" in row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")))
     rtl_survivors = [variant for variant in RTL_VARIANTS if all(
-        passes(result[sample + "-" + variant]) for sample in FIXTURES if sample.startswith("ar"))]
-    ltr_pass = sum(passes(result[sample + "-CID_CLUSTER_VISUAL"]) for sample in FIXTURES if not sample.startswith("ar"))
+        passes(result[sample + "-" + variant]) for sample in RTL_FIXTURES)]
+    ltr_old = sum(passes(result[sample + "-CID_CLUSTER_VISUAL"]) for sample in ("hi","hi-mixed","th","th-mixed"))
+    ltr_new = {sample: passes(result[sample + "-CID_CLUSTER_VISUAL"]) for sample in ("ta","km")}
+    for sample in RTL_FIXTURES:
+        for variant in RTL_VARIANTS[1:]:
+            row = result[sample + "-" + variant]
+            print("STRUCT", sample, variant, {
+                engine: row.get(engine + "_marked_structure", {}).get("exact", False)
+                for engine in ("poppler","pdfjs","pdfbox")})
     print("RTL strict extraction + produced render candidates (NOT visual pass):", rtl_survivors)
-    print("LTR regression strict extraction and render outputs:", ltr_pass, "/ 4")
+    print("LTR old regression strict extraction and render outputs:", ltr_old, "/ 4")
+    print("LTR new scripts strict extraction and render outputs:", ltr_new)
     print("Independent human glyph/position review remains required on AWT/Poppler/MuPDF images.")
-    return 0 if rtl_survivors and ltr_pass == 4 else 1
+    return 0 if rtl_survivors and ltr_old == 4 and all(ltr_new.values()) else 1
 
 if __name__ == "__main__":
     sys.exit(main())

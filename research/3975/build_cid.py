@@ -11,7 +11,8 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.ttLib import TTFont
 
-FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed")
+FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed", "ta", "km", "fa", "ur")
+RTL_FIXTURES = ("ar", "ar-mixed", "fa", "ur")
 POINTS = 22
 X = 36
 Y = 46
@@ -167,7 +168,7 @@ def visual_bidi_groups(visual):
         groups.append([row])
     return groups
 
-def add_structure(pdf, page, logical, expected, variant):
+def add_structure(pdf, page, logical, expected, variant, lang):
     # Each MCID is unique and bound through the page's StructParents number
     # tree. K is logical cluster order even when the physical stream is visual.
     root = pdf.add()
@@ -177,9 +178,9 @@ def add_structure(pdf, page, logical, expected, variant):
     references = " ".join(f"{ref} 0 R" for ref in spans)
     parent_tree = pdf.add(f"<< /Nums [0 [{references}]] >>")
     pdf.set(root, f"<< /Type /StructTreeRoot /K [{document} 0 R] /ParentTree {parent_tree} 0 R /ParentTreeNextKey 1 >>")
-    pdf.set(document, f"<< /Type /StructElem /S /Document /P {root} 0 R /K [{paragraph} 0 R] /Lang (ar) >>")
+    pdf.set(document, f"<< /Type /StructElem /S /Document /P {root} 0 R /K [{paragraph} 0 R] /Lang ({lang}) >>")
     actual = f" /ActualText <FEFF{hx(expected)}>" if variant == "CID_RTL_TAGGED_ACTUAL" else ""
-    pdf.set(paragraph, f"<< /Type /StructElem /S /P /P {document} 0 R /Pg {page} 0 R /Lang (ar) "
+    pdf.set(paragraph, f"<< /Type /StructElem /S /P /P {document} 0 R /Pg {page} 0 R /Lang ({lang}) "
             f"/A << /O /Layout /WritingMode /RlTb >> /K [{references}]{actual} >>")
     for row, ref in zip(logical, spans):
         pdf.set(ref, f"<< /Type /StructElem /S /Span /P {paragraph} 0 R /Pg {page} 0 R /K {row.cid-1} >>")
@@ -251,11 +252,12 @@ def make_pdf(target, rows, expected, visual, variant):
     if variant == "CID_CLUSTER_WHOLE": commands.append("EMC")
     content = pdf.stream("\n".join(commands).encode("ascii"))
     page = pdf.add()
-    structure = add_structure(pdf, page, logical, expected, variant) if tagged else None
+    lang = target.stem.split('-')[0]
+    structure = add_structure(pdf, page, logical, expected, variant, lang) if tagged else None
     page_tags = " /StructParents 0 /Tabs /S" if tagged else ""
     pdf.set(page, f"<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 480 110] "
                   f"/Resources << /Font << /F1 {type0} 0 R >> >> /Contents {content} 0 R{page_tags} >>")
-    catalog_tags = f" /MarkInfo << /Marked true >> /StructTreeRoot {structure} 0 R /Lang (ar)" if tagged else ""
+    catalog_tags = f" /MarkInfo << /Marked true >> /StructTreeRoot {structure} 0 R /Lang ({lang})" if tagged else ""
     pdf.set(catalog, f"<< /Type /Catalog /Pages {pages} 0 R{catalog_tags} >>")
     pdf.set(pages, f"<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>")
     pdf.save(target)
@@ -271,10 +273,8 @@ def main():
     for sample in FIXTURES:
         expected = (args.artifacts / (sample + ".expected.txt")).read_text(encoding="utf-8").rstrip("\r\n\f")
         variants = ("CID_CLUSTER_VISUAL",)
-        if sample.startswith("ar"):
-            variants += ("CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE",
-                         "CID_RTL_REVERSED", "CID_RTL_RUN_ACTUAL", "CID_RTL_TAGGED_VISUAL",
-                         "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
+        if sample in RTL_FIXTURES:
+            variants += ("CID_RTL_TAGGED_VISUAL", "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
         for variant in variants:
             target = args.artifacts / (sample + "-" + variant + ".pdf")
             try:

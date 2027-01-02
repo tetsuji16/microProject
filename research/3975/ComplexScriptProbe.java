@@ -57,8 +57,8 @@ public final class ComplexScriptProbe {
     private enum Variant { GRAPHICS, LAYOUT_NONE, LAYOUT_RUN, LAYOUT_WHOLE }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 5) {
-            throw new IllegalArgumentException("Usage: <new output directory> <Arabic.ttf> <Devanagari.ttf> <Thai.ttf> <Latin.ttf>");
+        if (args.length != 8) {
+            throw new IllegalArgumentException("Usage: <new output directory> <Arabic.ttf> <Devanagari.ttf> <Thai.ttf> <Latin.ttf> <Tamil.ttf> <Khmer.ttf> <UrduNastaliq.ttf>");
         }
         Path out = Path.of(args[0]);
         Files.createDirectory(out); // refuse replacement of existing artifacts
@@ -70,7 +70,11 @@ public final class ComplexScriptProbe {
             new Sample("hi", "क्षेत्र में कार्य 123.45 ₹", Path.of(args[2])),
             new Sample("hi-mixed", "कर्म 123.45 ABC", Path.of(args[2])),
             new Sample("th", "งานที่เสร็จ 123.45 ฿", Path.of(args[3])),
-            new Sample("th-mixed", "น้ำ 123.45 ABC", Path.of(args[3]))
+            new Sample("th-mixed", "น้ำ 123.45 ABC", Path.of(args[3])),
+            new Sample("ta", "திட்டம் முடிந்தது 123.45 ₹ ABC", Path.of(args[5])),
+            new Sample("km", "គម្រោង 123.45 ៛ ABC", Path.of(args[6])),
+            new Sample("fa", "برنامه‌ریزی 123.45 ریال ABC", Path.of(args[1])),
+            new Sample("ur", "منصوبۂ 123.45 روپے ABC", Path.of(args[7]))
         };
         System.out.println("JDK=" + Runtime.version() + " OpenPDF=" +
             Document.class.getProtectionDomain().getCodeSource().getLocation());
