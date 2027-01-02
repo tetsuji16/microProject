@@ -76,6 +76,73 @@ class UsageNameAndWorkGuiAcceptanceTest {
 	private static final int CONTEXT = SavableToWorkspace.PERSIST;
 
 	@Test
+	void pastingFinishBeforeActualStartShowsReasonAndLeavesPeerWorkAlone() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "requires real Task Usage window");
+		var project = fixture();
+		var task = project.getTaskList().stream().filter(NormalTask.class::isInstance).map(NormalTask.class::cast).filter(t -> t.getWork(null) == 12 * HOUR).findFirst().orElseThrow();
+		task.setActualStart(project.getStart());
+		project.recalculate();
+		var workers = task.getAssignments().stream().map(com.microproject.model.assignment.Assignment.class::cast).toList();
+		assertEquals(2, workers.size());
+		var work = workers.stream().map(a -> a.getWork(null)).toList();
+		long duration = task.getDurationMillis(), total = task.getWork(null);
+		boolean client = com.microproject.util.Environment.isClientSide(), batch = com.microproject.util.Environment.isBatchMode();
+		com.microproject.util.Environment.setClientSide(true);
+		com.microproject.util.Environment.setBatchMode(false);
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			com.microproject.util.Alert.setPresenter(new SwingAlertPresenter());
+			var sheet = openUsage(app, true).getSpreadSheet();
+			var cell = onEdt(() -> {
+				var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualFinish");
+				var fields = new ArrayList<>(sheet.getFieldArray());
+				if (!fields.contains(field)) fields.add(field);
+				sheet.setFieldArray(fields);
+				var model = (SpreadSheetModel) sheet.getModel();
+				int row = java.util.stream.IntStream.range(0, model.getRowCount()).filter(r -> model.getObjectInRow(r) == workers.getFirst()).findFirst().orElseThrow();
+				int col = java.util.stream.IntStream.range(0, sheet.getColumnCount()).filter(c -> field.equals(model.getFieldInViewColumn(c))).findFirst().orElseThrow();
+				var bounds = sheet.getCellRect(row, col, true);
+				sheet.scrollRectToVisible(bounds);
+				var origin = sheet.getLocationOnScreen();
+				bounds.translate(origin.x, origin.y);
+				return bounds;
+			});
+			var key = new java.awt.datatransfer.StringSelection(com.microproject.options.EditOption.getInstance().getShortDateFormat()
+				.format(new java.util.Date(project.getStart() - 3L * 24L * HOUR)));
+			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(key, key);
+			click(app.robot(), cell);
+			GuiAcceptanceSupport.await(() -> onEdt(sheet::isFocusOwner), "assignment cell did not receive keyboard focus");
+			app.robot().keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			app.robot().keyPress(java.awt.event.KeyEvent.VK_V);
+			app.robot().keyRelease(java.awt.event.KeyEvent.VK_V);
+			app.robot().keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			var reason = com.microproject.i18n.Messages.getString("Message.assignmentFinishNotAfterStart");
+			var dialog = new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> {
+				for (var candidate : java.awt.Window.getWindows()) {
+					if (!(candidate instanceof javax.swing.JDialog d) || !d.isShowing() || !d.isModal()) continue;
+					if (com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(d).stream()
+							.anyMatch(c -> c instanceof javax.swing.JOptionPane pane && String.valueOf(pane.getMessage()).contains(reason))) {
+						dialog.set(d); return true;
+					}
+				}
+				return false;
+			}), "visible paste refusal must explain the actual start / working time boundary");
+			try {
+				assertEquals(work, workers.stream().map(a -> a.getWork(null)).toList());
+				assertEquals(total, task.getWork(null)); assertEquals(duration, task.getDurationMillis());
+			} finally {
+				app.robot().keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+				app.robot().keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> !dialog.get().isShowing(), "physical Escape did not close the refusal");
+			}
+		} finally {
+			com.microproject.util.Alert.setPresenter(null);
+			com.microproject.util.Environment.setClientSide(client);
+			com.microproject.util.Environment.setBatchMode(batch);
+		}
+	}
+
+	@Test
 	void ribbonUsageShowsHierarchyTotalsAndRealWorkBucketsAfterReopen(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "requires real Task and Resource Usage windows");
 		Project created = fixture();
