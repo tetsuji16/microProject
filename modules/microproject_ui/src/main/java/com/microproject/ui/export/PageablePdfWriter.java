@@ -19,14 +19,11 @@ import org.openpdf.text.Document;
 import org.openpdf.text.Rectangle;
 import org.openpdf.text.pdf.PdfContentByte;
 import org.openpdf.text.pdf.PdfWriter;
-import org.openpdf.text.pdf.DefaultFontMapper;
-import com.microproject.reports.text.ReportFontProvider;
 import com.microproject.print.ExtendedPageFormat;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.ViewPrintable;
 
 final class PageablePdfWriter {
-	static final String REGULAR_FACE = "Noto Sans JP", BOLD_FACE = "Noto Sans JP Bold";
 
     @FunctionalInterface interface ReportStreamFactory { OutputStream open(File file) throws IOException; }
     private final ReportStreamFactory reportStream;
@@ -40,8 +37,8 @@ final class PageablePdfWriter {
 			if (pageCount == 0) return;
 			java.awt.print.PageFormat pageFormat = pageable.getPageFormat(0);
 			try {
-				writeReportAtomically(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
-					(page, graphics) -> report.print(graphics, pageFormat, page));
+				writeAtomically(file, progress, pageCount, pageFormat.getWidth(), pageFormat.getHeight(),
+					(page, graphics) -> report.print(graphics, pageFormat, page), GraphPdfGraphics::report, false);
 			} catch (ReportPdfPublicationFailure failure) {
 				throw failure;
 			} catch (IOException failure) {
@@ -59,19 +56,19 @@ final class PageablePdfWriter {
 		if (output.pageCount() == 0) return;
 		ViewPrintable printable = output.printable();
 		ExtendedPageFormat pageFormat = output.pageFormat();
-		writePages(file, progress, output.pageCount(), pageFormat.getWidth(), pageFormat.getHeight(),
+		writeAtomically(file, progress, output.pageCount(), pageFormat.getWidth(), pageFormat.getHeight(),
 			(page, graphics) -> printable.print(graphics, page), GraphPdfGraphics::new, true);
 	}
 
 	/** Report rendering may discover a missing glyph on the last page. Never truncate the user's selected target. */
-	private void writeReportAtomically(File file, DoubleConsumer progress, int pageCount, double pageWidth,
-			double pageHeight, PagePainter painter) throws Exception {
+	private void writeAtomically(File file, DoubleConsumer progress, int pageCount, double pageWidth,
+			double pageHeight, PagePainter painter, PageGraphics graphics, boolean swingBacked) throws Exception {
 		var destination = ReportPdfDestination.capture(file.toPath());
 		Path target = destination.target();
 		Path temporary = Files.createTempFile(target.getParent(), ".microproject-report-", ".pdf.tmp");
 		try {
 			writePages(temporary.toFile(), progress, pageCount, pageWidth, pageHeight,
-				painter, ReportPdfGraphics::new, false);
+				painter, graphics, swingBacked);
 			SafeFileReplace.forceToDisk(temporary);
 			destination.prepareReplacement(temporary);
 			// Refuse a non-atomic move: a failed publication must not replace the original.
@@ -88,7 +85,7 @@ final class PageablePdfWriter {
 	}
 
 	@FunctionalInterface private interface PageGraphics {
-		Graphics2D create(PdfContentByte content, float width, float height, DefaultFontMapper mapper);
+		Graphics2D create(PdfContentByte content, float width, float height, LocalPdfFonts mapper);
 	}
 
 	// The page paint scope is intentionally close-only: closing drains buffered bytes and
@@ -97,7 +94,7 @@ final class PageablePdfWriter {
 	private void writePages(File file, DoubleConsumer progress, int pageCount, double pageWidth,
 			double pageHeight, PagePainter painter, PageGraphics pageGraphics, boolean swingBacked) throws Exception {
 		Document document = new Document();
-		DefaultFontMapper fontMapper = embeddedJapaneseFontMapper();
+		LocalPdfFonts fontMapper = new LocalPdfFonts();
 		try (OutputStream fileOutput = swingBacked ? new FileOutputStream(file) : reportStream.open(file)) {
 			var output = new PagePaintOutputStream(fileOutput);
 			PdfWriter writer = PdfWriter.getInstance(document, output);
@@ -121,35 +118,5 @@ final class PageablePdfWriter {
 				if (document.isOpen()) document.close();
 			}
 		}
-	}
-
-	static DefaultFontMapper embeddedJapaneseFontMapper() {
-		DefaultFontMapper mapper = new DefaultFontMapper();
-		String[] styles = { "plain", "bold", "italic", "bolditalic" };
-		byte[] regular = PdfFaces.REGULAR, bold = PdfFaces.BOLD;
-		byte[][] faces = { regular, bold, regular, bold };
-		for (String family : new String[] { "Dialog", "SansSerif", "Serif", "Monospaced" }) {
-			for (int index = 0; index < styles.length; index++)
-				mapper.putName(family + "." + styles[index], fontParameters(faces[index], index == 1 || index == 3));
-		}
-		mapper.putName(REGULAR_FACE, fontParameters(faces[0], false));
-		mapper.putName(BOLD_FACE, fontParameters(faces[1], true));
-		return mapper;
-	}
-
-	/** Prepare once from private copies; the original report fonts, UI metrics and other export formats are unchanged. */
-	private static final class PdfFaces {
-		static final byte[] REGULAR = PdfCffIdentity.prepare(ReportFontProvider.regularBytes());
-		static final byte[] BOLD = PdfCffIdentity.prepare(ReportFontProvider.boldBytes());
-	}
-
-	private static DefaultFontMapper.BaseFontParameters fontParameters(byte[] fontBytes, boolean bold) {
-		DefaultFontMapper.BaseFontParameters parameters = new DefaultFontMapper.BaseFontParameters(
-			bold ? "NotoSansJP-Bold.otf" : "NotoSansJP-Regular.otf");
-		parameters.encoding = org.openpdf.text.pdf.BaseFont.IDENTITY_H;
-		parameters.embedded = true;
-		parameters.cached = true;
-		parameters.ttfAfm = fontBytes;
-		return parameters;
 	}
 }

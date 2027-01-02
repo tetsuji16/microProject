@@ -37,7 +37,7 @@ class PdfJapaneseWithEnglishFontTest {
 		PdfWriter writer = PdfWriter.getInstance(document, pdf);
 		document.open();
 		var graphics = new GraphPdfGraphics(writer.getDirectContent(), 595, 842,
-			PageablePdfWriter.embeddedJapaneseFontMapper());
+			new LocalPdfFonts());
 		graphics.setFont(font);
 		graphics.drawString(TASK_NAME, 40, 40);
 		graphics.dispose();

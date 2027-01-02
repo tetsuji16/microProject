@@ -27,7 +27,7 @@ import com.microproject.ui.print.GraphPageable;
 class ReportPdfExportSafetyTest {
 	@TempDir Path directory;
 	private static final byte[] ORIGINAL = "original PDF that must not be replaced".getBytes(StandardCharsets.UTF_8);
-	private static final String MISSING = "\uB0A0"; // Korean Hangul, not in the current Japanese bundled faces.
+	private static final String MISSING = "\u0378"; // Unassigned code point.
 
 	@ParameterizedTest
 	@ValueSource(strings={"title", "header", "group", "section", "late-body", "scaled-header"})
@@ -40,12 +40,37 @@ class ReportPdfExportSafetyTest {
 		Files.write(target, ORIGINAL);
 		var failure = assertThrows(RuntimeException.class,
 			() -> write(report, target, ignored -> { }));
-		assertTrue(failure.getMessage().contains("U+B0A0"), failure.toString());
+		assertTrue(failure.getMessage().contains("U+0378"), failure.toString());
 		assertArrayEquals(ORIGINAL, Files.readAllBytes(target));
 		Path absent = directory.resolve(route + "-new.pdf");
 		assertThrows(RuntimeException.class, () -> write(report, absent, ignored -> { }));
 		assertFalse(Files.exists(absent));
 		try (var files = Files.list(directory)) { assertEquals(List.of(target), files.toList()); }
+	}
+
+	@Test
+	void multilingualReportPreservesHeadersAndValues() throws Exception {
+		var headers = List.of("날짜", "工时", "Date", "日付", "Datum");
+		var values = List.of("실제 비용", "实际成本", "1 234,50 ₽", "実績費用", "Ist-Kosten");
+		List<Field> fields = new ArrayList<>();
+		for (String header : headers) {
+			Field field = new Field();
+			field.setId("Field.name");
+			field.setName(header);
+			field.setColumnWidth(100);
+			fields.add(field);
+		}
+		var report = new ReportModel("Report", fields, List.of(new ArrayList<Object>(values),
+			List.of("2026-12-31", "123.45", "£123.45", "¥123", "123,45 €")),
+			new int[]{100,100,100,100,100}, -1, java.util.Arrays.asList(null,null),
+			"Project", false, false, true, headers, List.of(), Locale.US);
+		Path target = directory.resolve("languages.pdf");
+		write(new ReportPrintable(report), target, ignored -> { });
+		try (PdfReader reader = new PdfReader(Files.readAllBytes(target))) {
+			String text = new PdfTextExtractor(reader).getTextFromPage(1).replaceAll("[   ]+", " ");
+			for (var row : List.of(headers, values, List.of("2026-12-31", "123.45", "£123.45", "¥123", "123,45 €")))
+				for (String cell : row) assertTrue(text.contains(cell.replace(' ', ' ')), text);
+		}
 	}
 
 	@Test
@@ -83,7 +108,7 @@ class ReportPdfExportSafetyTest {
 	void actualExportJobReportsTheMissingGlyphInTheCurrentUiLanguageAndPreservesDestination() throws Exception {
 		Path target = directory.resolve("user-report.pdf");
 		Files.write(target, ORIGINAL);
-		assertActualJobFailure(model("title"), target, "レポート用の同梱フォントでは文字 U+B0A0 を表示できません。PDF出力を中止しました。出力先のファイルは変更されていません。利用可能な場合はレポートのデータをCSVで出力するか、対応フォントの拡充についてサポートにお問い合わせください。");
+		assertActualJobFailure(model("title"), target, "利用可能なローカルフォントでは文字 U+0378 を表示できません。PDF出力を中止しました。出力先のファイルは変更されていません。利用可能な場合はレポートのデータをCSVで出力するか、対応フォントの拡充についてサポートにお問い合わせください。");
 		assertArrayEquals(ORIGINAL, Files.readAllBytes(target));
 	}
 

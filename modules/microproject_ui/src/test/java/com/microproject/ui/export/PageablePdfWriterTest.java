@@ -33,7 +33,6 @@ import org.openpdf.text.pdf.PRTokeniser;
 import org.openpdf.text.pdf.RandomAccessFileOrArray;
 import com.microproject.reports.text.ReportFontProvider;
 import org.openpdf.text.pdf.PdfArray;
-import org.openpdf.text.pdf.DefaultFontMapper;
 import org.openpdf.text.pdf.PdfDictionary;
 import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PRStream;
@@ -88,8 +87,8 @@ class PageablePdfWriterTest {
 						assertTrue(text.contains((String) values.get(i)), "Missing value " + i + " in " + text);
 					assertTrue(text.contains("日本語プロジェクト"));
 					assertTrue(!text.contains("Hidden field"));
-					assertTrue(hasEmbeddedReportFace(reader, "NotoSansJP-Regular"), "PDF must embed the regular report font");
-					assertTrue(hasEmbeddedReportFace(reader, "NotoSansJP-Bold"), "PDF must embed the bold report font");
+					assertTrue(hasEmbeddedReportFace(reader, new LocalPdfFonts().select('日', false).pdf().getPostscriptFontName()), "PDF must embed the regular report font");
+					assertTrue(hasEmbeddedReportFace(reader, new LocalPdfFonts().select('日', true).pdf().getPostscriptFontName()), "PDF must embed the bold report font");
 				}
 			}
 		} finally { Locale.setDefault(originalLocale); }
@@ -127,12 +126,11 @@ class PageablePdfWriterTest {
 
 	@Test
 	void cjkPdfMapperUsesDistinctRealFacesForRegularAndBoldStylesWhenAvailable() {
-		DefaultFontMapper mapper = PageablePdfWriter.embeddedJapaneseFontMapper();
-		DefaultFontMapper.BaseFontParameters regular = mapper.getBaseFontParameters("Dialog.plain");
-		DefaultFontMapper.BaseFontParameters bold = mapper.getBaseFontParameters("Dialog.bold");
-		assertTrue(regular != null && bold != null, "the bundled Japanese font must map both logical styles");
-		assertNotEquals(regular.fontName, bold.fontName, "regular and bold must use distinct bundled faces");
-		assertTrue(regular.ttfAfm.length > 0 && bold.ttfAfm.length > 0, "font data must come from bundled resources");
+		var fonts = new LocalPdfFonts();
+		var regular = fonts.select('日', false);
+		var bold = fonts.select('日', true);
+		assertTrue(regular.pdf().isEmbedded() && bold.pdf().isEmbedded());
+		assertNotEquals(regular.pdf().getPostscriptFontName(), bold.pdf().getPostscriptFontName());
 	}
 
 	@Test
@@ -189,14 +187,42 @@ class PageablePdfWriterTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(ints = { 2, 0x100, 0x200, 0x104, 0x208 })
+	void restrictedFacesAreRejectedAtTheirCollectionOffset(int flags) throws Exception {
+		var data = ByteBuffer.allocate(128);
+		int offset = 32;
+		data.putShort(offset + 4, (short) 1);
+		data.putInt(offset + 12, 0x4f532f32).putInt(offset + 20, 80).putInt(offset + 24, 10);
+		data.putShort(88, (short) 4);
+		assertTrue(LocalPdfFonts.embeddable(data, offset));
+		data.putShort(88, (short) flags);
+		assertTrue(!LocalPdfFonts.embeddable(data, offset));
+	}
+
+	@Test
+	void graphPhysicalSourceFaceDoesNotShadowEmbeddedRun() throws Exception {
+		var source = new LocalPdfFonts().select('日', false).font().deriveFont(12f);
+		var output = new java.io.ByteArrayOutputStream();
+		var document = new org.openpdf.text.Document();
+		var writer = org.openpdf.text.pdf.PdfWriter.getInstance(document, output);
+		document.open();
+		try {
+			var g = new GraphPdfGraphics(writer.getDirectContent(), 400, 200, new LocalPdfFonts());
+			try {
+				g.setFont(source);
+				g.drawString("日本語", 20, 40);
+			} finally { g.dispose(); }
+		} finally { document.close(); }
+		try (PdfReader reader = new PdfReader(output.toByteArray())) {
+			assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("日本語"));
+			assertPaintableJapaneseGlyphs(reader);
+		}
+	}
+
 	@Test
 	void graphEmbedsBothPhysicalFacesWithoutDependingOnPlatformLogicalFontNames() throws Exception {
-		// macOS may report the logical full name "Dialog", not "Dialog.plain".
-		// Supply only our two physical font entries; a logical re-lookup would silently emit WinAnsi.
-		DefaultFontMapper embedded = PageablePdfWriter.embeddedJapaneseFontMapper();
-		DefaultFontMapper physical = new DefaultFontMapper();
-		for (String face : List.of("Noto Sans JP", "Noto Sans JP Bold"))
-			physical.putName(face, java.util.Objects.requireNonNull(embedded.getBaseFontParameters(face)));
+		var physical = new LocalPdfFonts();
 		var output = new java.io.ByteArrayOutputStream();
 		var document = new org.openpdf.text.Document();
 		var writer = org.openpdf.text.pdf.PdfWriter.getInstance(document, output);
@@ -214,7 +240,7 @@ class PageablePdfWriterTest {
 			String text = new PdfTextExtractor(reader).getTextFromPage(1);
 			assertTrue(text.contains("A日本語") && text.contains("BПривет"), "Physical faces not selected: " + text);
 			assertPaintableJapaneseGlyphs(reader);
-			assertTrue(embeddedFace(reader, "NotoSansJP-Bold") != null, "Missing bold fallback");
+			assertTrue(embeddedFace(reader, physical.select('П', true).pdf().getPostscriptFontName()) != null, "Missing bold fallback");
 		}
 	}
 
@@ -352,7 +378,7 @@ class PageablePdfWriterTest {
 							dots = true;
 						}
 						if (!"日月".equals(run)) continue;
-						float glyphWidth = size; // both ideographs are exactly one em in the actual bundled face.
+						float glyphWidth = size; // both ideographs are exactly one em in the test CJK face.
 						float inkBox = sx * glyphWidth, step = sx * (glyphWidth + spacing);
 						assertTrue(sx >= .4f * sy && step >= .9f * inkBox && step <= 1.1f * inkBox,
 								"Overlapping or over-spaced glyphs: width=" + inkBox + ", advance=" + step);
@@ -366,13 +392,28 @@ class PageablePdfWriterTest {
 		} finally { tokens.close(); }
 	}
 
-	/** ToUnicode can be correct while every Japanese glyph is blank. Inspect the embedded, subset CFF itself. */
+	/** ToUnicode can be correct while every Japanese glyph is blank. Inspect the embedded subset itself. */
 	private static void assertPaintableJapaneseGlyphs(PdfReader reader) throws Exception {
-		byte[] data = java.util.Objects.requireNonNull(embeddedFace(reader, "NotoSansJP-Regular"));
+		byte[] data = java.util.Objects.requireNonNull(embeddedFace(reader, new LocalPdfFonts().select('日', false).pdf().getPostscriptFontName()));
+		var local = new LocalPdfFonts().select('日', false).font();
+		if (ByteBuffer.wrap(data).getInt() == 0x00010000) {
+			// OpenPDF omits the name table from TrueType subsets, so inspect loca directly.
+			var ttf = ByteBuffer.wrap(data);
+			int head = table(ttf, 0x68656164), loca = table(ttf, 0x6c6f6361);
+			int stride = ttf.getShort(head + 50) == 0 ? 2 : 4;
+			var vector = local.createGlyphVector(new FontRenderContext(null, true, true), "日本語");
+			for (int i = 0; i < vector.getNumGlyphs(); i++) {
+				int gid = vector.getGlyphCode(i);
+				int pos = loca + gid * stride;
+				assertTrue(gid > 0 && cffOffset(data, pos + stride, stride) > cffOffset(data, pos, stride),
+						"Missing TrueType outline for " + gid);
+			}
+			return;
+		}
 		var dict = new PdfCffIdentity.CidDictionary(new RandomAccessFileOrArray(data));
 		var font = ByteBuffer.wrap(data);
 		int charset = dict.offset("charset"), strings = dict.offset("CharStrings");
-		var glyphs = ReportFontProvider.regular(12).createGlyphVector(new FontRenderContext(null, true, true), "日本語");
+		var glyphs = local.createGlyphVector(new FontRenderContext(null, true, true), "日本語");
 		for (int i = 0; i < glyphs.getNumGlyphs(); i++) {
 			int gid = glyphs.getGlyphCode(i);
 			// With Identity-H, GID must be the CID of the actual painted charstring, not just the ToUnicode code.
@@ -385,6 +426,14 @@ class PageablePdfWriterTest {
 			assertTrue(cffOffset(data, pos + width, width) - cffOffset(data, pos, width) > 1,
 					"Empty charstring for glyph " + gid);
 		}
+	}
+
+	private static int table(ByteBuffer data, int tag) {
+		for (int i = 0; i < Short.toUnsignedInt(data.getShort(4)); i++) {
+			int offset = 12 + 16 * i;
+			if (data.getInt(offset) == tag) return data.getInt(offset + 8);
+		}
+		throw new AssertionError("Missing font table " + tag);
 	}
 
 	private static int cffOffset(byte[] data, int pos, int width) {
