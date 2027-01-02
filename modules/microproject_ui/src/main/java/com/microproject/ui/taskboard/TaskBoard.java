@@ -241,7 +241,7 @@ public final class TaskBoard extends JPanel {
 	/** Shows the cards in this order. The stored board and the plan keep theirs. */
 	void setOrder(BoardInsight.Order chosen) {
 		order = chosen;
-		refresh();
+		showCards();
 	}
 
 	static String limitText(String key, Object... arguments) {
@@ -727,6 +727,12 @@ public final class TaskBoard extends JPanel {
 
 	/** Rebuilds the columns and cards from the project's current data, task names and progress. */
 	public void refresh() {
+		insight = BoardInsight.capture(project);
+		showCards();
+	}
+
+	/** Another order of the same document state needs no new analysis. */
+	private void showCards() {
 		long selected = 0L;
 		boolean focused = false;
 		for (var shown : cardLists.entrySet()) {
@@ -737,7 +743,6 @@ public final class TaskBoard extends JPanel {
 			if (focused) break;
 		}
 		shownTaskIds.clear();
-		insight = BoardInsight.capture(project);
 		columnsPanel.removeAll();
 		cardLists.clear();
 		listModels.clear();
