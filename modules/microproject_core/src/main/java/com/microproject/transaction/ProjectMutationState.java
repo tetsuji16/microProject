@@ -202,13 +202,13 @@ public final class ProjectMutationState {
 		for (Runnable withdrawal : withdrawals.reversed()) {
 			try { withdrawal.run(); }
 			catch (Throwable current) {
-				if (failure != current) failure = combine(failure, current);
+				if (failure != current) failure = combineRestoration(failure, current);
 			}
 		}
 		while (context.completed.size() > checkpoint.completedScopes) {
 			try { context.completed.removeLast().run(); }
 			catch (Throwable current) {
-				if (failure != current) failure = combine(failure, current);
+				if (failure != current) failure = combineRestoration(failure, current);
 			}
 		}
 		for (var entry : context.revisions.entrySet()) {
@@ -216,7 +216,7 @@ public final class ProjectMutationState {
 			long value = before == null ? entry.getValue().longValue() - 1L : before.longValue();
 			try { context.revisionRestorers.get(entry.getKey()).accept(value); }
 			catch (Throwable current) {
-				if (failure != current) failure = combine(failure, current);
+				if (failure != current) failure = combineRestoration(failure, current);
 			}
 		}
 		context.revisions.clear();
@@ -299,6 +299,16 @@ public final class ProjectMutationState {
 	 */
 	public static Object currentOperation() {
 		return COORDINATOR.isHeldByCurrentThread() ? CONTEXT.get() : null;
+	}
+
+	/** Metadata withdrawal must finish independent bookkeeping, but cannot hide the first fatal restore. */
+	private static Throwable combineRestoration(Throwable failure, Throwable current) {
+		if (failure == null) return current;
+		if (RestorationFailure.isFatal(failure)) {
+			RestorationFailure.attachDiagnostic(failure, current);
+			return failure;
+		}
+		return RestorationFailure.primary(failure, current);
 	}
 
 	private static Throwable combine(Throwable failure, Throwable current) {
