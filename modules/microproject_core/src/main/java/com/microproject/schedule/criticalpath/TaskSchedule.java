@@ -444,6 +444,10 @@ public final class TaskSchedule implements Cloneable {
 					setEnd(needsCalculation);
 				else
 					setEnd(0); 
+			} else if (oldEnd != newEnd && task instanceof NormalTask normal && normal.hasHistoricalFlatSchedule()) {
+				// Its dates are fixed, so the finish is already set here. The visit after the children must still
+				// see a change, or the links from this summary keep the previous finish.
+				setEnd(needsCalculation);
 			}
 			return;
 		}

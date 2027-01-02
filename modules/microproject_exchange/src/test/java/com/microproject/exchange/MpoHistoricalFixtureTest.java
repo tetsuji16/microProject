@@ -343,6 +343,9 @@ class MpoHistoricalFixtureTest {
 		assertEquals("Phase 4: Design and Verification", ((Task) predecessor.getPredecessor()).getName());
 		assertEquals(DependencyType.Kind.FS, predecessor.getDependencyKind());
 		assertEquals(0L, predecessor.getLag());
+
+		// The project ends with its tasks, and not at a date calculated while the file was read.
+		assertEquals(LocalDateTime.of(2026, 6, 5, 10, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), project.getEnd());
 	}
 
 	private static void assertFixedScheduleSemantics(Project project) {
