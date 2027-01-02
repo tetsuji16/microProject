@@ -34,7 +34,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-import com.microproject.configuration.CircularDependencyException;
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
@@ -1348,13 +1347,8 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 
 	void addCalendarTime(long start, long end, boolean nonStop) {
 		if (actualExceptionsCalendar == null) {
-			WorkCalendar base = getEffectiveWorkCalendar();
-			actualExceptionsCalendar = CalendarService.getInstance().getStandardBasedInstance();
-			try {
-				actualExceptionsCalendar.setBaseCalendar(base);
-			} catch (CircularDependencyException e) {
-				throw new IllegalStateException("Unable to set base calendar", e);
-			}
+			// Private to this assignment: it must never be registered as a base calendar that users can choose.
+			actualExceptionsCalendar = WorkingCalendar.getInstanceBasedOn(getEffectiveWorkCalendar());
 		}
 		actualExceptionsCalendar.addCalendarTime(start, end, nonStop);
 	}

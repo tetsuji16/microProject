@@ -31,6 +31,8 @@ import com.microproject.model.time.ImmutableInterval;
 import com.microproject.field.FieldContext;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.BaseCalendarChoicesFixture;
+import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkWeek;
 import com.microproject.model.calendar.WorkWeekPeriod;
@@ -55,6 +57,9 @@ class NonworkingActualWorkRoundTripTest {
 	private static final String OTHER = "Untouched";
 
 	private enum Rest { PROJECT_HOLIDAY, TASK_HOLIDAY, RESOURCE_HOLIDAY, WORK_WEEK }
+
+	@RegisterExtension
+	final BaseCalendarChoicesFixture calendarChoices = new BaseCalendarChoicesFixture();
 
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
@@ -94,10 +99,13 @@ class NonworkingActualWorkRoundTripTest {
 		project.getCalendarOption().setAddedCalendarTimeIsNonStop(nonStop);
 		com.microproject.options.CalendarOption.getInstance().setAddedCalendarTimeIsNonStop(nonStop);
 		try {
+			List<WorkingCalendar> choices = baseCalendars();
 			if (before > 0) enter(project, 0, 1, before);
 			enter(project, offset, days, hours);
+			assertEquals(choices, baseCalendars(), "the private calendar is not offered as a base calendar");
 			assertEquals(hours * HOUR, actual(assignment(project, TASK), offset, days), "the edit records the actual work");
 			assertRoundTrip(project, offset, days, directory);
+			assertNamed(baseCalendars());
 		} finally {
 			com.microproject.options.CalendarOption.getInstance().setAddedCalendarTimeIsNonStop(false);
 		}
@@ -125,6 +133,7 @@ class NonworkingActualWorkRoundTripTest {
 		var baseline = assignment(project, TASK).getBaselineValues(0);
 		assertNotNull(baseline);
 		Object before = assignment(project, TASK).backupDetail();
+		List<WorkingCalendar> choices = baseCalendars();
 		State planned = state(project);
 		enter(project, 2, 1, 2);
 		State recorded = state(project);
@@ -133,10 +142,15 @@ class NonworkingActualWorkRoundTripTest {
 		SwingUtilities.invokeAndWait(edit::undo);
 		recalculate(project);
 		assertEquals(planned, state(project));
+		assertEquals(choices, baseCalendars());
 		assertRoundTrip(project, 2, 1, directory);
+		// Reopening can register the project's named calendars independently of the edit.
+		assertNamed(baseCalendars());
+		choices = baseCalendars();
 		SwingUtilities.invokeAndWait(edit::redo);
 		recalculate(project);
 		assertEquals(recorded, state(project));
+		assertEquals(choices, baseCalendars());
 		Project loaded = assertRoundTrip(project, 2, 1, directory);
 		assertEquals(baseline, assignment(loaded, TASK).getBaselineValues(0));
 
@@ -145,6 +159,16 @@ class NonworkingActualWorkRoundTripTest {
 		enter(loaded, 2, 1, 3);
 		assertEquals(state(project), state(loaded));
 		assertRoundTrip(loaded, 2, 1, directory);
+		assertNamed(baseCalendars());
+	}
+
+	private static List<WorkingCalendar> baseCalendars() {
+		return CalendarService.getInstance().getBaseCalendars();
+	}
+
+	private static void assertNamed(List<WorkingCalendar> calendars) {
+		for (WorkingCalendar calendar : calendars)
+			assertEquals(false, calendar.getName() == null || calendar.getName().isBlank(), "an unnamed base calendar is offered");
 	}
 
 	/** The XML of the same assignment goes through the same rows. */
