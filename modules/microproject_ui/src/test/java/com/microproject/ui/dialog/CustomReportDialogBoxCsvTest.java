@@ -218,12 +218,12 @@ class CustomReportDialogBoxCsvTest {
 	void chartTemplateBuildsTheMicrosoftProjectWorkSeries() {
 		CategoryDataset dataset = CustomReportDialogBox.createWorkChart(List.of()).getCategoryPlot().getDataset();
 		assertEquals(3, dataset.getRowCount());
-		assertEquals("Work", dataset.getRowKey(0));
-		assertEquals("Actual Work", dataset.getRowKey(1));
-		assertEquals("Remaining Work", dataset.getRowKey(2));
-		assertEquals(0D, dataset.getValue("Work", "Project").doubleValue());
-		assertEquals(0D, dataset.getValue("Actual Work", "Project").doubleValue());
-		assertEquals(0D, dataset.getValue("Remaining Work", "Project").doubleValue());
+		assertEquals(com.microproject.i18n.Messages.getString("Field.work"), dataset.getRowKey(0));
+		assertEquals(com.microproject.i18n.Messages.getString("Field.actualWork"), dataset.getRowKey(1));
+		assertEquals(com.microproject.i18n.Messages.getString("Field.remainingWork"), dataset.getRowKey(2));
+		assertEquals(0D, dataset.getValue(0, 0).doubleValue());
+		assertEquals(0D, dataset.getValue(1, 0).doubleValue());
+		assertEquals(0D, dataset.getValue(2, 0).doubleValue());
 	}
 
 	@Test
@@ -250,9 +250,9 @@ class CustomReportDialogBoxCsvTest {
 			.mapToDouble(task -> ((NormalTask) task).getCost(null)).sum(), 0.001D);
 		var dataset = CustomReportDialogBox.createWorkChart(List.of(summary, nested, first, second))
 			.getCategoryPlot().getDataset();
-		assertEquals(12D, dataset.getValue("Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(3D, dataset.getValue("Actual Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(9D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
+		assertEquals(12D, dataset.getValue(0, 0).doubleValue(), 0.000001D);
+		assertEquals(3D, dataset.getValue(1, 0).doubleValue(), 0.000001D);
+		assertEquals(9D, dataset.getValue(2, 0).doubleValue(), 0.000001D);
 	}
 
 	@Test
@@ -275,9 +275,9 @@ class CustomReportDialogBoxCsvTest {
 		assertEquals(0D, summaryOnly.summaryOwnFixedCost());
 		var dataset = CustomReportDialogBox.createWorkChart(List.of(assignedSummary, child))
 			.getCategoryPlot().getDataset();
-		assertEquals(16D, dataset.getValue("Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(6D, dataset.getValue("Actual Work", "Project").doubleValue(), 0.000001D);
-		assertEquals(10D, dataset.getValue("Remaining Work", "Project").doubleValue(), 0.000001D);
+		assertEquals(16D, dataset.getValue(0, 0).doubleValue(), 0.000001D);
+		assertEquals(6D, dataset.getValue(1, 0).doubleValue(), 0.000001D);
+		assertEquals(10D, dataset.getValue(2, 0).doubleValue(), 0.000001D);
 	}
 
 	/** #2451: the "Name contains" condition is saved with a preset; a preset without one clears it. */

@@ -57,6 +57,73 @@ class CustomReportChartFontTest {
 		}
 	}
 
+	@Test
+	void workChartRendersLocalizedLegendCategoryAndHoursWithIndependentLabels() throws Exception {
+		var oldLocale = java.util.Locale.getDefault();
+		try {
+			for (var labels : List.of(
+				List.of("en", "Work", "Actual Work", "Remaining Work", "Project", "Hours"),
+				List.of("de", "Arbeit", "Ist-Arbeit", "Verbleibende Arbeit", "Projekt", "Stunden"),
+				List.of("ja", "作業時間", "実績作業時間", "残存作業時間", "プロジェクト", "時間"))) {
+				java.util.Locale.setDefault(java.util.Locale.forLanguageTag(labels.getFirst()));
+				com.microproject.i18n.Messages.reset();
+				JFreeChart chart = CustomReportDialogBox.createWorkChart(List.of());
+				CategoryPlot plot = chart.getCategoryPlot();
+				assertEquals(labels.get(1), chart.getTitle().getText());
+				assertEquals(labels.get(5), plot.getRangeAxis().getLabel());
+				assertEquals(labels.get(4), plot.getDataset().getColumnKey(0));
+				var legend = plot.getLegendItems();
+				assertEquals(labels.subList(1, 4), java.util.stream.IntStream.range(0, legend.getItemCount())
+					.mapToObj(i -> legend.get(i).getLabel()).toList());
+				var info = new org.jfree.chart.ChartRenderingInfo();
+				var image = chart.createBufferedImage(1000, 450, info);
+				assertEquals(1000, image.getWidth());
+				assertEquals(450, image.getHeight());
+				var legendKeys = new java.util.ArrayList<String>();
+				for (Object entity : info.getEntityCollection().getEntities())
+					if (entity instanceof org.jfree.chart.entity.LegendItemEntity item)
+						legendKeys.add(item.getSeriesKey().toString());
+				assertEquals(labels.subList(1, 4), legendKeys,
+					"each translated series must actually have a rendered legend item");
+				if ("de".equals(labels.getFirst())) {
+					// The rotated axis is drawn as vector outlines by JFreeChart, rather
+					// than as extractable PDF text. Compare the actual image with the
+					// axis label removed; the chart layout is free to adapt.
+					plot.getRangeAxis().setLabel(null);
+					var withoutUnit = chart.createBufferedImage(1000, 450);
+					plot.getRangeAxis().setLabel(labels.get(5));
+					boolean different = false;
+					for (int x = 0; x < 40 && !different; x++)
+						for (int y = 80; y < 370 && !different; y++)
+							different = image.getRGB(x, y) != withoutUnit.getRGB(x, y);
+					org.junit.jupiter.api.Assertions.assertTrue(different, "the localized unit axis must be painted");
+					// Independent extraction of strings emitted by the real chart.draw route.
+					var bytes = new java.io.ByteArrayOutputStream();
+					var document = new org.openpdf.text.Document(new org.openpdf.text.Rectangle(1000, 450));
+					var writer = org.openpdf.text.pdf.PdfWriter.getInstance(document, bytes);
+					document.open();
+					var graphics = new org.openpdf.text.pdf.PdfGraphics2D(writer.getDirectContent(), 1000, 450,
+						new org.openpdf.text.pdf.DefaultFontMapper(), false, false, 0);
+					try {
+						chart.draw(graphics, new java.awt.geom.Rectangle2D.Double(0, 0, 1000, 450));
+					} finally {
+						graphics.dispose();
+						document.close();
+					}
+					try (var reader = new org.openpdf.text.pdf.PdfReader(bytes.toByteArray())) {
+						String rendered = new org.openpdf.text.pdf.parser.PdfTextExtractor(reader)
+							.getTextFromPage(1).replaceAll("\\s+", " ");
+						for (String label : labels.subList(1, 5))
+							org.junit.jupiter.api.Assertions.assertTrue(rendered.contains(label), rendered);
+					}
+				}
+			}
+		} finally {
+			java.util.Locale.setDefault(oldLocale);
+			com.microproject.i18n.Messages.reset();
+		}
+	}
+
 	private static void assertFamily(Font font) {
 		assertEquals(FlatUiSupport.uiFont().getFamily(), font.getFamily());
 	}

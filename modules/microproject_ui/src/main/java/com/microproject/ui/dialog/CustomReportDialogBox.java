@@ -324,10 +324,16 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 				remainingWork += hours(normal.getRemainingWork(null));
 			}
 		}
-		dataset.addValue(work, "Work", "Project");
-		dataset.addValue(actualWork, "Actual Work", "Project");
-		dataset.addValue(remainingWork, "Remaining Work", "Project");
-		return ChartHelper.useUiFont(ChartFactory.createBarChart("Work", "", "Hours", dataset,
+		String projectLabel = Messages.getString("Field.project");
+		String workLabel = Messages.getString("Field.work");
+		dataset.addValue(work, workLabel, projectLabel);
+		dataset.addValue(actualWork, Messages.getString("Field.actualWork"), projectLabel);
+		dataset.addValue(remainingWork, Messages.getString("Field.remainingWork"), projectLabel);
+		String hoursLabel = com.microproject.datatype.DurationFormat.formatTypeUnit(
+			com.microproject.datatype.TimeUnit.HOURS, false, false, false, false, 2);
+		if (!hoursLabel.isEmpty())
+			hoursLabel = hoursLabel.substring(0, 1).toUpperCase(java.util.Locale.getDefault()) + hoursLabel.substring(1);
+		return ChartHelper.useUiFont(ChartFactory.createBarChart(workLabel, "", hoursLabel, dataset,
 			PlotOrientation.VERTICAL, true, true, false));
 	}
 
