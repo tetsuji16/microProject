@@ -146,6 +146,125 @@ class MpoAdmissionIsolationTest {
 		}
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"true,1", "false,1", "true,2", "false,2"})
+	void failureAcrossTwoActualMposRestoresAllThreeFilesAndCalendarOwners(boolean poolWins, int failOn) throws Exception {
+		Path secondFile = mpo(OpenDocumentProbe.ownerXml().replace("<Name>Owner</Name>", "<Name>Second peer</Name>")
+			.replace(OpenDocumentProbe.RESOURCE, "Second engineer")
+			.replace(OpenDocumentProbe.CALENDAR, "Second calendar"), "second.mpo");
+		try (var a = OpenDocumentProbe.open(owner, new MpoFileImporter())) {
+			var secondReader = new MpoFileImporter();
+			secondReader.setFileName(secondFile.toString());
+			secondReader.importFile();
+			Project second = secondReader.getProject();
+			second.setFileName(secondFile.toString());
+			assertTrue(a.factory.addProject(second, false, false));
+			var candidateReader = new MpoFileImporter();
+			candidateReader.setFileName(shared.toString());
+			candidateReader.importFile();
+			Project candidate = candidateReader.getProject();
+			candidate.setFileName(shared.toString());
+			var candidatePool = candidate.getResourcePool();
+			var candidateResource = candidatePool.getResourceList().getFirst();
+			var peers = java.util.List.of(a.project, second);
+			for (Project peer : peers) {
+				assertEquals(candidateResource.getUniqueId(), peer.getResourcePool().getResourceList().getFirst().getUniqueId());
+				peer.setSharedResourcePoolFile(shared.toString());
+				peer.setSharedResourcePoolProjectId(candidate.getUniqueId());
+				peer.setResourcePoolTakesPrecedence(poolWins);
+				peer.markSaved();
+				peer.getUndoController().addEdit(new javax.swing.undo.AbstractUndoableEdit() {
+					@Override public String getPresentationName() { return "prior " + peer.getName(); }
+				});
+			}
+			var projects = java.util.List.of(a.project, second, candidate);
+			var pools = projects.stream().map(Project::getResourcePool).toList();
+			var resources = pools.stream().map(pool -> pool.getResourceList().getFirst()).toList();
+			var tasks = projects.stream().map(OpenDocumentProbe::task).toList();
+			var assignments = java.util.stream.IntStream.range(0, projects.size())
+				.mapToObj(i -> tasks.get(i).findAssignment(resources.get(i))).toList();
+			var work = assignments.stream().map(assignment -> assignment.getWork(null)).toList();
+			assertEquals(24L * 60 * 60 * 1000, work.stream().mapToLong(Long::longValue).sum(),
+				"three actual imported bookings total 24 hours");
+			var taskCalendars = tasks.stream().map(NormalTask::getTaskCalendar).toList();
+			var resourceCalendars = resources.stream().map(resource -> resource.getWorkCalendar()).toList();
+			var baseCalendars = java.util.List.copyOf(CalendarService.getInstance().getBaseCalendars());
+			var derivedCalendars = java.util.List.copyOf(CalendarService.getInstance().getDerivedCalendars());
+			var calendarUsers = new java.util.IdentityHashMap<com.microproject.model.calendar.WorkingCalendar,
+				java.util.Set<com.microproject.model.calendar.HasCalendar>>();
+			for (var calendar : baseCalendars) {
+				var users = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<com.microproject.model.calendar.HasCalendar, Boolean>());
+				users.addAll(calendar.getObjectsUsing());
+				calendarUsers.put(calendar, users);
+			}
+			var dirty = projects.stream().map(Project::captureDirtyState).toList();
+			var revisions = projects.stream().map(project -> project.getMutationState().revision()).toList();
+			var poolRevisions = pools.stream().map(ResourcePool::getCoordinationRevision).toList();
+			var history = projects.stream().map(project -> project.getUndoController().getUndoPresentationName()).toList();
+			var offers = java.util.List.copyOf(com.microproject.model.resource.ResourcePoolFactory.getInstance().getResourcePools());
+			var files = java.util.List.of(owner, secondFile, shared);
+			var bytes = new java.util.ArrayList<byte[]>();
+			for (Path file : files) bytes.add(Files.readAllBytes(file));
+			var creates = new java.util.concurrent.atomic.AtomicInteger();
+			a.factory.getPortfolio().getObjectEventManager().addListener(event -> {
+				if (event.isCreate() && event.getObject() == candidate) creates.incrementAndGet();
+			});
+			var hook = com.microproject.model.resource.SharedResourcePoolService.class
+				.getDeclaredMethod("failAfterFirstRewireForTest", Runnable.class);
+			hook.setAccessible(true);
+			var count = new java.util.concurrent.atomic.AtomicInteger();
+			var failure = new IllegalStateException("rewire " + failOn);
+			hook.invoke(null, new Runnable() {
+				@Override public void run() {
+					if (count.incrementAndGet() == failOn) throw failure;
+					try { hook.invoke(null, this); } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+				}
+			});
+			try {
+				assertSame(failure, assertThrows(IllegalStateException.class, () -> a.factory.addProject(candidate, false, false)));
+			} finally { hook.invoke(null, (Object) null); }
+			assertEquals(failOn, count.get());
+			assertEquals(0, creates.get());
+			var live = new java.util.ArrayList<Project>();
+			a.factory.getPortfolio().forProjects(live::add);
+			assertEquals(2, live.size());
+			for (Project peer : peers) assertTrue(live.stream().anyMatch(project -> project == peer));
+			assertEquals(offers, com.microproject.model.resource.ResourcePoolFactory.getInstance().getResourcePools());
+			assertEquals(baseCalendars, CalendarService.getInstance().getBaseCalendars());
+			assertEquals(derivedCalendars, CalendarService.getInstance().getDerivedCalendars());
+			calendarUsers.forEach((calendar, users) -> {
+				var actual = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<com.microproject.model.calendar.HasCalendar, Boolean>());
+				actual.addAll(calendar.getObjectsUsing());
+				assertEquals(users, actual, calendar.getName());
+			});
+			for (int i = 0; i < projects.size(); i++) {
+				Project project = projects.get(i);
+				assertSame(pools.get(i), project.getResourcePool());
+				assertSame(resources.get(i), assignments.get(i).getResource());
+				assertSame(assignments.get(i), tasks.get(i).findAssignment(resources.get(i)));
+				assertEquals(work.get(i).longValue(), assignments.get(i).getWork(null));
+				assertSame(taskCalendars.get(i), tasks.get(i).getTaskCalendar());
+				assertSame(resourceCalendars.get(i), resources.get(i).getWorkCalendar());
+				assertEquals(dirty.get(i), project.captureDirtyState());
+				assertEquals(revisions.get(i).longValue(), project.getMutationState().revision());
+				assertEquals(poolRevisions.get(i).longValue(), pools.get(i).getCoordinationRevision());
+				assertEquals(history.get(i), project.getUndoController().getUndoPresentationName());
+				assertArrayEquals(bytes.get(i), Files.readAllBytes(files.get(i)));
+			}
+			assertTrue(a.factory.addProject(candidate, false, false));
+			assertEquals(1, creates.get());
+			for (Project project : projects) {
+				assertSame(candidatePool, project.getResourcePool());
+				assertEquals(1, candidatePool.getProjects().stream().filter(member -> member == project).count());
+			}
+			assertEquals(3, candidatePool.getProjects().size());
+			for (int i = 0; i < projects.size(); i++) {
+				assertEquals(work.get(i).longValue(), assignments.get(i).getWork(null));
+				assertArrayEquals(bytes.get(i), Files.readAllBytes(files.get(i)));
+			}
+		}
+	}
+
 	/** The child files of a refused master are already extracted when its schedules are read. */
 	@Test void refusedMasterReleasesItsExtractedChildren() throws Exception {
 		Project master = open(shared);
