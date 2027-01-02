@@ -19,12 +19,21 @@ import java.text.MessageFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ResourceBundle;
 
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import javax.swing.text.Element;
+import javax.swing.text.ElementIterator;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.html.HTML;
+import javax.swing.text.html.HTMLDocument;
+import javax.swing.text.html.HTMLEditorKit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -46,6 +55,28 @@ import com.microproject.ui.view.views.CriticalChainGraphScene;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainStatusContentTest {
+	// These exports are HTML5, not XHTML. Read the local UTF-8 file without fetching anything.
+	private record Report(HTMLDocument html) {
+		static Report open(Path file) throws Exception {
+			var kit = new HTMLEditorKit();
+			var doc = (HTMLDocument) kit.createDefaultDocument();
+			doc.putProperty("IgnoreCharsetDirective", Boolean.TRUE);
+			try (var reader = Files.newBufferedReader(file)) { kit.read(reader, doc, 0); }
+			return new Report(doc);
+		}
+		List<Element> elements(HTML.Tag tag) {
+			var result = new ArrayList<Element>();
+			var it = new ElementIterator(html);
+			for (var e = it.first(); e != null; e = it.next())
+				if (tag.equals(e.getAttributes().getAttribute(StyleConstants.NameAttribute))) result.add(e);
+			return result;
+		}
+		String text(HTML.Tag tag, int index) throws javax.swing.text.BadLocationException {
+			var e = elements(tag).get(index);
+			return html.getText(e.getStartOffset(), e.getEndOffset()-e.getStartOffset()).strip();
+		}
+	}
+
 	@Test
 	void exportFreezesTheDisplayedBufferBeforeChoosingAFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
 		var file = dir.resolve("report.html");
@@ -60,18 +91,18 @@ class CriticalChainStatusContentTest {
 				pane.begin(true); // refresh while the chooser is open
 				return file.toString();
 			});
-			var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
-			assertEquals(UsabilityStrings.text("ccpm.reportLanguage"), doc.getDocumentElement().getAttribute("lang"));
-			assertEquals(UsabilityStrings.text("ccpm.reportHistoryHeading"), doc.getElementsByTagName("h2").item(1).getTextContent());
-			assertEquals(UsabilityStrings.text("ccpm.reportBufferKindProject"), doc.getElementsByTagName("td").item(0).getTextContent());
-			assertEquals(UsabilityStrings.ccpmDuration(60_000L), doc.getElementsByTagName("td").item(1).getTextContent());
+			var doc = Report.open(file);
+			assertEquals(UsabilityStrings.text("ccpm.reportLanguage"), doc.elements(HTML.Tag.HTML).getFirst().getAttributes().getAttribute(HTML.Attribute.LANG));
+			assertEquals(UsabilityStrings.text("ccpm.reportHistoryHeading"), doc.text(HTML.Tag.H2, 1));
+			assertEquals(UsabilityStrings.text("ccpm.reportBufferKindProject"), doc.text(HTML.Tag.TD, 0));
+			assertEquals(UsabilityStrings.ccpmDuration(60_000L), doc.text(HTML.Tag.TD, 1));
 			CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> {
 				pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
 				return file.toString();
 			});
-			var loading = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
-			assertEquals(0, loading.getElementsByTagName("td").getLength());
-			assertEquals(UsabilityStrings.text("ccpm.reportNoAnalysis"), loading.getElementsByTagName("p").item(0).getTextContent());
+			var loading = Report.open(file);
+			assertEquals(0, loading.elements(HTML.Tag.TD).size());
+			assertEquals(UsabilityStrings.text("ccpm.reportNoAnalysis"), loading.text(HTML.Tag.P, 0));
 			return null;
 		});
 		SwingUtilities.invokeAndWait(future);
@@ -183,9 +214,9 @@ class CriticalChainStatusContentTest {
 				var pane = new CriticalChainStatusContent();
 				pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
 				CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> file.toString());
-				var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
-				assertEquals("١س ٢د ٣٫٢٥ ث", doc.getElementsByTagName("td").item(1).getTextContent());
-				assertEquals("٠ ث", doc.getElementsByTagName("td").item(2).getTextContent());
+				var doc = Report.open(file);
+				assertEquals("١س ٢د ٣٫٢٥ ث", doc.text(HTML.Tag.TD, 1));
+				assertEquals("٠ ث", doc.text(HTML.Tag.TD, 2));
 				return null;
 			});
 			SwingUtilities.invokeAndWait(future);
