@@ -43,12 +43,18 @@ class RibbonViewStateGuiAcceptanceTest {
 	void firstPhysicalTabSwitchKeepsTheDocumentAndRibbonAtTheSameCoordinates() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
 		var requestedFamily = System.getProperty("microproject.ribbon.testFontFamily");
-		var previousFonts = new java.util.LinkedHashMap<String, Object>();
+		var preferences = new com.microproject.preference.GlobalPreferences();
+		String previousFamily = preferences.getFontFamily();
+		int previousSize = preferences.getFontSize();
 		try {
 			if (requestedFamily != null) javax.swing.SwingUtilities.invokeAndWait(() -> {
-				var font = RibbonMeasuredPriorityCompactionTest.regressionFont(requestedFamily);
-				for (String key : RibbonMeasuredPriorityCompactionTest.REGRESSION_FONT_KEYS)
-					previousFonts.put(key, javax.swing.UIManager.put(key, font));
+				// Register the supplied test face before the real application reads its persisted
+				// typography setting. A direct UIManager override is discarded at startup.
+				RibbonMeasuredPriorityCompactionTest.regressionFont(requestedFamily);
+				com.microproject.ui.util.FlatLafSupport.initialize();
+				preferences.setFontFamily(requestedFamily);
+				preferences.setFontSize(13);
+				com.microproject.ui.util.FlatLafSupport.applyUserFontPreference(requestedFamily, 13);
 			});
 			try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
 				fixture.restoreGanttView();
@@ -72,7 +78,11 @@ class RibbonViewStateGuiAcceptanceTest {
 				}
 			}
 		} finally {
-			javax.swing.SwingUtilities.invokeAndWait(() -> previousFonts.forEach(javax.swing.UIManager::put));
+			if (requestedFamily != null) javax.swing.SwingUtilities.invokeAndWait(() -> {
+				preferences.setFontFamily(previousFamily);
+				preferences.setFontSize(previousSize);
+				com.microproject.ui.util.FlatLafSupport.applyUserFontPreference(previousFamily, previousSize);
+			});
 		}
 	}
 
