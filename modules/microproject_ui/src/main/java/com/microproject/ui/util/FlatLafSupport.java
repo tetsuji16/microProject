@@ -130,10 +130,10 @@ public final class FlatLafSupport {
 	 * without application wording they yield nothing, and the JDK translation stays.
 	 */
 	private static void installStandardButtonTexts() {
-		putText("OptionPane.okButtonText", () -> UsabilityText.text("dialog.ok", "OK"));
-		putText("OptionPane.yesButtonText", () -> UsabilityText.text("dialog.yes", "Yes"));
-		putText("OptionPane.noButtonText", () -> UsabilityText.text("dialog.no", "No"));
-		putText("OptionPane.cancelButtonText", () -> UsabilityText.text("dialog.cancel", "Cancel"));
+		putConfirmationText("OptionPane.okButtonText", "dialog.ok");
+		putConfirmationText("OptionPane.yesButtonText", "dialog.yes");
+		putConfirmationText("OptionPane.noButtonText", "dialog.no");
+		putConfirmationText("OptionPane.cancelButtonText", "dialog.cancel");
 		// BasicOptionPaneUI reads mnemonics as decimal strings
 		putText("OptionPane.yesButtonMnemonic", () -> String.valueOf(KeyEvent.VK_Y));
 		putText("OptionPane.noButtonMnemonic", () -> String.valueOf(KeyEvent.VK_N));
@@ -143,12 +143,16 @@ public final class FlatLafSupport {
 		putText("ColorChooser.cancelText", () -> Messages.getString("ButtonText.Cancel"));
 	}
 
-	private static void putText(String key, Supplier<String> text) {
-		UIManager.put(key, (UIDefaults.ActiveValue) table -> hasButtonWording() ? text.get() : null);
+	private static void putConfirmationText(String key, String message) {
+		UIManager.put(key, (UIDefaults.ActiveValue) table -> UsabilityText.applicationWording(message, Locale.getDefault()));
 	}
 
-	/** The languages of the {@code usability} bundle that holds the dialog button texts. */
-	private static boolean hasButtonWording() {
+	private static void putText(String key, Supplier<String> text) {
+		UIManager.put(key, (UIDefaults.ActiveValue) table -> hasLegacyButtonOverrides() ? text.get() : null);
+	}
+
+	/** Retain the previous keyboard mnemonics and color chooser policy unchanged. */
+	private static boolean hasLegacyButtonOverrides() {
 		String language = Locale.getDefault().getLanguage();
 		return language.equals(Locale.ENGLISH.getLanguage()) || language.equals(Locale.JAPANESE.getLanguage());
 	}

@@ -97,11 +97,58 @@ class FlatLafSupportTest {
 
 	@Test
 	void languagesWithoutApplicationWordingKeepTheJdkButtonTexts() throws Exception {
-		withLocale(Locale.GERMANY, () -> {
+		withLocale(Locale.forLanguageTag("zz"), () -> {
 			FlatLafSupport.reapplyLookAndFeel(false);
-			assertEquals("Ja", UIManager.getString("OptionPane.yesButtonText", Locale.GERMANY));
-			assertEquals("Abbrechen", UIManager.getString("OptionPane.cancelButtonText", Locale.GERMANY));
+			for (String key : List.of("OptionPane.yesButtonText", "OptionPane.noButtonText", "OptionPane.cancelButtonText"))
+				assertEquals(UIManager.getLookAndFeelDefaults().getString(key), UIManager.getString(key));
 		});
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({
+		"en, Yes, No, Cancel, OK", "ja, はい(Y), いいえ(N), キャンセル(C), OK", "de, Ja, Nein, Abbrechen, OK",
+		"ar, نعم, لا, إلغاء, موافق", "cs, Ano, Ne, Zrušit, OK", "da, Ja, Nej, Annuller, OK",
+		"el, Ναι, Όχι, Ακύρωση, OK", "es, Sí, No, Cancelar, Aceptar", "fa, بله, خیر, لغو, تأیید",
+		"fi, Kyllä, Ei, Peruuta, OK", "fr, Oui, Non, Annuler, OK", "gl, Si, Non, Cancelar, Aceptar",
+		"hi, हाँ, नहीं, रद्द करें, ठीक है", "it, Sì, No, Annulla, OK", "kh, បាទ/ចាស, ទេ, បោះបង់, យល់ព្រម",
+		"km, បាទ/ចាស, ទេ, បោះបង់, យល់ព្រម", "ko, 예, 아니요, 취소, 확인", "nl, Ja, Nee, Annuleren, OK",
+		"pt, Sim, Não, Cancelar, OK", "ru, Да, Нет, Отмена, ОК", "sk, Áno, Nie, Zrušiť, OK",
+		"sv, Ja, Nej, Avbryt, OK", "ta, ஆம், இல்லை, ரத்து, சரி", "th, ใช่, ไม่, ยกเลิก, ตกลง",
+		"tr, Evet, Hayır, İptal, Tamam", "uk, Так, Ні, Скасувати, Гаразд", "ur, ہاں, نہیں, منسوخ کریں, ٹھیک ہے",
+		"vi, Có, Không, Hủy, OK", "zh, 是, 否, 取消, 确定", "zh-CN, 是, 否, 取消, 确定", "zh-TW, 是, 否, 取消, 確定"
+	})
+	void standardConfirmationButtonsUseIndependentWordingAndKeepChoiceOrder(String tag, String yes, String no, String cancel, String ok) throws Exception {
+		withLocale(Locale.forLanguageTag(tag), () -> {
+			FlatLafSupport.reapplyLookAndFeel(false);
+			assertActualChoices(JOptionPane.YES_NO_CANCEL_OPTION, List.of(yes, no, cancel), List.of(0, 1, 2));
+			assertActualChoices(JOptionPane.YES_NO_OPTION, List.of(yes, no), List.of(0, 1));
+			assertActualChoices(JOptionPane.OK_CANCEL_OPTION, List.of(ok, cancel), List.of(0, 2));
+			assertEquals(List.of(yes, no, cancel), texts(PopupDialogSupport.createConfirmationOptions(JOptionPane.YES_NO_CANCEL_OPTION)));
+			List<Integer> expected = switch (tag) {
+				case "de" -> List.of(java.awt.event.KeyEvent.VK_J, java.awt.event.KeyEvent.VK_N, 0);
+				case "en", "ja" -> List.of(java.awt.event.KeyEvent.VK_Y, java.awt.event.KeyEvent.VK_N, java.awt.event.KeyEvent.VK_C);
+				default -> null;
+			};
+			if (expected == null) {
+				// Preserve the platform's actual key policy even for a different script;
+				// do not invent mnemonic characters by inspecting the translated label.
+				expected = List.of("OptionPane.yesButtonMnemonic", "OptionPane.noButtonMnemonic", "OptionPane.cancelButtonMnemonic")
+					.stream().map(key -> UIManager.getLookAndFeelDefaults().getString(key, Locale.getDefault()))
+					.map(value -> value == null || value.isBlank() ? 0 : Integer.parseInt(value)).toList();
+			}
+			assertEquals(expected, optionPaneButtons(JOptionPane.YES_NO_CANCEL_OPTION).stream().map(JButton::getMnemonic).toList());
+		});
+	}
+
+	private static void assertActualChoices(int optionType, List<String> expectedText, List<Integer> expectedValues) {
+		for (int index = 0; index < expectedText.size(); index++) {
+			var pane = new JOptionPane("message", JOptionPane.QUESTION_MESSAGE, optionType);
+			var options = new ArrayList<JButton>();
+			collectButtons(pane, options);
+			assertEquals(expectedText, options.stream().map(JButton::getText).toList());
+			options.get(index).doClick(0);
+			assertEquals(expectedValues.get(index), pane.getValue(), "the actual button must return its corresponding choice");
+		}
 	}
 
 	@Test
