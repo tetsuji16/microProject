@@ -17,13 +17,17 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -60,6 +64,10 @@ public final class CriticalChainTrendViews extends JPanel {
 	private final JLabel incomplete = new JLabel();
 	private final List<View> views = new ArrayList<>();
 	private Runnable tabListener = () -> { };
+	private Consumer<Map<Long,String>> taskActivationListener = ignored -> { };
+	private final JButton show = new JButton(CcpmTrendStrings.text("show"));
+	private final JLabel showReason = new JLabel();
+	private final JPanel showRow = new JPanel(new BorderLayout(6, 0));
 	private CriticalChainService.Buffer current;
 	private CriticalChainTrend trend;
 	/** The data changed since the plan views were built; replaying waits until one of them is shown. */
@@ -95,8 +103,25 @@ public final class CriticalChainTrendViews extends JPanel {
 				int row = table.getSelectedRow();
 				Sample sample = row < 0 ? null : rows.get(table.convertRowIndexToModel(row));
 				chart.select(sample);
+				updateShow();
 			});
-			chart.setSelectionListener(this::selectRow);
+			chart.setSelectionListener(sample -> {
+				selectRow(sample);
+				updateShow();
+			});
+			// Selecting only reports; moving the task sheet always takes a double click, Enter or the button.
+			for (JComponent source : new JComponent[] {table, chart}) {
+				source.addMouseListener(new java.awt.event.MouseAdapter() {
+					@Override public void mouseClicked(java.awt.event.MouseEvent event) {
+						if (event.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(event)) activate();
+					}
+				});
+				source.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "ccpm.show");
+				source.getActionMap().put("ccpm.show", new javax.swing.AbstractAction() {
+					private static final long serialVersionUID = 1L;
+					@Override public void actionPerformed(java.awt.event.ActionEvent event) { activate(); }
+				});
+			}
 			JPanel head = new JPanel(new BorderLayout());
 			JLabel legend = new JLabel(CcpmTrendStrings.text("legend." + key));
 			legend.setToolTipText(CcpmTrendStrings.text("legend." + key) + " " + CcpmTrendStrings.text("units"));
@@ -187,8 +212,18 @@ public final class CriticalChainTrendViews extends JPanel {
 		top.add(incomplete, BorderLayout.SOUTH);
 		add(top, BorderLayout.NORTH);
 		add(tabs, BorderLayout.CENTER);
+		show.setName("ccpm.trend.show");
+		show.setMnemonic(CcpmTrendStrings.mnemonic("show.mnemonic"));
+		show.addActionListener(event -> activate());
+		showReason.setName("ccpm.trend.show.reason");
+		showReason.setMinimumSize(new java.awt.Dimension(0, 0));
+		showRow.add(showReason, BorderLayout.CENTER);
+		showRow.add(show, BorderLayout.LINE_END);
+		add(showRow, BorderLayout.SOUTH);
+		showRow.setVisible(false);
 		tabs.addChangeListener(event -> {
 			if (!showingRecorded() && stale) rebuild();
+			updateShow();
 			generations.setEnabled(!showingRecorded());
 			showIncomplete();
 			tabListener.run();
@@ -203,6 +238,36 @@ public final class CriticalChainTrendViews extends JPanel {
 		label.setLabelFor(field);
 		field.getAccessibleContext().setAccessibleName(CcpmTrendStrings.text(key));
 		return label;
+	}
+
+	/** Receives the tasks of an explicitly opened point, bar or row: ids with the names the plan froze. */
+	public void setTaskActivationListener(Consumer<Map<Long,String>> listener) {
+		taskActivationListener = listener == null ? ignored -> { } : listener;
+	}
+
+	private Sample selectedSample() {
+		return showingRecorded() ? null : views.get(tabs.getSelectedIndex() - 1).chart.selected();
+	}
+
+	private void updateShow() {
+		showRow.setVisible(!showingRecorded());
+		Sample sample = selectedSample();
+		boolean available = sample != null && !sample.taskIds().isEmpty();
+		show.setEnabled(available);
+		// Observations and the forecast were never tied to tasks.
+		String reason = available ? " " : sample == null ? CcpmTrendStrings.text("show.choose")
+			: CcpmTrendStrings.text(sample.basis() == CriticalChainTrend.Basis.FORECAST ? "show.forecast" : "show.observed");
+		showReason.setText(reason);
+		showReason.setToolTipText(reason.isBlank() ? null : reason);
+		show.getAccessibleContext().setAccessibleDescription(reason);
+	}
+
+	private void activate() {
+		Sample sample = selectedSample();
+		if (sample == null || sample.taskIds().isEmpty()) return;
+		var tasks = new LinkedHashMap<Long,String>();
+		for (Long id : sample.taskIds()) tasks.put(id, trend.taskNames().getOrDefault(id, ""));
+		taskActivationListener.accept(tasks);
 	}
 
 	/** Runs when the user moves between the recorded chart and the plan views. */
@@ -268,6 +333,7 @@ public final class CriticalChainTrendViews extends JPanel {
 			view.chart.select(kept);
 		}
 		showIncomplete();
+		updateShow();
 	}
 
 	private void showIncomplete() {

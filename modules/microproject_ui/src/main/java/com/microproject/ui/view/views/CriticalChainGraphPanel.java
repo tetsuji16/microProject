@@ -21,6 +21,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Set;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -29,6 +30,7 @@ import javax.swing.plaf.basic.BasicGraphicsUtils;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.Project;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.view.CcpmTaskMarks;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FontUtil;
@@ -45,6 +47,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 	private CriticalChainGraphScene scene = CriticalChainGraphScene.from(null, null);
 	private String selectedNodeKey;
 	private java.util.Set<String> relatedKeys = java.util.Set.of();
+	private Map<String,CcpmTaskMarks.Kind> marks = Map.of();
 	private java.util.function.Consumer<String> selectionListener = ignored -> {};
 	public void setSelectionListener(java.util.function.Consumer<String> listener) {
 		selectionListener = listener == null ? ignored -> {} : listener;
@@ -63,9 +66,26 @@ public final class CriticalChainGraphPanel extends JPanel {
 			scrollRectToVisible(new java.awt.Rectangle(b.x(), b.y(), b.width(), b.height()));
 		}
 		relatedKeys = java.util.Set.copyOf(related);
+		marks = marksFor(selectedNodeKey);
 		selectionListener.accept(selectedNodeKey);
 		repaint();
 	}
+	private Map<String,CcpmTaskMarks.Kind> marksFor(String key) {
+		if (key == null || displayedAnalysis == null || !key.startsWith("task:")) return Map.of();
+		long id = Long.parseLong(key.substring(5));
+		var competing = new java.util.ArrayList<Long>();
+		for (var edge : displayedAnalysis.graphEdges()) {
+			if (edge.kind() != CriticalChainService.ChainEdge.Kind.RESOURCE_CONSTRAINT) continue;
+			if (edge.predecessorTaskId() == id) competing.add(edge.successorTaskId());
+			if (edge.successorTaskId() == id) competing.add(edge.predecessorTaskId());
+		}
+		var result = new java.util.LinkedHashMap<String,CcpmTaskMarks.Kind>();
+		CcpmTaskMarks.of(project, id, Set.copyOf(displayedAnalysis.criticalTaskIds()), competing)
+			.forEach((task, kind) -> result.put("task:" + task, kind));
+		return result;
+	}
+	/** The temporary marks around the selected node, by node key. */
+	Map<String,CcpmTaskMarks.Kind> marks() { return marks; }
 	private void moveSelection(int step) {
 		var nodes = scene.nodes();
 		if (nodes.isEmpty()) return;
@@ -158,7 +178,9 @@ public final class CriticalChainGraphPanel extends JPanel {
 	@Override public String getToolTipText(MouseEvent event) {
 		ensurePrivacyScene();
 		CriticalChainGraphScene.Node node = scene.nodeAt(event.getX(), event.getY());
-		return node == null ? super.getToolTipText(event) : node.title() + " (" + node.detail() + ")";
+		if (node == null) return super.getToolTipText(event);
+		CcpmTaskMarks.Kind kind = marks.get(node.key());
+		return node.title() + " (" + node.detail() + ")" + (kind == null ? "" : " · " + kind.label());
 	}
 
 	/**
@@ -181,6 +203,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 			g.setFont(FlatUiSupport.uiFont());
 			for (CriticalChainGraphScene.Edge edge : scene.edges()) drawEdge(g, edge);
 			for (CriticalChainGraphScene.Node node : scene.nodes()) drawNode(g, node);
+			for (CriticalChainGraphScene.Node node : scene.nodes()) drawMark(g, node);
 			drawLegend(g);
 		} finally {
 			g.dispose();
@@ -262,6 +285,39 @@ public final class CriticalChainGraphPanel extends JPanel {
 		String detail = BasicGraphicsUtils.getClippedString(this, g.getFontMetrics(), node.detail(), box.width() - 16);
 		g.drawString(detail, box.x() + 8, box.y() + 36);
 		g.setFont(font);
+	}
+
+	/** Each mark has its own line pattern and a word, so colour is never the only signal. */
+	private void drawMark(Graphics2D g, CriticalChainGraphScene.Node node) {
+		CcpmTaskMarks.Kind kind = marks.get(node.key());
+		if (kind == null) return;
+		CriticalChainGraphScene.Bounds box = node.bounds();
+		MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
+		boolean dark = isDark(tokens);
+		Color ink = dark ? tokens.labelForeground() : Color.DARK_GRAY;
+		Graphics2D mark = (Graphics2D) g.create();
+		try {
+			mark.setColor(ink);
+			mark.setStroke(kind == CcpmTaskMarks.Kind.CONFLICT ? new BasicStroke(1f)
+				: new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f,
+					kind == CcpmTaskMarks.Kind.MERGE ? new float[] {2f, 3f} : new float[] {9f, 4f}, 0f));
+			mark.drawRoundRect(box.x() - 5, box.y() - 5, box.width() + 10, box.height() + 10, 14, 14);
+			// A conflict is a double solid line.
+			if (kind == CcpmTaskMarks.Kind.CONFLICT)
+				mark.drawRoundRect(box.x() - 3, box.y() - 3, box.width() + 6, box.height() + 6, 13, 13);
+			String label = kind.label();
+			mark.setFont(FontUtil.withJapaneseFallback(mark.getFont(), label));
+			FontMetrics metrics = mark.getFontMetrics();
+			int width = metrics.stringWidth(label) + 8;
+			int x = box.x() + box.width() - width - 4;
+			int y = box.y() - 5 - metrics.getHeight() / 2;
+			mark.setColor(getBackground());
+			mark.fillRect(x, y, width, metrics.getHeight());
+			mark.setColor(ink);
+			mark.drawString(label, x + 4, y + metrics.getAscent());
+		} finally {
+			mark.dispose();
+		}
 	}
 
 	private void drawLegend(Graphics2D g) {

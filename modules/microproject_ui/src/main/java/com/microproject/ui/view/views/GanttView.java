@@ -151,6 +151,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private SpreadSheetFieldArray standardTaskLayout;
 	private SpreadSheetFieldArray ccpmTaskLayout;
 	private CcpmManagementPanel ccpmManagementPanel;
+	private CcpmSelectionDetails ccpmSelectionDetails;
 	private com.microproject.ui.dialog.CcpmLevelingPanel ccpmComparison;
 	private JPanel navigationBanner;
 	private Component navigationOriginal;
@@ -316,6 +317,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext=null;
 		ccpmManagement = false;
 		ccpmManagementPanel = null;
+		ccpmSelectionDetails = null;
 		ccpmComparison = null;
 		ccpmManagementSnapshot = null;
 		standardTaskLayout = null;
@@ -1289,6 +1291,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 					documentFrame.planChanged();
 				}, this::selectComparedTask);
 			header.add(ccpmComparison, BorderLayout.CENTER);
+			if (ccpmSelectionDetails == null)
+				ccpmSelectionDetails = new CcpmSelectionDetails(project, spreadSheet, this::changeSelectedAssignment,
+					() -> documentFrame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK));
+			header.add(ccpmSelectionDetails, BorderLayout.SOUTH);
 			management.add(header, BorderLayout.NORTH);
 			management.add(leftScrollPane, BorderLayout.CENTER);
 			setLeftComponent(management);
@@ -1306,6 +1312,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			ccpmManagementPanel.setVisible(false);
 			setLeftComponent(leftScrollPane);
 			ccpmManagementSnapshot = null;
+			if (ccpmSelectionDetails != null) ccpmSelectionDetails.show(null);
 			CriticalChainManagementSnapshot.publish(project, null);
 		}
 		spreadSheet.restoreTaskRowSelection(selected);
@@ -1443,6 +1450,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(spreadSheet.taskNodeToViewRow(node), 0, true));
 	}
 
+	private void changeSelectedAssignment() {
+		GraphicManager manager = documentFrame.getGraphicManager();
+		if (manager != null) manager.getAction(MenuActionConstants.ACTION_ASSIGN_RESOURCES).actionPerformed(
+			new ActionEvent(this, ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_ASSIGN_RESOURCES));
+	}
+
 	private void openCcpmHistory() {
 		GraphicManager manager = documentFrame.getGraphicManager();
 		if (manager != null) manager.getAction(MenuActionConstants.ACTION_CCPM_BUFFER_STATUS).actionPerformed(
@@ -1466,6 +1479,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		ccpmManagementPanel.setWritable(!project.isReadOnly());
 		spreadSheet.repaint();
 		ccpmManagementPanel.refreshSummary(ccpmManagementSnapshot);
+		if (ccpmSelectionDetails != null) ccpmSelectionDetails.show(ccpmManagementSnapshot);
 		CcpmTaskFilterMode mode = spreadSheet.getCcpmTaskFilterMode();
 		if (mode != CcpmTaskFilterMode.ALL) {
 			suppressCcpmSnapshotRefresh = true;

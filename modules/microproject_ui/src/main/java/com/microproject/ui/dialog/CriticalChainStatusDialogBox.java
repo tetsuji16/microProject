@@ -42,6 +42,9 @@ import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.PhysicalButtonRoute;
 import com.microproject.util.UiServices;
 import java.util.Locale;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
+import com.microproject.ui.view.CcpmNavigationStrings;
+import com.microproject.ui.view.TaskNavigationIdentity;
 
 /** Read-only CCPM result surface used by the Report and View ribbon commands. */
 public final class CriticalChainStatusDialogBox extends FlatLafDialog {
@@ -111,10 +114,15 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	}
 
 	private void setNavigationFeedback(String key) {
-		String text = key == null ? " " : UsabilityStrings.text(key);
-		feedback.setText(text);
-		feedback.setToolTipText(text);
-		feedback.getAccessibleContext().setAccessibleDescription(text);
+		showFeedback(key == null ? " " : UsabilityStrings.text(key));
+	}
+
+	/** A node selected in the network is already selected in the sheet when the user returns to it. */
+	private void selectSheetRow(CcpmRelatedTasks receipt, String key) {
+		var frame = navigationFrame();
+		if (frame == null || key == null || !key.startsWith("task:")) return;
+		var task = TaskNavigationIdentity.resolve(project, Long.parseLong(key.substring(5)));
+		if (receipt.resolve(frame.getProject(), task) != null) frame.selectCcpmRow(task);
 	}
 
 	private void navigateRelated() {
@@ -130,6 +138,74 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			return;
 		}
 		if (!embeddedNetwork) dispose();
+	}
+
+	/** Shows the tasks behind an opened trend point: one directly, several or renamed ones by choice. */
+	void showTrendTasks(com.microproject.ui.frame.DocumentFrame frame, java.util.Map<Long,String> frozen) {
+		if (frame == null || frame.getProject() != project || !frame.canNavigateCcpm()) {
+			setNavigationFeedback("ccpm.navigation.stale");
+			return;
+		}
+		var choices = new java.util.ArrayList<TaskNavigationIdentity.Lookup>();
+		var unavailable = new java.util.ArrayList<String>();
+		frozen.forEach((id, name) -> {
+			var found = TaskNavigationIdentity.lookUp(project, id, name);
+			if (found.task() != null) choices.add(found);
+			else unavailable.add(CcpmNavigationStrings.text("unavailable." + found.availability(), String.valueOf(id),
+				PrivacyDisplayMode.taskName(project, id, name)));
+		});
+		if (choices.isEmpty()) {
+			showFeedback(String.join(" ", unavailable));
+			return;
+		}
+		var chosen = choices.size() == 1 && unavailable.isEmpty()
+			&& choices.get(0).availability() == TaskNavigationIdentity.Availability.AVAILABLE
+			? choices.get(0) : chooseTask(choices, unavailable);
+		if (chosen == null) return;
+		if (!frame.revealCcpmTask(chosen.task())) {
+			setNavigationFeedback("ccpm.impact.hidden");
+			return;
+		}
+		if (!embeddedNetwork) dispose();
+	}
+
+	private String choiceText(TaskNavigationIdentity.Lookup choice) {
+		String text = "#" + choice.id() + " " + PrivacyDisplayMode.taskName(project, choice.task());
+		return choice.availability() != TaskNavigationIdentity.Availability.RENAMED ? text : text + " — "
+			+ CcpmNavigationStrings.text("choose.renamed", PrivacyDisplayMode.taskName(project, choice.id(), choice.frozenName()));
+	}
+
+	private TaskNavigationIdentity.Lookup chooseTask(java.util.List<TaskNavigationIdentity.Lookup> choices,
+			java.util.List<String> unavailable) {
+		var list = new javax.swing.JList<>(choices.stream().map(this::choiceText).toArray(String[]::new));
+		list.setName("ccpm.trend.choose");
+		list.getAccessibleContext().setAccessibleName(CcpmNavigationStrings.text("choose.message"));
+		list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+		list.setSelectedIndex(0);
+		list.setVisibleRowCount(Math.min(8, choices.size()));
+		list.addAncestorListener(new javax.swing.event.AncestorListener() {
+			@Override public void ancestorAdded(javax.swing.event.AncestorEvent event) { list.requestFocusInWindow(); }
+			@Override public void ancestorRemoved(javax.swing.event.AncestorEvent event) { }
+			@Override public void ancestorMoved(javax.swing.event.AncestorEvent event) { }
+		});
+		var content = new JPanel(new BorderLayout(0, 4));
+		content.add(new JLabel(CcpmNavigationStrings.text("choose.message")), BorderLayout.NORTH);
+		content.add(new JScrollPane(list), BorderLayout.CENTER);
+		if (!unavailable.isEmpty()) {
+			var reasons = new JPanel(new java.awt.GridLayout(0, 1));
+			for (String reason : unavailable) reasons.add(new JLabel(reason));
+			content.add(reasons, BorderLayout.SOUTH);
+		}
+		int answer = javax.swing.JOptionPane.showConfirmDialog(this, content, CcpmNavigationStrings.text("choose.title"),
+			javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE);
+		return answer == javax.swing.JOptionPane.OK_OPTION && list.getSelectedIndex() >= 0
+			? choices.get(list.getSelectedIndex()) : null;
+	}
+
+	private void showFeedback(String text) {
+		feedback.setText(text);
+		feedback.setToolTipText(text);
+		feedback.getAccessibleContext().setAccessibleDescription(text);
 	}
 
 	public enum Surface { BUFFER_STATUS, NETWORK }
@@ -433,7 +509,10 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 							JPanel details = new JPanel(new BorderLayout());
 							if (graph != null) {
 								details.add(createNavigation(receipt), BorderLayout.SOUTH);
-								graph.setSelectionListener(key -> updateRelated(key, true));
+								graph.setSelectionListener(key -> {
+									updateRelated(key, true);
+									if (embeddedNetwork) selectSheetRow(receipt, key);
+								});
 								if (initialTask != null && receipt.resolve(project, initialTask) != null) {
 									graph.selectTask(initialTask.getUniqueId());
 									if (graph.getSelectedNodeKey() == null) {
@@ -516,6 +595,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 				updateObservationNavigation();
 			});
 			trendViews = new CriticalChainTrendViews(project, bufferChart);
+			trendViews.setTaskActivationListener(tasks -> showTrendTasks(navigationFrame(), tasks));
 			// The impact list belongs to the recorded chart; the plan views need its height.
 			trendViews.setTabListener(() -> {
 				if (impact != null) impact.setVisible(showingRecordedChart());

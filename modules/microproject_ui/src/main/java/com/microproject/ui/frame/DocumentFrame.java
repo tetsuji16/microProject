@@ -1996,6 +1996,25 @@ public class DocumentFrame extends NamedFrame implements
 		return node != null && node.getImpl() instanceof Task task && task.getOwningProject() == project ? task : null;
 	}
 
+	/** Selects the task's row in the (possibly hidden) sheet without switching views or changing filters. */
+	public boolean selectCcpmRow(Task task) {
+		if (!canNavigateCcpm() || ganttView == null || task == null || task.getOwningProject() != project) return false;
+		SpreadSheet sheet = ganttView.getSpreadSheet();
+		Node node = findTaskNode(project, task);
+		if (sheet == null || sheet.isEditing() || node == null || node.getImpl() != task) return false;
+		int row = sheet.taskNodeToViewRow(node);
+		if (row < 0) return false;
+		boolean previous = ccpmNavigationSelecting;
+		ccpmNavigationSelecting = true;
+		try {
+			sheet.restoreTaskRowSelection(List.of(node));
+			sheet.scrollRectToVisible(sheet.getCellRect(row, 0, true));
+		} finally {
+			ccpmNavigationSelecting = previous;
+		}
+		return true;
+	}
+
 	public boolean revealCcpmTask(Task task) {
 		if (!canNavigateCcpm() || task == null || task.getOwningProject() != project) return false;
 		Node node = findTaskNode(project, task);
