@@ -330,6 +330,10 @@ public final class WorkBoardCodec {
 	 */
 	static byte[] capture(Project project, Map<Long, Long> taskIds, Map<Long, Long> resourceIds, byte[] existing)
 			throws IOException {
+		if (project.isWorkBoardUnreadable()) {
+			if (existing == null) throw new IOException("Missing original unreadable work board");
+			return existing.clone();
+		}
 		WorkBoardData data = project.findWorkBoardData();
 		if (data != null) {
 			WorkBoardData bound = data.withProjectId(project.getUniqueId());
@@ -338,21 +342,12 @@ public final class WorkBoardCodec {
 		return existing != null && decode(existing) == null ? existing.clone() : null;
 	}
 
-	/**
-	 * Restores the sidecar into the project. An absent or unreadable entry keeps the
-	 * defaults and never creates a model edit.
-	 */
+	/** Preserve the distinction between a missing board and one that cannot be decoded. */
 	public static void restore(Project project, byte[] bytes) throws IOException {
 		WorkBoardData data = decode(bytes);
-		if (data == null) {
-			project.removeTransientDocumentState(WorkBoardData.class);
-			return;
-		}
-		long expected = project.getUniqueId();
-		if (data.projectId() != expected && (data.projectId() != 0L || expected != 0L))
+		if (data != null && data.projectId() != project.getUniqueId())
 			throw new IOException("MPO work board project id does not match content.xml");
-		project.removeTransientDocumentState(WorkBoardData.class);
-		project.getOrCreateTransientDocumentState(WorkBoardData.class, () -> data);
+		project.restoreWorkBoardData(data, bytes != null);
 	}
 
 	private static WorkBoardData decode(byte[] bytes) {
