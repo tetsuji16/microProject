@@ -345,7 +345,13 @@ them.  In particular:
   It runs the tagged representative journeys at the canonical desktop scale.
   Stable release publication runs the complete Japanese
   functional suite at 100% and the reusable visual/targeted-command suite in
-  English at 100%. Broader `full` audits retain Japanese and English at 100%
+  English at 100%. The same visual worker runs three mandatory de-DE journeys
+  at 100% for core labels, invalid input and saved language changes. Check
+  `german-gate.json`, the per-method locale files and the JUnit results in
+  the visual artifact. A missing method, skip or wrong locale fails the gate.
+  To exercise the German journeys on a same-repository PR, include
+  `<!-- gui-german-reference:4045 -->` in the PR body before starting GUI acceptance.
+  Broader `full` audits retain Japanese and English at 100%
   and 125%. 150% is not part of GUI acceptance: the hosted runner's
   1024x768 display leaves 683x512 at 150%, which cannot hold every scaled
   control on screen (#1629). The optional focused ribbon matrix (#3500) can attempt

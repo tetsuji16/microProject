@@ -289,7 +289,11 @@ fun Test.configureGuiRun(onlyClass: String?) {
     inputs.property("guiTestArtifactsDir", guiTestArtifactsDir)
     inputs.property("guiTestContentionMarker", guiTestContentionMarker)
     systemProperty("user.language", guiTestLocale)
-    systemProperty("user.country", if (guiTestLocale == "ja") "JP" else "US")
+    systemProperty("user.country", when (guiTestLocale) {
+        "ja" -> "JP"
+        "de" -> "DE"
+        else -> "US"
+    })
     if (guiTestUiScale != null)
         systemProperty("sun.java2d.uiScale", guiTestUiScale)
     inputs.property("guiTestFocusedRibbonMatrix", guiTestFocusedRibbonMatrix)

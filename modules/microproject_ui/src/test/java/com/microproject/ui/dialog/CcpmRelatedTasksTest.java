@@ -34,6 +34,14 @@ class CcpmRelatedTasksTest {
 		assertSame(a, receipt.resolve(p, a));
 		assertSame(b, receipt.resolve(p, b));
 		assertNull(receipt.resolve(project(), a));
+		// Another document with a task of the same id and name: neither direction selects anything.
+		var other = project();
+		var twin = other.createScriptedTask();
+		twin.setName("Same");
+		twin.setUniqueId(a.getUniqueId());
+		assertNull(receipt.resolve(other, a));
+		assertNull(receipt.resolve(other, twin));
+		assertNull(receipt.resolve(p, twin));
 		var initialId = b.getUniqueId();
 		b.setUniqueId(a.getUniqueId());
 		assertNull(receipt.resolve(p, a));

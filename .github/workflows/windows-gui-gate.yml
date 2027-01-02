@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       stable_release_gate:
-        description: 'Leave out the responsiveness soak class and run only the stable visual leg'
+        description: 'Run the stable English and German checks and leave out the separate responsiveness soak'
         required: false
         default: false
         type: boolean

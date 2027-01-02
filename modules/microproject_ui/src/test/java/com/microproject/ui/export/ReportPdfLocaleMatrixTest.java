@@ -27,6 +27,8 @@ import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.ReportDefinition;
 import com.microproject.field.Field;
+import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.transform.filtering.PredicatedNodeFilterIterator;
@@ -201,6 +203,19 @@ class ReportPdfLocaleMatrixTest {
 		for (ReportModel.Section section : model.sections())
 			assertTrue(all.contains(strip(section.title())), "missing section heading " + section.title());
 		for (String label : model.displayLabels()) assertTrue(all.contains(strip(label)), "missing label " + label);
+		if (locale.equals(Locale.GERMAN)) {
+			assertEquals("Arbeit", model.sections().get(2).title());
+			int start = model.sections().get(2).startRow();
+			assertEquals("360 Stunden", model.rows().getFirst().get(start).toString());
+			com.microproject.ui.util.SwingUiDispatcher.runAndWait(() -> {
+				var columns = new SpreadSheetColumnModel(new ArrayList<>(model.columns()));
+				var sheet = new SpreadSheetModel(null, columns, null, null);
+				assertEquals("Arbeit", sheet.getColumnName(start));
+				assertEquals("Verbleibende Arbeit", sheet.getColumnName(start + 2));
+				assertEquals("Ist-Arbeit", sheet.getColumnName(start + 3));
+			});
+			assertTrue(all.contains("Arbeit"));
+		}
 		if (locale.getLanguage().equals("ja")) assertTrue(hasJapanese(all), "Japanese labels expected");
 		for (List<Object> row : model.rows())
 			for (Object value : row)

@@ -4,57 +4,56 @@
  *******************************************************************************/
 package com.microproject.i18n;
 
+import static com.microproject.i18n.ClientTranslationCheck.problems;
+import static com.microproject.i18n.ClientTranslationCheck.read;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.StringReader;
 import java.util.List;
 import java.util.PropertyResourceBundle;
-import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class ClientTranslationsTest {
-	private static final Pattern ARGUMENT = Pattern.compile("\\{[0-9]+");
-
-	private static PropertyResourceBundle read(String suffix) throws IOException {
-		String name = "client" + suffix + ".properties";
-		try (InputStream stream = ClientTranslationsTest.class.getResourceAsStream(name)) {
-			assertNotNull(stream, name);
-			return new PropertyResourceBundle(stream);
-		}
-	}
-
-	private static List<String> arguments(String text) {
-		return ARGUMENT.matcher(text).results().map(match -> match.group()).distinct().sorted().toList();
-	}
-
 	@ParameterizedTest
-	@ValueSource(strings = { "ar", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "gl", "hi", "it", "ja",
-		"kh", "km", "ko", "nl", "pt", "ru", "sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh_TW" })
+	@MethodSource("com.microproject.i18n.ClientTranslationCheck#languages")
 	void eachLanguageContainsTheBaseMessagesAndArguments(String language) throws IOException {
-		checkMessages(read(""), read("_" + language), false);
+		assertEquals(List.of(), problems(read(""), read("_" + language), language));
 	}
 
 	@Test
 	void simplifiedChineseOverridesPreserveArguments() throws IOException {
-		checkMessages(read(""), read("_zh_CN"), true);
+		assertEquals(List.of(), problems(read(""), read("_zh_CN"), "zh_CN"));
 	}
 
-	private static void checkMessages(PropertyResourceBundle base, PropertyResourceBundle translated,
-			boolean overridesOnly) {
-		for (String key : base.keySet()) {
-			if (overridesOnly && !translated.containsKey(key))
-				continue;
-			String source = base.getString(key);
-			String message = translated.getString(key);
-			if (!source.isBlank())
-				assertFalse(message.isBlank(), key);
-			assertEquals(arguments(source), arguments(message), key);
-		}
+	@Test
+	void configuredLanguagesStillCoverAllShippedDictionaries() throws Exception {
+		assertTrue(ClientTranslationCheck.languages().containsAll(List.of("ar", "cs", "da", "de", "el",
+			"es", "fa", "fi", "fr", "gl", "hi", "it", "ja", "kh", "km", "ko", "nl", "pt", "ru",
+			"sk", "sv", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh_TW")));
+	}
+
+	private static PropertyResourceBundle bundle(String text) throws IOException {
+		return new PropertyResourceBundle(new StringReader(text));
+	}
+
+	@Test
+	void reportsEveryBrokenKeyAndAllowsReorderedArguments() throws IOException {
+		var base = bundle("a=Title\nb=Open\nc={0} of {1}\nd=\n");
+		assertEquals(List.of(), problems(base, bundle("a=Titel\nb=Öffnen\nc={1}: {0}\nd=\n"), "de"));
+		assertEquals(List.of("de a: missing key", "de b: blank value", "de c: expected arguments [0, 1], got [0]"),
+			problems(base, bundle("b=  \nc={0}\nd=\n"), "de"));
+	}
+
+	@Test
+	void regionalOverrideCanOmitKeysButCannotBreakThem() throws IOException {
+		var base = bundle("a=Title\nb={0}\n");
+		assertEquals(List.of(), problems(base, bundle("b=第{0}项"), "zh_CN"));
+		assertEquals(List.of("zh_CN a: blank value", "zh_CN b: expected arguments [0], got [1]"),
+			problems(base, bundle("a=\nb={1}"), "zh_CN"));
 	}
 }

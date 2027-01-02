@@ -140,8 +140,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		setLayout(new BorderLayout());
 		add(toolbar, BorderLayout.NORTH);
 		add(schedule, BorderLayout.CENTER);
-		unassignedPane = taskPane("team.unassigned.title", unassignedModel);
-		unscheduledPane = taskPane("team.unscheduled.title", unscheduledModel);
+		unassignedPane = taskPane(UsabilityStrings.text("team.unassigned.title"), unassignedModel);
+		unscheduledPane = taskPane(UsabilityStrings.text("team.unscheduled.title"), unscheduledModel);
 		side = new JPanel(new java.awt.GridLayout(0, 1, 0, 8));
 		side.add(unassignedPane);
 		side.add(unscheduledPane);
@@ -258,11 +258,11 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		return panel;
 	}
 
-	private JPanel taskPane(String titleKey, DefaultListModel<String> model) {
+	private JPanel taskPane(String title, DefaultListModel<String> model) {
 		JPanel pane = new JPanel(new BorderLayout());
-		pane.setBorder(BorderFactory.createTitledBorder(UsabilityStrings.text(titleKey)));
+		pane.setBorder(BorderFactory.createTitledBorder(title));
 		JList<String> list = new JList<>(model);
-		list.getAccessibleContext().setAccessibleName(UsabilityStrings.text(titleKey));
+		list.getAccessibleContext().setAccessibleName(title);
 		pane.add(new JScrollPane(list), BorderLayout.CENTER);
 		return pane;
 	}
