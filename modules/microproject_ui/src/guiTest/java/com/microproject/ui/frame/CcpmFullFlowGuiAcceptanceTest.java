@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.ResourceBundle;
 
 import javax.swing.AbstractButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JTabbedPane;
@@ -54,6 +55,7 @@ import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.schedule.ccpm.CriticalChainReplay;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.schedule.ccpm.CriticalChainTrend;
+import com.microproject.ui.util.ObservationTimeDisplay;
 import com.microproject.schedule.ccpm.PlanGenerations;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.ribbon.RibbonController;
@@ -180,13 +182,13 @@ class CcpmFullFlowGuiAcceptanceTest {
 			String unassigned = com.microproject.i18n.Messages.getString("CCPM.Reason.NoResourceAssignments");
 			// Every detail changes what the summary says, so one that is not refreshed fails here.
 			if (assignment) assertTrue(onEdt(() -> summary()).contains(unassigned), onEdt(() -> summary()));
-			else assertNotEquals(before, forecasts[index]);
+			String shown = onEdt(() -> summary());
 			enterDetail(project, details[index], first, rough, release);
 			openManagement();
 			assertSummaryForecast(forecasts[index]);
+			if (!assignment) assertNotEquals(shown, onEdt(() -> summary()));
 			if (assignment) assertFalse(onEdt(() -> summary()).contains(unassigned), onEdt(() -> summary()));
 			System.out.println("B4058 " + name + " " + details[index] + " " + onEdt(() -> summary()));
-			before = forecasts[index];
 		}
 		assertEquals(columns, onEdt(() -> columns(manager.getCurrentFrame().getTopSpreadSheet())), "the CCPM columns are kept");
 		assertEquals(baseline, onEdt(() -> service.findBaseline(project)), "the frozen baseline is kept");
@@ -405,6 +407,18 @@ class CcpmFullFlowGuiAcceptanceTest {
 		click(robot, screenBounds(onEdt(() -> button(window, "ccpm.history"))));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> dialogComponent("ccpm.trend.tabs") != null),
 			"recorded observations are not shown without a plan");
+		// The chart holds one record at a time: its description gives the position, the count and the time.
+		var recorded = observations(project).stream().map(CriticalChainBufferHistory.Point::observedAt).sorted().toList();
+		assertEquals(2, recorded.size());
+		var chart = (JComponent) onEdt(() -> ((JTabbedPane) dialogComponent("ccpm.trend.tabs")).getComponentAt(0));
+		onEdt(() -> chart.requestFocusInWindow());
+		GuiAcceptanceSupport.await(() -> onEdt(chart::isFocusOwner), "the chart did not take the focus");
+		for (int index = 0; index < recorded.size(); index++) {
+			press(index == 0 ? KeyEvent.VK_HOME : KeyEvent.VK_RIGHT);
+			String expected = (index + 1) + "/2  " + ObservationTimeDisplay.format(recorded.get(index));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> chart.getAccessibleContext().getAccessibleDescription()
+				.startsWith(expected)), "observation not listed: " + expected);
+		}
 		captureDialog("b4058-observations-without-plan.png");
 		press(KeyEvent.VK_ESCAPE);
 	}
