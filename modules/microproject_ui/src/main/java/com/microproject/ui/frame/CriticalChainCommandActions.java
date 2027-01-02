@@ -46,11 +46,13 @@ final class CriticalChainCommandActions {
 		public void actionPerformed(ActionEvent event) {
 			manager.setMeAsLastGraphicManager();
 			if (!manager.isDocumentActive() || !manager.isDocumentWritable()) return;
+			Project project = manager.getCurrentFrame().getProject();
 			manager.finishAnyOperations();
 			if (!GraphicsEnvironment.isHeadless()
 				&& !com.microproject.ui.dialog.ResourceLevelingDialogBox.confirmClear(manager.getFrame())) return;
-			Project project = manager.getCurrentFrame().getProject();
-			new com.microproject.schedule.ccpm.CriticalChainService().clear(project);
+			if (!manager.isDocumentActive() || manager.getCurrentFrame().getProject() != project
+				|| !manager.isDocumentWritable()
+				|| !new com.microproject.schedule.ccpm.CriticalChainService().clearWithReport(project).cleared()) return;
 			manager.getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, false);
 			manager.getCurrentFrame().repaint();
 			manager.setButtonState(null, project);

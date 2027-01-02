@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.calendar.CalendarRules;
 import com.microproject.model.assignment.HasTimeDistributedData;
 import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
 import com.microproject.model.assignment.contour.AbstractContourBucket;
@@ -404,11 +405,7 @@ public final class CriticalChainService {
 			Collection<? extends Resource> resources = resourcesForBaseline(project);
 			assertUnambiguousTaskIds(project, resources);
 			ResourceCapture current = captureResourceConstraints(project, resources);
-			if (!current.constraints().equals(pending.capture.constraints())
-				|| !current.buffers().equals(pending.capture.buffers())
-				|| current.tasks().size() != pending.capture.tasks().size()) return null;
-			for (int i = 0; i < current.tasks().size(); i++)
-				if (current.tasks().get(i) != pending.capture.tasks().get(i)) return null;
+			if (!current.sameInputs(pending.capture)) return null;
 			Analysis analysis = analyze(project, pending.plan, pending.settings, current, result.graph, result.buffers);
 			rememberAnalysis(project, analysis);
 			return analysis;
@@ -447,6 +444,11 @@ public final class CriticalChainService {
 	}
 
 	public Analysis preview(Project project, Collection<? extends Resource> resources, Settings settings) {
+		return computePreview(project, resources, settings).analysis();
+	}
+
+	private record PreviewInputs(Analysis analysis, ResourceCapture resources) { }
+	private PreviewInputs computePreview(Project project, Collection<? extends Resource> resources, Settings settings) {
 		Objects.requireNonNull(settings, "settings");
 		Objects.requireNonNull(project, "project");
 		if (settings.isEnabled()) assertUnambiguousTaskIds(project, resources);
@@ -456,10 +458,11 @@ public final class CriticalChainService {
 			try {
 				assertUnambiguousTaskIds(project, resources);
 			} catch (DuplicateTaskIdentityException ambiguous) {
-				return new Analysis(plan, List.of(), 0L, Map.of(), null, Map.of(), Map.of(), List.of(), Map.of());
+				return new PreviewInputs(new Analysis(plan, List.of(), 0L, Map.of(), null, Map.of(), Map.of(), List.of(), Map.of()), null);
 			}
 		}
-		return analyze(project, plan, settings, resources);
+		var capture = captureResourceConstraints(project, resources);
+		return new PreviewInputs(analyze(project, plan, settings, capture), capture);
 	}
 
 	/** Leveling options for a CCPM run: the whole project span, with the CCPM settings' choices. */
@@ -475,17 +478,138 @@ public final class CriticalChainService {
 		return settings == null ? new Settings() : settings;
 	}
 
+	/** A dialog proposal belongs to one document; scope and settings are frozen at preview time. */
+	public static final class Proposal {
+		private final Project owner;
+		private final List<Resource> scope;
+		private final Settings settings;
+		private final Analysis analysis;
+		private final long revision, projectFinish;
+		private final ResourceCapture resources;
+		private final Baseline baseline;
+		private final List<Resource> members;
+		private final List<LeafInput> leaves;
+		private final WorkCalendar projectCalendar;
+		private final Map<WorkCalendar, CalendarRules> rules = new java.util.IdentityHashMap<>();
+		private boolean consumed;
+		private Proposal(Project owner, List<Resource> scope, Settings settings, PreviewInputs inputs) {
+			this.owner = owner;
+			this.scope = scope;
+			this.settings = settings;
+			this.analysis = inputs.analysis();
+			resources = inputs.resources();
+			projectFinish = currentProjectFinish(owner);
+			revision = owner.getMutationState().revision();
+			baseline = owner.findTransientDocumentState(Baseline.class);
+			members = List.copyOf(owner.getResourcePool().getResourceList());
+			leaves = leafInputs(owner);
+			projectCalendar = owner.getEffectiveWorkCalendar();
+			rules.put(projectCalendar, CalendarRules.capture(projectCalendar));
+			for (var leaf : leaves) rules.computeIfAbsent(leaf.calendar(), CalendarRules::capture);
+		}
+		public Analysis analysis() { return analysis; }
+	}
+
+	public static final class ReadOnlyPlanException extends IllegalStateException {
+		private static final long serialVersionUID = 1L;
+		private ReadOnlyPlanException() { super("CCPM plans cannot be changed in a read-only project"); }
+	}
+
+	public static final class StaleProposalException extends IllegalStateException {
+		private static final long serialVersionUID = 1L;
+		private StaleProposalException() { super("Preview the changed schedule again before applying"); }
+	}
+
+	// The leveling plan tracks selected resources and their assignments. A CCPM baseline also
+	// includes unassigned tasks, even in a project with an entirely empty resource pool.
+	private record LinkInput(Task predecessor, long uid, int type, long lag, boolean disabled) { }
+	private record LeafInput(Task task, long uid, String name, long start, long end, long duration,
+		long actualStart, long actualFinish, long constraint, int constraintType, int priority,
+		long slack, long remaining, double progress, boolean inactive, boolean manual, boolean critical,
+		WorkCalendar calendar, List<LinkInput> links) { }
+	/** The analysis reads outline tasks while the baseline finish also reads model-only tasks. */
+	private static List<Task> proposalTasks(Project project) {
+		var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
+		var tasks = new ArrayList<Task>();
+		for (Task task : project.getTaskList()) if (seen.add(task)) tasks.add(task);
+		for (Task task : ProjectHierarchyQueries.outline(project)) if (seen.add(task)) tasks.add(task);
+		return tasks;
+	}
+	private static List<LeafInput> leafInputs(Project project) {
+		var leaves = new ArrayList<LeafInput>();
+		for (Task task : proposalTasks(project)) {
+			var links = new ArrayList<LinkInput>();
+			for (Object value : task.getPredecessorList())
+				if (value instanceof Dependency link && link.getPredecessor() instanceof Task previous)
+					links.add(new LinkInput(previous, previous.getUniqueId(), link.getDependencyType(), link.getLag(), link.isDisabled()));
+			leaves.add(new LeafInput(task, task.getUniqueId(), task.getName(), task.getStart(), task.getEnd(),
+				task.getDuration(), task.getActualStart(), task.getActualFinish(), task.getConstraintDate(),
+				task.getConstraintType(), task.getPriority(), task.getTotalSlack(), task.getRemainingDuration(),
+				task.getPercentComplete(), task.isInactiveTask(), task.isManuallyScheduled(), task.isCritical(),
+				task.getEffectiveWorkCalendar(), List.copyOf(links)));
+		}
+		return List.copyOf(leaves);
+	}
+
+	public Proposal prepareProposal(Project project, Collection<? extends Resource> resources, Settings requested) {
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			List<Resource> scope = resources == null || resources.isEmpty() ? null : List.copyOf(resources);
+			var options = requested.copy();
+			return new Proposal(project, scope, options, computePreview(project, scope, options));
+		});
+	}
+
+	public Analysis applyProposal(Project project, Proposal proposal) {
+		Objects.requireNonNull(proposal);
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (proposal.owner != project || proposal.consumed || !proposal.settings.isEnabled())
+				throw new StaleProposalException();
+			// A failed attempt (including stale inputs) must return to Preview rather than
+			// permit retrying the same token after inputs change back.
+			proposal.consumed = true;
+			if (project.isReadOnly()) throw new ReadOnlyPlanException();
+			assertUnambiguousTaskIds(project, proposal.scope);
+			if (project.getMutationState().revision() != proposal.revision || currentProjectFinish(project) != proposal.projectFinish
+				|| project.getEffectiveWorkCalendar() != proposal.projectCalendar
+				|| findBaseline(project) != proposal.baseline || !proposal.leaves.equals(leafInputs(project))
+				|| !proposal.members.equals(List.copyOf(project.getResourcePool().getResourceList())))
+				throw new StaleProposalException();
+			for (var entry : proposal.rules.entrySet())
+				if (entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey())) != null)
+					throw new StaleProposalException();
+			var shown = proposal.analysis.levelingPlan();
+			try { shown.assertCurrent(); }
+			catch (IllegalStateException stale) { throw new StaleProposalException(); }
+			// Revalidate the exact resource intervals/work totals and the displayed projection
+			// using the SAME leveling plan. Never replace it with an independently generated plan.
+			ResourceCapture current = captureResourceConstraints(project, proposal.scope);
+			if (!proposal.resources.sameInputs(current) || !analyze(project, shown, proposal.settings, current).equals(proposal.analysis))
+				throw new StaleProposalException();
+			return applyPlan(project, proposal.scope, proposal.settings, shown, current);
+		});
+	}
+
 	/** Applies the resource-constrained schedule and returns the resulting CCPM buffers. */
 	public Analysis apply(Project project, Collection<? extends Resource> resources) {
-		return apply(project, resources, settings(project));
+		return apply(project, resources, settingsOrDefault(project));
 	}
 
 	public Analysis apply(Project project, Collection<? extends Resource> resources, Settings requestedSettings) {
 		// The dialog treats an empty selection as all resources when previewing;
 		// keep the applied plan and its persisted baseline in that same scope.
-		if (resources != null && resources.isEmpty()) resources = null;
-		assertUnambiguousTaskIds(project, resources);
-		if (!requestedSettings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (project.isReadOnly()) throw new ReadOnlyPlanException();
+			List<Resource> scope = resources == null || resources.isEmpty() ? null : List.copyOf(resources);
+			var settings = requestedSettings.copy();
+			assertUnambiguousTaskIds(project, scope);
+			if (!settings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
+			var plan = new ResourceLevelingService().preview(project, scope, levelingOptions(settings));
+			return applyPlan(project, scope, settings, plan, captureResourceConstraints(project, scope));
+		});
+	}
+
+	private Analysis applyPlan(Project project, Collection<? extends Resource> resources, Settings requestedSettings,
+			ResourceLevelingService.Plan plan, ResourceCapture capture) {
 		EditSupport editSupport = project.getUndoController().getEditSupport();
 		State before = captureState(project);
 		if (editSupport != null) editSupport.beginUpdate();
@@ -501,10 +625,7 @@ public final class CriticalChainService {
 			settings.setIncludeProposedResources(requestedSettings.isIncludeProposedResources());
 			settings.setLevelManuallyScheduledTasks(requestedSettings.isLevelManuallyScheduledTasks());
 			settings.setSensitivity(requestedSettings.getSensitivity());
-			ResourceLevelingService.Options options = levelingOptions(settings);
-			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(project, resources, options);
 			// The links describe the conflicts that leveling is about to remove, so read them before applying it.
-			ResourceCapture capture = captureResourceConstraints(project, resources);
 			plan.apply(editSupport);
 			Analysis analysis = analyze(project, plan, settings, capture);
 			boolean allResources = resources == null;
@@ -529,7 +650,7 @@ public final class CriticalChainService {
 	}
 
 	public ClearResult clearWithReport(Project project) {
-		if (project == null) return new ClearResult(false, false, null);
+		if (project == null || project.isReadOnly()) return new ClearResult(false, false, null);
 		EditSupport editSupport = project.getUndoController().getEditSupport();
 		State before = captureState(project);
 		Baseline baseline = before.baseline();
@@ -795,7 +916,13 @@ public final class CriticalChainService {
 		}
 	}
 
-	private record ResourceCapture(ResourceConstraints constraints, List<Task> tasks, List<ResourceBufferInput> buffers) { }
+	private record ResourceCapture(ResourceConstraints constraints, List<Task> tasks, List<ResourceBufferInput> buffers) {
+		boolean sameInputs(ResourceCapture other) {
+			if (!constraints.equals(other.constraints) || !buffers.equals(other.buffers) || tasks.size() != other.tasks.size()) return false;
+			for (int i = 0; i < tasks.size(); i++) if (tasks.get(i) != other.tasks.get(i)) return false;
+			return true;
+		}
+	}
 
 	private static ResourceCapture captureResourceConstraints(Project project, Collection<? extends Resource> selectedResources) {
 		Collection<? extends Resource> resources = selectedResources == null ? project.getResourcePool().getResourceList() : selectedResources;
