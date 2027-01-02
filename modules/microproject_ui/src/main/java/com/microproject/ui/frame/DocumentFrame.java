@@ -298,6 +298,7 @@ public class DocumentFrame extends NamedFrame implements
 	protected MenuManager menuManager;
 	MenuActionsMap actionsMap = null;
 	BaseView activeTopView = null;
+	private boolean retiring;
 	BaseView activeBottomView = null;
 	/** Tracks the Resource Graph or Task Form that owns the logical lower-pane ribbon context. */
 	final ResourceGraphPaneFocus lowerPaneFocus = new ResourceGraphPaneFocus(() -> this.mainView,
@@ -1252,36 +1253,49 @@ public class DocumentFrame extends NamedFrame implements
 			return row;
 		}
 	}
+	/** A displayed view can remain in its slot briefly during frame teardown or a view change. */
+	BaseView activeCommandTopView() {
+		if (retiring || project == null) return null;
+		BaseView view = activeTopView;
+		if (view instanceof GanttView gantt && !gantt.isReadyForCommands(this)) return null;
+		return view;
+	}
+
 	public void doZoomIn() {
-		if (activeTopView != null)
-			activeTopView.zoomIn();
+		BaseView view = activeCommandTopView();
+		if (view != null) view.zoomIn();
 	}
 	public void doZoomOut() {
-		if (activeTopView != null)
-			activeTopView.zoomOut();
+		BaseView view = activeCommandTopView();
+		if (view != null) view.zoomOut();
 	}
 	public void doScrollToTask() {
+		BaseView view = activeCommandTopView();
+		if (view == null) return;
 		SpreadSheet ss = getActiveSpreadSheet();
 		if (ss != null) {
 			if (!hasTaskSelection(true, 1, false))
 				return;
 			focusSingleTaskSelectionAnchor(ss);
 		}
-		if (activeTopView != null)
-			activeTopView.scrollToTask();
+		view.scrollToTask();
 	}
 
 	public boolean canZoomIn() {
-		return activeTopView==null?false:activeTopView.canZoomIn();
+		BaseView view = activeCommandTopView();
+		return view != null && view.canZoomIn();
 	}
 	public boolean canZoomOut() {
-		return activeTopView==null?false:activeTopView.canZoomOut();
+		BaseView view = activeCommandTopView();
+		return view != null && view.canZoomOut();
 	}
 	public boolean canScrollToTask() {
-		return activeTopView==null?false:activeTopView.canScrollToTask();
+		BaseView view = activeCommandTopView();
+		return view != null && view.canScrollToTask();
 	}
 	public int getScale() {
-		return activeTopView==null?-1:activeTopView.getScale();
+		BaseView view = activeCommandTopView();
+		return view == null ? -1 : view.getScale();
 	}
 
 	public void doOutdent() {
@@ -2700,6 +2714,7 @@ public class DocumentFrame extends NamedFrame implements
     }
 
 	public void cleanUp() {
+		retiring = true;
 		logger.fine("Document Frame Cleanup");
 		// Retire this frame before teardown can trigger another selection notification.
 		if (project != null) project.getObjectSelectionEventManager().removeListener(this);
