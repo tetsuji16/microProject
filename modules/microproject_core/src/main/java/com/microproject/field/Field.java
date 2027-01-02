@@ -804,6 +804,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public void setValue(Object object, Object source, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
+		refuseClearingActualFinish(object, value, context);
 		value = parseInput(object, value, context);
 		setInternalValueAndUpdate(object, source, value, context);
 	}
@@ -821,6 +822,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	public void validateValue(Object target, Object value, FieldContext context) throws FieldParseException {
 		if (context == null)
 			context = specialFieldContext;
+		refuseClearingActualFinish(target, value, context);
 		value = parseInput(isRate() ? target : null, value, context);
 		if (hasExternalType())
 			value = FieldConverter.convert(value, internalType, context);
@@ -830,6 +832,23 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if ("Field.actualStart".equals(id) && target instanceof com.microproject.model.assignment.Assignment assignment
 				&& value instanceof Long instant && instant != 0L && !assignment.canEnterActualStart(instant))
 			throw new FieldParseException(Messages.getString("Message.assignmentActualStartNotRepresentable"));
+		refuseUnrecordableActualFinish(target, value, context);
+	}
+
+	private void refuseUnrecordableActualFinish(Object target, Object value, FieldContext context) throws FieldParseException {
+		if ("Field.actualFinish".equals(id) && !FieldContext.isForceValue(context)
+				&& target instanceof com.microproject.model.task.Task task && value instanceof Long finish
+				&& task.refusesActualFinish(finish))
+			throw new FieldParseException(Messages.getString(task.getActualStart() == 0L
+				? "Message.actualStartNeededFirst" : "Message.invalidDate"));
+	}
+
+	/** An actual finish is never removed by emptying it; say how the task is reopened instead. */
+	private void refuseClearingActualFinish(Object target, Object value, FieldContext context) throws FieldParseException {
+		if ("Field.actualFinish".equals(id) && !FieldContext.isForceValue(context)
+				&& (value == null || value instanceof String text && text.isBlank())
+				&& target instanceof com.microproject.model.task.Task task && task.getActualFinish() != 0L)
+			throw new FieldParseException(Messages.getString("Message.actualFinishCannotBeCleared"));
 	}
 
 	/** Compares a labor duration by its exact parsed milliseconds, independent of display unit flags. */
@@ -901,6 +920,11 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (context == null)
 			context = specialFieldContext;
 		if (objectRef.getCollection() != null) {
+			// One of several tasks may refuse an actual finish; writing back an empty one is refused too.
+			if ("Field.actualFinish".equals(id)) {
+				for (Object object : objectRef.getCollection())
+					validateValue(object, value, context);
+			}
 			for (Object object : objectRef.getCollection()) {
 				setValue(object, source, value, context);
 			}
@@ -979,6 +1003,8 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (range != null) {
 			range.validate(value, this);
 		}
+
+		refuseUnrecordableActualFinish(object, value, context);
 
 		// A clipboard paste validates every cell with a parse-only context before it
 		// applies any change.  Task-sheet fields must honour that contract too:

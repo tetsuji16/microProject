@@ -971,7 +971,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 */
 	public void setActualFinish(long actualFinish) {
 		long old = getActualFinish();
-		if (actualFinish == old)
+		if (actualFinish == old || refusesActualFinish(actualFinish))
 			return;
 		// A finished task has no remaining duration and its stop holds the old finish, so setEnd alone would
 		// clamp a correction or leave the task partly complete. Reopen it first.
@@ -987,6 +987,16 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		setPercentComplete(1.0);
 		if (reopen && started != 0L && started <= actualFinish && getActualStart() != started)
 			setActualStart(started);
+	}
+	/**
+	 * A finish that does not come after the actual start, or after the start of an unstarted task, would leave
+	 * no duration and no work, so it cannot be recorded.
+	 */
+	public boolean refusesActualFinish(long actualFinish) {
+		if (actualFinish <= 0L || isWbsParent() || isZeroDuration())
+			return false;
+		long start = getActualStart() != 0L ? getActualStart() : getStart();
+		return start != 0L && calculationContext().makeValidEnd(actualFinish, true) <= start;
 	}
 	public boolean isZeroDuration() {
 		return Duration.millis(getRawDuration()) == 0;
