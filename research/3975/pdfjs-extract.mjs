@@ -13,7 +13,9 @@ try {
     const content = await page.getTextContent({ disableNormalization: true });
     const items = content.items.filter(i => typeof i.str === 'string')
         .map(i => ({ str: i.str, dir: i.dir, hasEOL: i.hasEOL, transform: i.transform, width: i.width }));
-    console.log(JSON.stringify({ version: pdfjs.version, items, text: items.map(i => i.str).join('') }));
+    let structure = null, structureError = null;
+    try { structure = await page.getStructTree(); } catch (error) { structureError = String(error); }
+    console.log(JSON.stringify({ version: pdfjs.version, items, text: items.map(i => i.str).join(''), structure, structureError }));
 } finally {
     await doc.destroy();
 }

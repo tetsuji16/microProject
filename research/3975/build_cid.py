@@ -20,6 +20,7 @@ Y = 46
 class Cluster:
     start: int
     end: int
+    level: int
     x: float
     advance: float
     text: str
@@ -31,8 +32,8 @@ class Cluster:
 def read_rows(file):
     result = []
     for line in file.read_text(encoding="utf-8").splitlines():
-        a, b, x, width, logical, path = line.split("\t")
-        result.append(Cluster(int(a), int(b), float(x), float(width),
+        a, b, level, x, width, logical, path = line.split("\t")
+        result.append(Cluster(int(a), int(b), int(level), float(x), float(width),
                               base64.b64decode(logical, validate=True).decode("utf-8"), path))
     return result
 
@@ -154,6 +155,36 @@ class PDF:
 def hx(s): return s.encode("utf-16-be").hex().upper()
 def code(cid): return f"{cid:04X}"
 
+def visual_bidi_groups(visual):
+    groups = []
+    for row in visual:
+        if groups:
+            last = groups[-1][-1]
+            adjacent = last.start == row.end if row.level & 1 else last.end == row.start
+            if last.level == row.level and adjacent:
+                groups[-1].append(row)
+                continue
+        groups.append([row])
+    return groups
+
+def add_structure(pdf, page, logical, expected, variant):
+    # Each MCID is unique and bound through the page's StructParents number
+    # tree. K is logical cluster order even when the physical stream is visual.
+    root = pdf.add()
+    document = pdf.add()
+    paragraph = pdf.add()
+    spans = [pdf.add() for row in logical]
+    references = " ".join(f"{ref} 0 R" for ref in spans)
+    parent_tree = pdf.add(f"<< /Nums [0 [{references}]] >>")
+    pdf.set(root, f"<< /Type /StructTreeRoot /K [{document} 0 R] /ParentTree {parent_tree} 0 R /ParentTreeNextKey 1 >>")
+    pdf.set(document, f"<< /Type /StructElem /S /Document /P {root} 0 R /K [{paragraph} 0 R] /Lang (ar) >>")
+    actual = f" /ActualText <FEFF{hx(expected)}>" if variant == "CID_RTL_TAGGED_ACTUAL" else ""
+    pdf.set(paragraph, f"<< /Type /StructElem /S /P /P {document} 0 R /Pg {page} 0 R /Lang (ar) "
+            f"/A << /O /Layout /WritingMode /RlTb >> /K [{references}]{actual} >>")
+    for row, ref in zip(logical, spans):
+        pdf.set(ref, f"<< /Type /StructElem /S /Span /P {paragraph} 0 R /Pg {page} 0 R /K {row.cid-1} >>")
+    return root
+
 def make_pdf(target, rows, expected, visual, variant):
     # Font IDs are synthetic, not the original reserved font family names.
     identifier = "MPResearchCluster" + target.stem.replace("-", "").replace("_", "")
@@ -187,23 +218,45 @@ def make_pdf(target, rows, expected, visual, variant):
     # visual starts are rounded once, not per-cluster. No extra spaces, no
     # separate helper glyphs, no guessed inversions of logical Unicode.
     commands = []
+    tagged = variant.startswith("CID_RTL_TAGGED")
     if variant == "CID_CLUSTER_WHOLE":
         commands.append(f"/Span << /ActualText <FEFF{hx(expected)}> >> BDC")
     commands += ["BT", f"/F1 {POINTS} Tf"]
-    if variant == "CID_CLUSTER_LOGICAL":
-        # Compare logical stream order using absolute visual positions only.
-        # Reader spacing is a diagnostic, never fixed by text rewriting.
+    if variant in ("CID_CLUSTER_LOGICAL", "CID_RTL_TAGGED_LOGICAL"):
+        # Logical stream order and absolute physical positions, same font widths.
         for row in logical:
             xpos = X + row.units_x * POINTS / 1000
+            if tagged: commands.append(f"/Span << /MCID {row.cid-1} >> BDC")
             commands += [f"1 0 0 1 {xpos:.6f} {Y} Tm", f"<{code(row.cid)}> Tj"]
+            if tagged: commands.append("EMC")
+    elif variant in ("CID_RTL_REVERSED", "CID_RTL_RUN_ACTUAL"):
+        commands.append(f"1 0 0 1 {X} {Y} Tm")
+        for group in visual_bidi_groups(visual):
+            if variant == "CID_RTL_REVERSED" and group[0].level & 1:
+                # Only visual-reversed character-code sequences, not digits/LTR.
+                commands.append("/ReversedChars BMC")
+            elif variant == "CID_RTL_RUN_ACTUAL":
+                logical_text = "".join(r.text for r in sorted(group, key=lambda r: r.start))
+                commands.append(f"/Span << /ActualText <FEFF{hx(logical_text)}> >> BDC")
+            commands.append(f"<{''.join(code(r.cid) for r in group)}> Tj")
+            if variant == "CID_RTL_RUN_ACTUAL" or group[0].level & 1:
+                commands.append("EMC")
+    elif tagged:
+        commands.append(f"1 0 0 1 {X} {Y} Tm")
+        for row in visual:
+            commands += [f"/Span << /MCID {row.cid-1} >> BDC", f"<{code(row.cid)}> Tj", "EMC"]
     else:
         commands += [f"1 0 0 1 {X} {Y} Tm", f"<{''.join(code(r.cid) for r in visual)}> Tj"]
     commands.append("ET")
     if variant == "CID_CLUSTER_WHOLE": commands.append("EMC")
     content = pdf.stream("\n".join(commands).encode("ascii"))
-    page = pdf.add(f"<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 480 110] "
-                   f"/Resources << /Font << /F1 {type0} 0 R >> >> /Contents {content} 0 R >>")
-    pdf.set(catalog, f"<< /Type /Catalog /Pages {pages} 0 R >>")
+    page = pdf.add()
+    structure = add_structure(pdf, page, logical, expected, variant) if tagged else None
+    page_tags = " /StructParents 0 /Tabs /S" if tagged else ""
+    pdf.set(page, f"<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 480 110] "
+                  f"/Resources << /Font << /F1 {type0} 0 R >> >> /Contents {content} 0 R{page_tags} >>")
+    catalog_tags = f" /MarkInfo << /Marked true >> /StructTreeRoot {structure} 0 R /Lang (ar)" if tagged else ""
+    pdf.set(catalog, f"<< /Type /Catalog /Pages {pages} 0 R{catalog_tags} >>")
     pdf.set(pages, f"<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>")
     pdf.save(target)
     # Preserve exact mapping and advance ledger in logs for every candidate.
@@ -217,7 +270,12 @@ def main():
     args = ap.parse_args()
     for sample in FIXTURES:
         expected = (args.artifacts / (sample + ".expected.txt")).read_text(encoding="utf-8").rstrip("\r\n\f")
-        for variant in ("CID_CLUSTER_VISUAL", "CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE"):
+        variants = ("CID_CLUSTER_VISUAL",)
+        if sample.startswith("ar"):
+            variants += ("CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE",
+                         "CID_RTL_REVERSED", "CID_RTL_RUN_ACTUAL", "CID_RTL_TAGGED_VISUAL",
+                         "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
+        for variant in variants:
             target = args.artifacts / (sample + "-" + variant + ".pdf")
             try:
                 source = args.artifacts / (sample + (".line.tsv" if variant == "CID_LINE" else ".clusters.tsv"))

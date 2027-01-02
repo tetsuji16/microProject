@@ -10,9 +10,11 @@ import sys
 import unicodedata
 
 FIXTURES = ("ar", "ar-mixed", "hi", "hi-mixed", "th", "th-mixed")
-VARIANTS = ("GRAPHICS", "LAYOUT_NONE", "LAYOUT_RUN", "LAYOUT_WHOLE",
-            "COMPOSITE_VISUAL", "COMPOSITE_LOGICAL", "COMPOSITE_WHOLE",
-            "CID_CLUSTER_VISUAL", "CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE")
+RTL_VARIANTS = ("CID_CLUSTER_VISUAL", "CID_CLUSTER_LOGICAL", "CID_CLUSTER_WHOLE", "CID_LINE",
+                "CID_RTL_REVERSED", "CID_RTL_RUN_ACTUAL", "CID_RTL_TAGGED_VISUAL",
+                "CID_RTL_TAGGED_ACTUAL", "CID_RTL_TAGGED_LOGICAL")
+LTR_VARIANTS = ("CID_CLUSTER_VISUAL",)
+
 
 def run(argv, *, cwd=None):
     return subprocess.run([str(x) for x in argv], cwd=cwd, check=True,
@@ -74,7 +76,7 @@ def main():
             versions[name] = repr(exc)
     (root / "tool-versions.json").write_text(json.dumps(versions, ensure_ascii=False, indent=2), encoding="utf-8")
     for sample in FIXTURES:
-        for variant in VARIANTS:
+        for variant in (RTL_VARIANTS if sample.startswith("ar") else LTR_VARIANTS):
             stem = sample + "-" + variant
             document = root / (stem + ".pdf")
             row = {"sample": sample, "variant": variant, "exists": document.is_file(),
@@ -97,6 +99,7 @@ def main():
                         parsed = json.loads(output.stdout.decode("utf-8", errors="strict"))
                         row["pdfjs_items"] = parsed["items"]
                         row["pdfjs_version"] = parsed["version"]
+                        row["pdfjs_structure"] = parsed.get("structure")
                         actual = parsed["text"]
                     else:
                         actual = as_text(output.stdout)
@@ -104,6 +107,13 @@ def main():
                     (root / (stem + "-" + engine + ".txt")).write_text(actual, encoding="utf-8")
                 except Exception as exc:
                     row[engine] = {"exact": False, "error": repr(exc)}
+            if variant.startswith("CID_RTL_TAGGED"):
+                try:
+                    structural = run(["pdfinfo", "-struct-text", document])
+                    row["poppler_structure"] = structural.stdout.decode("utf-8", "strict")
+                    (root / (stem + "-structure.txt")).write_text(row["poppler_structure"], encoding="utf-8")
+                except Exception as exc:
+                    row["poppler_structure_error"] = repr(exc)
             for engine, command, image_name in (
                 ("poppler", ["pdftoppm", "-f", "1", "-l", "1", "-r", "144", "-png",
                              "-singlefile", document, root / (stem + "-POPPLER")], stem + "-POPPLER.png"),
@@ -139,14 +149,19 @@ def main():
                                   if k in ("exact", "actual", "actual_codepoints", "error")}
                         for engine in engines},
             "render": {engine: row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")},
+            "pdfjs_structure": row.get("pdfjs_structure"), "poppler_structure": row.get("poppler_structure"),
+            "poppler_structure_error": row.get("poppler_structure_error"),
         }, ensure_ascii=False))
-    survivors = [v for v in VARIANTS if all(
-        all(result[n + "-" + v].get(e, {}).get("exact", False) for e in engines) and
-        all("png" in result[n + "-" + v].get(e + "_render", {}) for e in ("poppler", "mupdf"))
-        for n in FIXTURES)]
-    print("Exact extraction + produced render candidates (NOT visual pass):", survivors)
+    def passes(row):
+        return (all(row.get(engine, {}).get("exact", False) for engine in engines)
+                and all("png" in row.get(engine + "_render", {}) for engine in ("poppler", "mupdf")))
+    rtl_survivors = [variant for variant in RTL_VARIANTS if all(
+        passes(result[sample + "-" + variant]) for sample in FIXTURES if sample.startswith("ar"))]
+    ltr_pass = sum(passes(result[sample + "-CID_CLUSTER_VISUAL"]) for sample in FIXTURES if not sample.startswith("ar"))
+    print("RTL strict extraction + produced render candidates (NOT visual pass):", rtl_survivors)
+    print("LTR regression strict extraction and render outputs:", ltr_pass, "/ 4")
     print("Independent human glyph/position review remains required on AWT/Poppler/MuPDF images.")
-    return 0 if survivors else 1
+    return 0 if rtl_survivors and ltr_pass == 4 else 1
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -81,7 +81,7 @@ public final class ComplexScriptProbe {
                 Face primary = face(sample.file());
                 // Retain the first isolated experiment for every complete physical
                 // face (especially Arabic/Hindi): the strict matrix remains comparable.
-                if (primary.font().canDisplayUpTo(sample.text()) == -1) {
+                if (!Boolean.getBoolean("microproject.research.cidOnly") && primary.font().canDisplayUpTo(sample.text()) == -1) {
                     reference(out, sample, primary.font());
                     for (Variant variant : Variant.values()) {
                         Path pdf = out.resolve(sample.id() + "-" + variant + ".pdf");
@@ -100,7 +100,7 @@ public final class ComplexScriptProbe {
                     Files.writeString(out.resolve(sample.id() + ".clusters.error.txt"), failure.toString(), StandardCharsets.UTF_8);
                     System.err.println(sample.id() + " cluster export failed: " + failure);
                 }
-                for (Composite variant : Composite.values()) {
+                if (!Boolean.getBoolean("microproject.research.cidOnly")) for (Composite variant : Composite.values()) {
                     Path pdf = out.resolve(sample.id() + "-" + variant + ".pdf");
                     try {
                         writeComposite(pdf, sample, plan, variant);
@@ -196,7 +196,7 @@ public final class ComplexScriptProbe {
     }
 
     private record Bucket(int start, int end, List<Integer> glyphs) {}
-    private record Cluster(int start, int end, double x, double advance, Path2D shape) {}
+    private record Cluster(int start, int end, byte level, double x, double advance, Path2D shape) {}
 
     /**
      * Export actual shaped glyph outlines and logical cluster intervals. This
@@ -264,7 +264,7 @@ public final class ComplexScriptProbe {
                 var outline = new Path2D.Double();
                 for (int g = first; g <= last; g++)
                     outline.append(glyph.getGlyphOutline(g, (float) -startX, 0f), false);
-                clusters.add(new Cluster(run.start() + bucket.start(), run.start() + bucket.end(),
+                clusters.add(new Cluster(run.start() + bucket.start(), run.start() + bucket.end(), run.level(),
                     x + startX, advance, outline));
             }
             x += glyph.getGlyphPosition(glyph.getNumGlyphs()).getX();
@@ -290,12 +290,12 @@ public final class ComplexScriptProbe {
         var line = new Path2D.Double();
         for (Cluster cluster : logical) {
             String part = sample.text().substring(cluster.start(), cluster.end());
-            rows.add(ledgerRow(cluster.start(), cluster.end(), cluster.x(), cluster.advance(), part, cluster.shape()));
+            rows.add(ledgerRow(cluster.start(), cluster.end(), cluster.level(), cluster.x(), cluster.advance(), part, cluster.shape()));
             line.append(cluster.shape().getPathIterator(AffineTransform.getTranslateInstance(cluster.x(), 0)), false);
         }
         Files.write(out.resolve(sample.id() + ".clusters.tsv"), rows, StandardCharsets.UTF_8);
         Files.writeString(out.resolve(sample.id() + ".line.tsv"),
-            ledgerRow(0, sample.text().length(), 0, x, sample.text(), line) + "\n", StandardCharsets.UTF_8);
+            ledgerRow(0, sample.text().length(), (byte) 0, 0, x, sample.text(), line) + "\n", StandardCharsets.UTF_8);
         System.out.println(sample.id() + " exported " + clusters.size() + " shaping clusters, width=" + x);
     }
 
@@ -307,7 +307,7 @@ public final class ComplexScriptProbe {
         buckets.add(first, merged);
     }
 
-    private static String ledgerRow(int start, int end, double x, double advance, String text, Path2D shape) {
+    private static String ledgerRow(int start, int end, byte level, double x, double advance, String text, Path2D shape) {
         // Font units: 1000 points per 22-point em, invert AWT's downward Y.
         double scale = 1000d / SIZE;
         var path = shape.getPathIterator(AffineTransform.getScaleInstance(scale, -scale));
@@ -330,7 +330,7 @@ public final class ComplexScriptProbe {
             for (int i = 0; i < count; i++) out.append(' ').append(p[i]);
             path.next();
         }
-        return start + "\t" + end + "\t" + x * scale + "\t" + advance * scale + "\t" +
+        return start + "\t" + end + "\t" + level + "\t" + x * scale + "\t" + advance * scale + "\t" +
             Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)) + "\t" + out;
     }
 
