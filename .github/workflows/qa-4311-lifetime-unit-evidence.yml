@@ -1,4 +1,4 @@
-name: QA #4311 Gantt command lifetime evidence
+name: "QA #4311 Gantt command lifetime evidence V2"
 on:
   push:
     branches: [qa/4311-lifetime-unit-evidence]
@@ -23,7 +23,7 @@ jobs:
           path: red
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a38f7f694ae829a7b65d33945e7654321ff0b940
+          ref: 03ebfbc98aaa936d673f84cc5bb655a25bf972d7
           persist-credentials: false
           path: green
       - name: Run exact test-only revision
@@ -45,10 +45,10 @@ jobs:
         if: always()
         run: |
           set -eo pipefail
-          test "$(git rev-parse HEAD)" = "a38f7f694ae829a7b65d33945e7654321ff0b940"
+          test "$(git rev-parse HEAD)" = "03ebfbc98aaa936d673f84cc5bb655a25bf972d7"
           git rev-parse HEAD
           set +e
-          bash ./gradlew :microproject_ui:test --tests com.microproject.ui.frame.GanttCommandLifetimeTest --console=plain --no-build-cache -PtestTimeZone=Asia/Tokyo > "$RUNNER_TEMP/green.log" 2>&1
+          bash ./gradlew :microproject_ui:test --tests com.microproject.ui.frame.GanttCommandLifetimeTest --tests com.microproject.ui.frame.GanttAnnotationChooserOwnerTest --tests com.microproject.ui.frame.TaskFormDocumentCloseTest --console=plain --no-build-cache -PtestTimeZone=Asia/Tokyo > "$RUNNER_TEMP/green.log" 2>&1
           result=$?
           echo "$result" > "$RUNNER_TEMP/green.exit"
           tail -100 "$RUNNER_TEMP/green.log"
@@ -65,7 +65,8 @@ jobs:
               path = pathlib.Path(phase) / 'modules/microproject_ui/build/test-results/test' / f'TEST-{fullname}.xml'
               root = ET.parse(path).getroot()
               cases = {c.attrib['name']: c for c in root.findall('testcase')}
-              assert len(root.findall('testcase')) == 2 and set(cases) == names, (phase, cases.keys())
+              expected = names | ({'modalScaleChoiceCannotAffectAnotherLiveDocument()'} if phase == 'green' else set())
+              assert len(root.findall('testcase')) == len(expected) and set(cases) == expected, (phase, cases.keys())
               assert all(c.find('skipped') is None for c in cases.values()), phase
               for name, case in cases.items():
                   f = case.find('failure')
@@ -79,7 +80,7 @@ jobs:
           assert retired is not None and 'NullPointerException' in retired.attrib.get('type','') and 'GanttView.getScaleCount' in retired.text, 'not the observed product NPE'
           assert inactive is not None and 'expected: <null>' in inactive.attrib.get('message',''), 'not the stale hidden chart result'
           code, green = read('green')
-          assert code == 0 and all(c.find('failure') is None and c.find('error') is None for c in green.values()), 'candidate must pass both'
+          assert code == 0 and all(c.find('failure') is None and c.find('error') is None for c in green.values()), 'candidate must pass all target cases'
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -88,6 +89,8 @@ jobs:
           path: |
             red/modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.GanttCommandLifetimeTest.xml
             green/modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.GanttCommandLifetimeTest.xml
+            green/modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.GanttAnnotationChooserOwnerTest.xml
+            green/modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.TaskFormDocumentCloseTest.xml
             ${{ runner.temp }}/red.log
             ${{ runner.temp }}/green.log
             ${{ runner.temp }}/red.exit
