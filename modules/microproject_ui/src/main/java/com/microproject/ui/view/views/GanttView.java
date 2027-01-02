@@ -151,28 +151,49 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private SpreadSheetFieldArray standardTaskLayout;
 	private SpreadSheetFieldArray ccpmTaskLayout;
 	private CcpmManagementPanel ccpmManagementPanel;
+	private CcpmSelectionDetails ccpmSelectionDetails;
 	private com.microproject.ui.dialog.CcpmLevelingPanel ccpmComparison;
 	private JPanel navigationBanner;
-	private Component navigationOriginal;
+	private JPanel navigationSpacer;
 
 	/** Document-local navigation banner, independent of the CCPM management preset. */
 	public void showNavigationBanner(Runnable restore) {
 		if (navigationBanner != null) return;
-		navigationOriginal = getLeftComponent();
-		navigationBanner = new JPanel(new BorderLayout());
-		navigationBanner.setMinimumSize(new Dimension(0, 0));
 		javax.swing.JButton close = new javax.swing.JButton(com.microproject.ui.dialog.UsabilityStrings.text("ccpm.navigation.restore"));
 		close.setName("ccpm.navigation.restore");
 		close.addActionListener(event -> restore.run());
-		navigationBanner.add(close, BorderLayout.NORTH);
-		navigationBanner.add(navigationOriginal, BorderLayout.CENTER);
+		int divider = getDividerLocation();
+		// The task sheet views hide the chart; wrapping it would give it its old room back.
+		boolean chart = getRightComponent() != null && getRightComponent().isVisible();
+		navigationBanner = under(close, getLeftComponent());
 		setLeftComponent(navigationBanner);
+		if (chart) {
+			// An equally high strip keeps every chart row level with its sheet row.
+			javax.swing.JComponent strip = new javax.swing.JPanel() {
+				private static final long serialVersionUID = 1L;
+				@Override public Dimension getPreferredSize() { return new Dimension(0, close.getPreferredSize().height); }
+			};
+			navigationSpacer = under(strip, getRightComponent());
+			setRightComponent(navigationSpacer);
+			setDividerLocation(divider);
+		}
+	}
+	private static JPanel under(Component top, Component content) {
+		JPanel wrapper = new JPanel(new BorderLayout());
+		wrapper.setMinimumSize(new Dimension(0, 0));
+		wrapper.add(top, BorderLayout.NORTH);
+		wrapper.add(content, BorderLayout.CENTER);
+		return wrapper;
 	}
 	public void hideNavigationBanner() {
 		if (navigationBanner == null) return;
-		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationOriginal);
+		int divider = getDividerLocation();
+		if (getLeftComponent() == navigationBanner) setLeftComponent(navigationBanner.getComponent(1));
+		if (navigationSpacer != null && getRightComponent() == navigationSpacer)
+			setRightComponent(navigationSpacer.getComponent(1));
+		if (navigationSpacer != null) setDividerLocation(divider);
 		navigationBanner = null;
-		navigationOriginal = null;
+		navigationSpacer = null;
 	}
 	public Runnable rememberNavigationViewport() {
 		var left = leftScrollPane.getViewport();
@@ -316,6 +337,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext=null;
 		ccpmManagement = false;
 		ccpmManagementPanel = null;
+		ccpmSelectionDetails = null;
 		ccpmComparison = null;
 		ccpmManagementSnapshot = null;
 		standardTaskLayout = null;
@@ -1289,6 +1311,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 					documentFrame.planChanged();
 				}, this::selectComparedTask);
 			header.add(ccpmComparison, BorderLayout.CENTER);
+			if (ccpmSelectionDetails == null)
+				ccpmSelectionDetails = new CcpmSelectionDetails(project, spreadSheet, this::changeSelectedAssignment,
+					() -> documentFrame.activateView(MenuActionConstants.ACTION_CCPM_NETWORK));
+			header.add(ccpmSelectionDetails, BorderLayout.SOUTH);
 			management.add(header, BorderLayout.NORTH);
 			management.add(leftScrollPane, BorderLayout.CENTER);
 			setLeftComponent(management);
@@ -1306,6 +1332,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			ccpmManagementPanel.setVisible(false);
 			setLeftComponent(leftScrollPane);
 			ccpmManagementSnapshot = null;
+			if (ccpmSelectionDetails != null) ccpmSelectionDetails.show(null);
 			CriticalChainManagementSnapshot.publish(project, null);
 		}
 		spreadSheet.restoreTaskRowSelection(selected);
@@ -1443,6 +1470,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(spreadSheet.taskNodeToViewRow(node), 0, true));
 	}
 
+	private void changeSelectedAssignment() {
+		GraphicManager manager = documentFrame.getGraphicManager();
+		if (manager != null) manager.getAction(MenuActionConstants.ACTION_ASSIGN_RESOURCES).actionPerformed(
+			new ActionEvent(this, ActionEvent.ACTION_PERFORMED, MenuActionConstants.ACTION_ASSIGN_RESOURCES));
+	}
+
 	private void openCcpmHistory() {
 		GraphicManager manager = documentFrame.getGraphicManager();
 		if (manager != null) manager.getAction(MenuActionConstants.ACTION_CCPM_BUFFER_STATUS).actionPerformed(
@@ -1466,6 +1499,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		ccpmManagementPanel.setWritable(!project.isReadOnly());
 		spreadSheet.repaint();
 		ccpmManagementPanel.refreshSummary(ccpmManagementSnapshot);
+		if (ccpmSelectionDetails != null) ccpmSelectionDetails.show(ccpmManagementSnapshot);
 		CcpmTaskFilterMode mode = spreadSheet.getCcpmTaskFilterMode();
 		if (mode != CcpmTaskFilterMode.ALL) {
 			suppressCcpmSnapshotRefresh = true;

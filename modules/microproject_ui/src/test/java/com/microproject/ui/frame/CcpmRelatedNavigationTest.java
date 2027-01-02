@@ -96,6 +96,116 @@ class CcpmRelatedNavigationTest {
 	}
 
 	@Test
+	void selectingFromTheNetworkSelectsTheHiddenRowWithoutChangingViewOrFilters() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("A", "B", "C")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var sheet = fx.frame.getTopSpreadSheet();
+				var cache = (ViewNodeModelCache)sheet.getCache();
+				var transformer = (NodeCacheTransformer)cache.getVisibleNodes().getTransformer();
+				transformer.setCcpmTaskFilter(value -> value.getImpl() != fx.task(2));
+				cache.update();
+				String view = fx.frame.getTopViewId();
+				int rows = sheet.getRowCount();
+				assertTrue(fx.frame.selectCcpmRow(fx.task(1)));
+				assertSame(fx.task(1), sheet.singleSelectedNode().getImpl());
+				assertFalse(fx.frame.selectCcpmRow(fx.task(2)), "a filtered row stays filtered");
+				assertSame(fx.task(1), sheet.singleSelectedNode().getImpl());
+				assertEquals(rows, sheet.getRowCount());
+				assertEquals(view, fx.frame.getTopViewId());
+			});
+		}
+	}
+
+	@Test
+	void revealWorksInASortedSheetAndKeepsTheSort() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("Charlie", "Alpha", "Bravo")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var sheet = fx.frame.getTopSpreadSheet();
+				var cache = (ViewNodeModelCache)sheet.getCache();
+				var transformer = (NodeCacheTransformer)cache.getVisibleNodes().getTransformer();
+				cache.getViewTransformer().setUserSorter("Sorter.Name", true);
+				cache.update();
+				var order = java.util.stream.IntStream.range(0, 3)
+					.mapToObj(row -> ((com.microproject.model.task.Task)sheet.getNodeAtViewRow(row).getImpl()).getName()).toList();
+				assertEquals(List.of("Alpha", "Bravo", "Charlie"), order);
+				fx.select(fx.task(1));
+				assertTrue(fx.frame.revealCcpmTask(fx.task(0)));
+				assertSame(fx.task(0), sheet.singleSelectedNode().getImpl());
+				assertEquals(2, sheet.getSelectedRow());
+				fx.frame.endCcpmNavigation();
+				assertSame(fx.task(1), sheet.singleSelectedNode().getImpl());
+				assertEquals(0, sheet.getSelectedRow());
+			});
+		}
+	}
+
+	@Test
+	void managementSelectionExplainsAndMarksTheRowAndReadOnlyCannotReassign() throws Exception {
+		try (var fx = new HeadlessDocumentFixture("A", "B")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				com.microproject.model.dependency.DependencyService.getInstance().newDependency(fx.task(0), fx.task(1),
+					com.microproject.model.dependency.DependencyType.FS, 0L, fx.project);
+				var service = new com.microproject.schedule.ccpm.CriticalChainService();
+				var settings = service.settings(fx.project);
+				settings.setEnabled(true);
+				service.apply(fx.project, null, settings);
+				fx.project.setReadOnly(true);
+				var revision = fx.project.getMutationState().revision();
+				var dirty = fx.project.needsSaving();
+				assertTrue(fx.frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_CCPM_MANAGEMENT));
+				var sheet = fx.frame.getTopSpreadSheet();
+				fx.select(fx.task(0));
+				var gantt = fx.frame.getGanttView();
+				var assign = (javax.swing.JButton)find(gantt, "ccpm.selection.assign");
+				var network = (javax.swing.JButton)find(gantt, "ccpm.selection.network");
+				assertFalse(assign.isEnabled());
+				assertTrue(network.isEnabled());
+				assertEquals(java.util.Map.of(fx.task(1).getUniqueId(), com.microproject.ui.view.CcpmTaskMarks.Kind.CHAIN),
+					sheet.getClientProperty("ccpm.marks"));
+				sheet.clearSelection();
+				assertFalse(network.isEnabled());
+				assertEquals(java.util.Map.of(), sheet.getClientProperty("ccpm.marks"));
+				assertEquals(revision, fx.project.getMutationState().revision());
+				assertEquals(dirty, fx.project.needsSaving());
+			});
+		}
+	}
+
+	@Test
+	void revealingKeepsTheFullWidthWhereTheChartIsHidden() throws Exception {
+		for (String view : List.of(com.microproject.ui.menu.MenuActionConstants.ACTION_CCPM_MANAGEMENT,
+				com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET)) {
+			try (var fx = new HeadlessDocumentFixture("A", "B")) {
+				HeadlessDocumentFixture.onEdt(() -> {
+					assertTrue(fx.frame.activateView(view));
+					var split = fx.frame.getGanttView();
+					split.setSize(1200, 600);
+					split.doLayout();
+					int full = split.getLeftComponent().getWidth();
+					assertTrue(full > 1100, view + " sheet width " + full);
+					assertTrue(fx.frame.revealCcpmTask(fx.task(1)));
+					split.doLayout();
+					assertEquals(full, split.getLeftComponent().getWidth(), view + " during the reveal");
+					fx.frame.endCcpmNavigation();
+					split.doLayout();
+					assertEquals(full, split.getLeftComponent().getWidth(), view + " after the reveal");
+				});
+			}
+		}
+	}
+
+	private static java.awt.Component find(java.awt.Container parent, String name) {
+		for (var child : parent.getComponents()) {
+			if (name.equals(child.getName())) return child;
+			if (child instanceof java.awt.Container nested) {
+				var found = find(nested, name);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	@Test
 	void readOnlyNavigationDoesNotEditScheduleAndRejectsDetachedTask() throws Exception {
 		try (var fx = new HeadlessDocumentFixture("A", "B")) {
 			HeadlessDocumentFixture.onEdt(() -> {

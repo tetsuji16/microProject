@@ -42,6 +42,7 @@ import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.PhysicalButtonRoute;
 import com.microproject.util.UiServices;
 import java.util.Locale;
+import com.microproject.ui.view.TaskNavigationIdentity;
 
 /** Read-only CCPM result surface used by the Report and View ribbon commands. */
 public final class CriticalChainStatusDialogBox extends FlatLafDialog {
@@ -75,7 +76,13 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private JButton jumpRelated;
 	private CriticalChainImpactPanel impact;
 
-	public void setInitialTask(com.microproject.model.task.Task task) { initialTask = task; }
+	/** The node last chosen in this view; it outranks the opening task when the analysis runs again. */
+	private String chosenNode;
+
+	public void setInitialTask(com.microproject.model.task.Task task) {
+		initialTask = task;
+		chosenNode = null;
+	}
 
 	private com.microproject.ui.frame.DocumentFrame navigationFrame() {
 		var manager = com.microproject.ui.frame.GraphicManager.getInstance(owner);
@@ -111,10 +118,17 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	}
 
 	private void setNavigationFeedback(String key) {
-		String text = key == null ? " " : UsabilityStrings.text(key);
-		feedback.setText(text);
-		feedback.setToolTipText(text);
-		feedback.getAccessibleContext().setAccessibleDescription(text);
+		showFeedback(key == null ? " " : UsabilityStrings.text(key));
+	}
+
+	/** A node selected in the network is already selected in the sheet when the user returns to it. */
+	private void selectSheetRow(CcpmRelatedTasks receipt, String key) {
+		var frame = navigationFrame();
+		if (frame == null || key == null || !key.startsWith("task:")) return;
+		var task = TaskNavigationIdentity.resolve(project, Long.parseLong(key.substring(5)));
+		// A filtered or collapsed row stays hidden, so the sheet still shows another task as selected.
+		if (receipt.resolve(frame.getProject(), task) != null && frame.canNavigateCcpm() && !frame.selectCcpmRow(task))
+			setNavigationFeedback("ccpm.impact.hidden");
 	}
 
 	private void navigateRelated() {
@@ -130,6 +144,27 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			return;
 		}
 		if (!embeddedNetwork) dispose();
+	}
+
+	/** Checks that the document can still be navigated, then leaves the choice to {@link CcpmTrendTasks}. */
+	void showTrendTasks(com.microproject.ui.frame.DocumentFrame frame, java.util.Map<Long,String> frozen) {
+		if (frame == null || frame.getProject() != project || !frame.canNavigateCcpm()) {
+			setNavigationFeedback("ccpm.navigation.stale");
+			return;
+		}
+		new CcpmTrendTasks(this, project).show(frozen, task -> {
+			if (!frame.revealCcpmTask(task)) {
+				setNavigationFeedback("ccpm.impact.hidden");
+				return;
+			}
+			if (!embeddedNetwork) dispose();
+		}, this::showFeedback);
+	}
+
+	private void showFeedback(String text) {
+		feedback.setText(text);
+		feedback.setToolTipText(text);
+		feedback.getAccessibleContext().setAccessibleDescription(text);
 	}
 
 	public enum Surface { BUFFER_STATUS, NETWORK }
@@ -433,8 +468,16 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 							JPanel details = new JPanel(new BorderLayout());
 							if (graph != null) {
 								details.add(createNavigation(receipt), BorderLayout.SOUTH);
-								graph.setSelectionListener(key -> updateRelated(key, true));
-								if (initialTask != null && receipt.resolve(project, initialTask) != null) {
+								String chosen = chosenNode;
+								graph.setSelectionListener(key -> {
+									chosenNode = key;
+									updateRelated(key, true);
+									if (embeddedNetwork) selectSheetRow(receipt, key);
+								});
+								if (chosen != null) {
+									graph.selectKey(chosen);
+									if (graph.getSelectedNodeKey() == null) updateRelated(null, true);
+								} else if (initialTask != null && receipt.resolve(project, initialTask) != null) {
 									graph.selectTask(initialTask.getUniqueId());
 									if (graph.getSelectedNodeKey() == null) {
 										updateRelated("task:" + initialTask.getUniqueId(), false);
@@ -516,6 +559,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 				updateObservationNavigation();
 			});
 			trendViews = new CriticalChainTrendViews(project, bufferChart);
+			trendViews.setTaskActivationListener(tasks -> showTrendTasks(navigationFrame(), tasks));
 			// The impact list belongs to the recorded chart; the plan views need its height.
 			trendViews.setTabListener(() -> {
 				if (impact != null) impact.setVisible(showingRecordedChart());

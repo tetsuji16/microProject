@@ -291,6 +291,64 @@ class CriticalChainTrendViewsTest {
 		});
 	}
 
+	@Test
+	void onlyAnExplicitActionOpensTheTasksAndObservationsSayWhyTheyCannot() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			List<Map<Long,String>> opened = new ArrayList<>();
+			views.setTaskActivationListener(opened::add);
+			var tabs = (JTabbedPane) find(views, "ccpm.trend.tabs");
+			var show = (javax.swing.JButton) find(views, "ccpm.trend.show");
+			assertFalse(show.getParent().isVisible(), "the recorded chart has its own list");
+			tabs.setSelectedIndex(2);
+			assertFalse(show.isEnabled());
+			JTable table = (JTable) find(views, "ccpm.trend.date.table");
+			table.setRowSelectionInterval(1, 1);
+			assertTrue(opened.isEmpty(), "selecting must not move the task sheet");
+			assertTrue(show.isEnabled());
+			show.doClick(0);
+			assertEquals(List.of(Map.of(2L, "Secret 2")), opened);
+			table.getActionMap().get(table.getInputMap().get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)))
+				.actionPerformed(new ActionEvent(table, ActionEvent.ACTION_PERFORMED, "enter"));
+			assertEquals(2, opened.size());
+			// The last rows are a manual observation and its retraction.
+			table.setRowSelectionInterval(table.getRowCount() - 1, table.getRowCount() - 1);
+			assertFalse(show.isEnabled());
+			assertEquals(CcpmTrendStrings.text("show.observed"), ((javax.swing.JLabel) find(views, "ccpm.trend.show.reason")).getText());
+		});
+	}
+
+	@Test
+	void aDoubleClickOnEmptySpaceDoesNotOpenThePreviouslySelectedPoint() throws Exception {
+		Project project = project();
+		SwingUtilities.invokeAndWait(() -> {
+			var views = new CriticalChainTrendViews(project, new JPanel());
+			views.reload(null);
+			List<Map<Long,String>> opened = new ArrayList<>();
+			views.setTaskActivationListener(opened::add);
+			((JTabbedPane) find(views, "ccpm.trend.tabs")).setSelectedIndex(2);
+			var chart = (CriticalChainTrendChart) find(views, "ccpm.trend.date");
+			chart.setSize(600, 300);
+			JTable table = (JTable) find(views, "ccpm.trend.date.table");
+			table.setSize(600, 300);
+			table.setRowSelectionInterval(1, 1);
+			doubleClick(chart, 1, 1);
+			doubleClick(table, 5, table.getHeight() - 2);
+			assertEquals(List.of(), opened);
+			var point = chart.pointFor(chart.selected());
+			doubleClick(chart, point.x, point.y);
+			assertEquals(List.of(Map.of(2L, "Secret 2")), opened);
+		});
+	}
+
+	private static void doubleClick(Component target, int x, int y) {
+		for (int id : new int[] {java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_CLICKED})
+			target.dispatchEvent(new java.awt.event.MouseEvent(target, id, 0L, 0, x, y, 2, false,
+				java.awt.event.MouseEvent.BUTTON1));
+	}
+
 	private static CriticalChainTrend.Sample sample(long time, CriticalChainTrend.Basis basis, long overrun) {
 		return new CriticalChainTrend.Sample(Instant.ofEpochMilli(time), List.of(), basis, 50D, UNIT, 4 * UNIT,
 			overrun, 0L, 20D, false, null, null);

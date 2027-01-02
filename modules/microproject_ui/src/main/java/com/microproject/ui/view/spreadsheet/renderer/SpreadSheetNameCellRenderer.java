@@ -69,7 +69,13 @@ public class SpreadSheetNameCellRenderer extends DefaultTableCellRenderer  imple
 				if (task.isSummary() && snapshot != null)
 					display = display + "  ·  " + com.microproject.i18n.Messages.getString("Field.ccpmActionableReason")
 						+ " " + snapshot.attentionCount(task.getUniqueId());
-				else if (!task.isSummary()) display = display + "  ·  " + task.getCcpmManagementStatus();
+				else if (!task.isSummary()) {
+					// Before the status, so a narrow column still shows the mark.
+					if (table.getClientProperty("ccpm.marks") instanceof java.util.Map<?,?> marks
+							&& marks.get(task.getUniqueId()) instanceof com.microproject.ui.view.CcpmTaskMarks.Kind kind)
+						display = display + " [" + kind.label() + "]";
+					display = display + "  ·  " + task.getCcpmManagementStatus();
+				}
 			}
 		}
 		NameCellComponent component = NameCellComponent.getComponent(table,display,isSelected,hasFocus,row,column/*,textComponent*/);
