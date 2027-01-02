@@ -797,7 +797,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
 		} else if (newDefaults == null) {
 			// The new document starts at its own default time, not at that of the active document.
-			calendarOption = CalendarOption.getDefaultInstance();
+			calendarOption = CalendarOption.getDefaultInstance().copy();
 			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
 			durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
 		} else {
@@ -2932,7 +2932,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	    if (workspace != null)
 	    	restoreWorkspace(workspace, SavableToWorkspace.PERSIST);
 	    if (calendarOption == null)
-	    	calendarOption = CalendarOption.getDefaultInstance();
+			calendarOption = CalendarOption.getDefaultInstance().copy();
 		if (durationDefaults == null)
 			durationDefaults = DurationDefaults.PRODUCT_DEFAULTS;
 
