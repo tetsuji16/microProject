@@ -179,6 +179,127 @@ class DocumentAdmissionTest {
 		assertPublished(replacement, true);
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"1931,true,false,1", "-1931,true,false,1", "1931,false,false,1", "-1931,false,false,1", "1931,true,true,1", "-1931,true,true,1", "1931,false,true,1", "-1931,false,true,1", "1931,true,true,2", "-1931,true,true,2", "1931,false,true,2", "-1931,false,true,2"})
+	void refusedOpeningRestoresEveryRegistrationAndAllowsRetry(long uid, boolean poolWins, boolean chooser, int failOnRewire) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		var portfolio = factory.getPortfolio();
+		Project candidate;
+		try (var admission = DocumentAdmission.begin()) { candidate = admission.accept(read()); }
+		candidate.setUniqueId(uid);
+		candidate.setFileName("C:/plans/" + name + ".mpo");
+		var candidatePool = candidate.getResourcePool();
+		var candidateResource = candidatePool.getResourceList().getFirst();
+		// Sharer precedence rewires existing destination assignments, not the sharer's own.
+		var ownerTask = new NormalTask(candidate);
+		candidate.connectTask(ownerTask);
+		var ownerAssignment = com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment(ownerTask, candidateResource, 1D, 0L, this, false);
+		var peers = new ArrayList<Project>();
+		var assigned = new ArrayList<com.microproject.model.assignment.Assignment>();
+		for (int i = 0; i < 2; i++) {
+			var undo = new DataFactoryUndoController();
+			var peer = Project.createProject(ResourcePoolFactory.getInstance().createResourcePool(name + i, undo), undo);
+			peer.setName(name + i);
+			peer.setFileName("C:/plans/" + name + i + ".mpo");
+			var resource = peer.getResourcePool().newResourceInstance();
+			resource.setName("peer resource");
+			resource.setUniqueId(candidateResource.getUniqueId());
+			var task = new NormalTask(peer);
+			peer.connectTask(task);
+			assigned.add(com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, resource, 1D, 0L, this, false));
+			peer.setSharedResourcePoolFile(candidate.getFileName());
+			peer.setSharedResourcePoolProjectId(uid);
+			peer.setResourcePoolTakesPrecedence(poolWins);
+			assertTrue(factory.addProject(peer, false, false));
+			peers.add(peer);
+		}
+		var resources = assigned.stream().map(a -> a.getResource()).toList();
+		var pools = peers.stream().map(Project::getResourcePool).toList();
+		var revisions = peers.stream().map(p -> p.getMutationState().revision()).toList();
+		var dirty = peers.stream().map(Project::captureDirtyState).toList();
+		var offersBefore = new ArrayList<>(offered);
+		var injected = new IllegalStateException("rewire");
+		var hook = com.microproject.model.resource.SharedResourcePoolService.class
+			.getDeclaredMethod("failAfterFirstRewireForTest", Runnable.class);
+		hook.setAccessible(true);
+		var rewires = new java.util.concurrent.atomic.AtomicInteger();
+		var creates = new java.util.concurrent.atomic.AtomicInteger();
+		portfolio.getObjectEventManager().addListener(event -> {
+			if (event.isCreate() && event.getObject() == candidate) creates.incrementAndGet();
+		});
+		hook.invoke(null, new Runnable() {
+			@Override public void run() {
+				if (rewires.incrementAndGet() == failOnRewire) throw injected;
+				try { hook.invoke(null, this); }
+				catch (ReflectiveOperationException unexpected) { throw new AssertionError(unexpected); }
+			}
+		});
+		try {
+			assertSame(injected, assertThrows(IllegalStateException.class,
+				() -> openCandidate(factory, candidate, chooser)));
+		} finally { hook.invoke(null, (Object) null); }
+		assertEquals(failOnRewire, rewires.get());
+		assertEquals(0, creates.get(), "refused candidate must not be published to desktop observers");
+		assertNull(portfolio.exactAttachedProjectNode(candidate));
+		assertFalse(candidatePool.getProjects().stream().anyMatch(p -> p == candidate));
+		assertEquals(offersBefore, offered);
+		assertSame(candidateResource, ownerAssignment.getResource());
+		assertPublished(candidate, false);
+		for (int i = 0; i < peers.size(); i++) {
+			assertSame(pools.get(i), peers.get(i).getResourcePool());
+			assertSame(resources.get(i), assigned.get(i).getResource());
+			assertEquals(revisions.get(i).longValue(), peers.get(i).getMutationState().revision());
+			assertEquals(dirty.get(i), peers.get(i).captureDirtyState());
+		}
+		assertTrue(openCandidate(factory, candidate, chooser));
+		assertNotNull(portfolio.exactAttachedProjectNode(candidate));
+		assertEquals(1, creates.get(), "successful retry publishes exactly once");
+		for (var peer : peers) assertSame(candidatePool, peer.getResourcePool());
+		assertEquals(1, candidatePool.getProjects().stream().filter(p -> p == candidate).count());
+	}
+
+	private boolean openCandidate(ProjectFactory factory, Project candidate, boolean chooser) throws Exception {
+		if (!chooser) return factory.addProject(candidate, false, false);
+		var load = new com.microproject.job.Job(new com.microproject.job.JobQueue("admission", false), "load", "load", false);
+		var result = new java.util.concurrent.atomic.AtomicBoolean();
+		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.util.UiDispatcher() {
+			@Override public void invokeLater(Runnable task) { javax.swing.SwingUtilities.invokeLater(task); }
+			@Override public boolean isDispatchThread() { return javax.swing.SwingUtilities.isEventDispatchThread(); }
+		});
+		try {
+			javax.swing.SwingUtilities.invokeAndWait(() -> result.set(factory.getPortfolio().addVerifiedChooserMpo(candidate, load, () -> true)));
+		} catch (java.lang.reflect.InvocationTargetException wrapped) {
+			if (wrapped.getCause() instanceof RuntimeException failure) throw failure;
+			if (wrapped.getCause() instanceof Error failure) throw failure;
+			throw wrapped;
+		} finally { com.microproject.util.UiDispatch.setDispatcher(null); }
+		return result.get();
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+	void createObserverFailureIsReportedButDoesNotWithdrawCommittedDocument(boolean chooser, boolean fatal) throws Exception {
+		var factory = ProjectFactory.createInstance();
+		Project candidate;
+		try (var admission = DocumentAdmission.begin()) { candidate = admission.accept(read()); }
+		Throwable expected = fatal ? new InternalError("post-commit notification") : new IllegalStateException("post-commit notification");
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		factory.getPortfolio().getObjectEventManager().addListener(event -> {
+			if (event.isCreate() && event.getObject() == candidate) {
+				calls.incrementAndGet();
+				if (expected instanceof Error error) throw error;
+				throw (RuntimeException) expected;
+			}
+		});
+		assertSame(expected, assertThrows(expected.getClass(), () -> openCandidate(factory, candidate, chooser)));
+		assertEquals(1, calls.get());
+		assertNotNull(factory.getPortfolio().exactAttachedProjectNode(candidate));
+		assertTrue(candidate.getResourcePool().getProjects().stream().anyMatch(p -> p == candidate));
+		assertPublished(candidate, true);
+	}
+
 	@Test void newProjectThatIsNotAddedLeavesThePoolListAlone() {
 		var factory = ProjectFactory.createInstance();
 		var options = new com.microproject.session.CreateOptions();
