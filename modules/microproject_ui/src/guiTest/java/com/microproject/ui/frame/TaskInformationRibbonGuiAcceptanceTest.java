@@ -3915,11 +3915,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 					&& KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == first),
 				"the first document did not become active again");
 		} catch (AssertionError failure) {
+			DocumentFrame current = manager.getCurrentFrame();
+			java.awt.PointerInfo pointer = java.awt.MouseInfo.getPointerInfo();
 			throw new AssertionError(failure.getMessage() + "; first bounds=" + first.getBounds()
 				+ ", second bounds=" + second.getBounds() + ", active window="
 				+ KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()
-				+ ", current document window=" + SwingUtilities.getWindowAncestor(manager.getCurrentFrame())
-				+ ", pointer=" + java.awt.MouseInfo.getPointerInfo().getLocation(), failure);
+				+ ", current document window=" + (current == null ? null : SwingUtilities.getWindowAncestor(current))
+				+ ", pointer=" + (pointer == null ? null : pointer.getLocation()), failure);
 		}
 		System.out.println("#4258 semantic caption click pointer=" + java.awt.MouseInfo.getPointerInfo().getLocation()
 			+ ", active=first, expected document confirmed");
