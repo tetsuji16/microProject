@@ -2884,8 +2884,16 @@ public class DocumentFrame extends NamedFrame implements
                 if (owner != null) cache.bindFilterWorkspaceFrame(owner.getUniqueId());
                 if (ws != null && workspace.viewFilters != null) {
                     boolean ownerMatches = owner != null && workspace.projectId == owner.getUniqueId();
-                    cache.withWorkspaceFilterRestoreAllowed(ownerMatches, () ->
-                        cache.restoreUserFilterState(workspace.viewFilters.get(ACTION_REPORT)));
+                    System.out.println("#4306 before Report filter restore ownerMatches=" + ownerMatches
+                        + " outer=" + workspace.projectId + " current=" + (owner == null ? null : owner.getUniqueId())
+                        + " view=" + view.getViewName()
+                        + " stored=" + java.util.Arrays.toString(workspace.viewFilters.get(ACTION_REPORT))
+                        + " live=" + java.util.Arrays.toString(cache.captureUserFilterState()));
+                    cache.withWorkspaceFilterRestoreAllowed(ownerMatches, () -> {
+                        boolean restored = cache.restoreUserFilterState(workspace.viewFilters.get(ACTION_REPORT));
+                        System.out.println("#4306 after restore=" + restored + " live="
+                            + java.util.Arrays.toString(cache.captureUserFilterState()));
+                    });
                 }
             }
             return ws;

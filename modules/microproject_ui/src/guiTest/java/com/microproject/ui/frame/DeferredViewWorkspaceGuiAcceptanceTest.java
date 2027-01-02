@@ -246,6 +246,11 @@ class DeferredViewWorkspaceGuiAcceptanceTest {
                 assertArrayEquals(expected, fresh.workspace.viewFilters.get(ACTION_REPORT), "same-owner deferred receipt");
                 var view = showReport(fresh);
                 assertEquals("Task Information", reportValues(view).report());
+                var liveCache = assertInstanceOf(com.microproject.ui.view.model.cache.ViewNodeModelCache.class, view.getCache());
+                System.out.println("#4306 post-activation outer=" + fresh.workspace.projectId + " current="
+                    + fresh.getProject().getUniqueId() + " view=" + view.getViewName()
+                    + " stored=" + java.util.Arrays.toString(fresh.workspace.viewFilters.get(ACTION_REPORT))
+                    + " live=" + java.util.Arrays.toString(liveCache.captureUserFilterState()));
                 assertEquals("Filter.IncompleteTasks", reportFilterId(view), "actual restored owner-scoped Report filter");
                 return null;
             });
