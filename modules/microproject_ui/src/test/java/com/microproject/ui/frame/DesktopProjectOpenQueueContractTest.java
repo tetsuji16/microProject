@@ -14,8 +14,46 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DesktopProjectOpenQueueContractTest {
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void synchronousRejectionReleasesOnlyItsOwnSelection(boolean sameSelection) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var attempts = new ArrayList<String>();
+			var completions = new ArrayList<Runnable>();
+			var queue = new DesktopProjectOpenQueue((path, repair) ->
+				new DesktopProjectOpenQueue.OpenPlan(() -> null, complete -> {
+					attempts.add(path);
+					if (path.equals("broken.mpo")) return false;
+					completions.add(complete);
+					return true;
+				}));
+			try {
+				queue.ready();
+				if (sameSelection) {
+					queue.submit(List.of("broken.mpo", "previous.mpo"), true);
+				} else {
+					queue.submit(List.of("broken.mpo"), true);
+					queue.submit(List.of("previous.mpo"), true);
+				}
+				assertEquals(List.of("broken.mpo", "previous.mpo"), attempts);
+
+				// A rejected file can be retried, but the active import still owns its slot.
+				queue.submit(List.of("broken.mpo", "./previous.mpo", "next.mpo"), true);
+				assertEquals(2, attempts.size());
+				completions.getFirst().run();
+				assertEquals(List.of("broken.mpo", "previous.mpo", "broken.mpo", "next.mpo"), attempts);
+				assertEquals(2, completions.size());
+				completions.getLast().run();
+			} finally {
+				queue.close();
+			}
+		});
+	}
+
 	@Test
 	void failedPublicationDoesNotDropOrDuplicateTheParkedChooserRequest() throws Exception {
 		var publication = new CompletableFuture<Void>();
