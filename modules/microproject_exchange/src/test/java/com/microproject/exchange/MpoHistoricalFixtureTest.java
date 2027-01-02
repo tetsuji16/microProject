@@ -96,7 +96,8 @@ class MpoHistoricalFixtureTest {
 				Assignment assignment = (Assignment) value;
 				assertSame(resource, assignment.getResource(), "resource inverse reference");
 				assertSame(project, assignment.getTask().getOwningProject(), "assignment belongs to this open/reopened document");
-				assertTrue(assignment.getTask().getAssignments().stream().anyMatch(other -> other == assignment),
+				assertTrue(assignment.getTask() instanceof NormalTask, "normal resource assignment has a normal task");
+				assertTrue(((NormalTask) assignment.getTask()).getAssignments().stream().anyMatch(other -> other == assignment),
 					"task's assignment list points to the same instance");
 				assignments.add(new HistoricalAssignment(assignment.getUniqueId(), assignment.getTask().getUniqueId(),
 					assignment.getWork(null)));
