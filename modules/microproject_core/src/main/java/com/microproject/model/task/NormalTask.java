@@ -491,11 +491,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	@Override
 	public void setRemainingDuration(long remainingDuration) {
 		long remaining = DateTime.closestDate(Duration.millis(remainingDuration));
-		if (remaining <= getDurationMillis() || isWbsParent() || getProject() == null) {
+		if (remaining <= getDurationMillis() - Duration.millis(getActualDuration()) || isWbsParent() || getProject() == null) {
 			super.setRemainingDuration(remainingDuration);
 			return;
 		}
-		// More than the duration is left: the task takes longer, and what has been done stays.
+		// More is left than before: the task takes longer, and what has been done stays.
 		long done = Duration.millis(getActualDuration());
 		long started = getActualStart();
 		if (getPercentComplete() >= 1D)

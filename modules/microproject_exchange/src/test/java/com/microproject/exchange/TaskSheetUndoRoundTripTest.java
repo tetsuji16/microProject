@@ -44,6 +44,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.configuration.Configuration;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.model.assignment.Assignment;
@@ -140,6 +142,49 @@ class TaskSheetUndoRoundTripTest {
 		assertFalse(undo.canUndo());
 		undo.redo();
 		assertEquals(reopened, state(project), "Redo");
+	}
+
+	/** More remaining than before adds to what is done: 4 days at 50 % with 3 days entered is 5 days, 2 done. */
+	@ParameterizedTest
+	@CsvSource({
+		// assignments, scheduling type, elapsed, estimated
+		"2, FIXED_UNITS, false, false",
+		"1, FIXED_UNITS, false, false",
+		"1, FIXED_WORK, false, false",
+		"0, FIXED_UNITS, true, false",
+		"1, FIXED_UNITS, false, true",
+	})
+	void moreRemainingDurationThanBeforeKeepsTheDonePart(int assignments, String type, boolean elapsed, boolean estimated)
+			throws Exception {
+		NormalTask task = createProject(0, false, false);
+		for (int i = 0; i < assignments; i++) {
+			var worker = project.getResourcePool().newResourceInstance();
+			worker.setName("Worker" + i);
+			AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		}
+		long day = (elapsed ? 24 : 8) * HOUR;
+		task.setDuration(Duration.getInstance(4, elapsed ? TimeUnit.ELAPSED_DAYS : TimeUnit.DAYS));
+		task.setSchedulingType(com.microproject.schedule.SchedulingType.Kind.valueOf(type));
+		task.setEstimated(estimated);
+		project.recalculate();
+		task.setPercentComplete(0.5D);
+		project.recalculate();
+		assertEquals(2 * day, Duration.millis(task.getActualDuration()), "done before the entry");
+		long actualStart = task.getActualStart();
+		List<String> before = state(project);
+		undo.discardAllEdits();
+
+		edit(task, "Field.remainingDuration", elapsed ? "3ed" : "3d");
+
+		assertEquals(5 * day, Duration.millis(task.getDurationMillis()), "duration");
+		assertEquals(2 * day, Duration.millis(task.getActualDuration()), "actual duration");
+		assertEquals(actualStart, task.getActualStart(), "actual start");
+		List<String> after = state(project);
+		undo.undo();
+		assertEquals(before, state(project), "Undo");
+		assertFalse(undo.canUndo());
+		undo.redo();
+		assertEquals(after, state(project), "Redo");
 	}
 
 	@ParameterizedTest
