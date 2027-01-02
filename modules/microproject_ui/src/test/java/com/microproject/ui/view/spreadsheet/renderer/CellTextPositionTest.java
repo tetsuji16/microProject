@@ -64,6 +64,83 @@ class CellTextPositionTest {
 		});
 	}
 
+
+	/** Diagnostic only: actual task-name child baseline, not the outline icon. */
+	@Test
+	void nameTextBaselineWithRealFonts() throws Exception {
+		withTaskSheet(sheet -> {
+			var originalFont = sheet.getFont();
+			var saved = new java.util.LinkedHashMap<String, Object>();
+			String[] fontKeys = {"defaultFont", "Label.font", "TextField.font", "FormattedTextField.font", "Table.font", "Button.font"};
+			for (String key : fontKeys) saved.put(key, javax.swing.UIManager.get(key));
+			int originalHeight = sheet.getRowHeight(0);
+			try {
+				var font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new java.io.File(System.getProperty("microproject.date.testFontFile"))).deriveFont(12f);
+				assertEquals("Noto Sans JP", font.getFamily());
+				var cjk = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new java.io.File(System.getProperty("microproject.date.testFontFile2"))).deriveFont(12f);
+				assertEquals("Noto Sans CJK JP", cjk.getFamily());
+				var failures = new ArrayList<org.junit.jupiter.api.function.Executable>();
+				for (var face : List.of(font,cjk,new java.awt.Font("Dialog",0,12),new java.awt.Font("Dialog",0,16))) {
+					for (String key : fontKeys) javax.swing.UIManager.put(key, new javax.swing.plaf.FontUIResource(face));
+					SwingUtilities.updateComponentTreeUI(sheet);
+					sheet.setFont(face);
+					int baseHeight = Math.max(originalHeight, sheet.getFontMetrics(face).getHeight() + 2);
+					for (int height : new int[] {baseHeight, baseHeight + 1, baseHeight + 8, baseHeight}) {
+						sheet.setRowHeight(0,height);
+						int col = column(sheet,"Field.name");
+						sheet.getColumnModel().getColumn(col).setWidth(240);
+						Rectangle cell=sheet.getCellRect(0,col,false);
+						NameCellComponent renderer=(NameCellComponent)rendered(sheet,col,false);
+						renderer.setBounds(0,0,cell.width,cell.height);renderer.invalidate();layout(renderer);
+						var label=(javax.swing.JLabel)renderer.getTextComponent();
+						assertEquals("Alpha task",label.getText());
+						assertEquals(face.getFamily(),label.getFont().getFamily(),"renderer font");
+						assertEquals(face.getSize2D(),label.getFont().getSize2D(),"renderer font size");
+						Rectangle plain=textChildInk(label,cell);
+						var renderedIcon=renderer.getIconLabel().getBounds();
+						int plainBaseline=label.getY()+label.getBaseline(label.getWidth(),label.getHeight());
+						assertTrue(sheet.editCellAt(0,col));
+						try {
+							var editor=(NameCellComponent)sheet.getEditorComponent();
+							editor.setBounds(0,0,cell.width,cell.height);editor.invalidate();layout(editor);
+							JTextField text=(JTextField)editor.getTextComponent();
+							text.select(0,0);text.getCaret().setVisible(false);
+							assertEquals("Alpha task",text.getText());
+							assertEquals(face.getFamily(),text.getFont().getFamily(),"editor font");
+							assertEquals(face.getSize2D(),text.getFont().getSize2D(),"editor font size");
+							Rectangle editing=textChildInk(text,cell);
+							int editorBaseline=text.getY()+text.getBaseline(text.getWidth(),text.getHeight());
+							String desc=face.getFamily()+" "+face.getSize2D()+" row="+height+" plain="+plain+" editor="+editing+" baseline="+plainBaseline+"->"+editorBaseline+" icon="+renderedIcon+"->"+editor.getIconLabel().getBounds();
+							System.out.println("name-baseline "+desc);
+							failures.add(()->assertEquals(plain.y,editing.y,desc+" top edge"));
+						} finally {sheet.getCellEditor().cancelCellEditing();}
+						assertEquals("Alpha task",sheet.getValueAt(0,col),"cancel leaves source");
+					}
+				}
+				org.junit.jupiter.api.Assertions.assertAll("name glyph geometry",failures);
+			} finally {
+				saved.forEach(javax.swing.UIManager::put);SwingUtilities.updateComponentTreeUI(sheet);sheet.setFont(originalFont);sheet.setRowHeight(0,originalHeight);
+			}
+		});
+	}
+
+	private static Rectangle textChildInk(Component text, Rectangle cell) {
+		var image=new BufferedImage(cell.width,cell.height,BufferedImage.TYPE_INT_RGB);
+		var g=image.createGraphics();
+		Color fg=text.getForeground(),bg=text.getBackground();
+		try {
+			g.setColor(Color.WHITE);g.fillRect(0,0,cell.width,cell.height);g.translate(text.getX(),text.getY());
+			text.setForeground(Color.BLACK);text.setBackground(Color.WHITE);text.paint(g);
+		} finally {text.setForeground(fg);text.setBackground(bg);g.dispose();}
+		Rectangle result=null;
+		for(int y=2;y<cell.height-2;y++)for(int x=Math.max(2,text.getX());x<Math.min(cell.width-2,text.getX()+text.getWidth());x++)
+			if(differs(image.getRGB(x,y),Color.WHITE.getRGB())) {
+				if(result==null)result=new Rectangle(x,y,1,1);else result.add(new Rectangle(x,y,1,1));
+			}
+		assertTrue(result!=null,"actual name text not painted");
+		return result;
+	}
+
 	private static void collapseSelection(Component component) {
 		if (component instanceof JTextField text)
 			text.select(0, 0);
