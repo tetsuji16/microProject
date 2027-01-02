@@ -1,0 +1,47 @@
+name: QA only admission V5 two real native peers
+on:
+  push:
+    branches: ['qa/4130-v5-native-two-peer-8112ff89']
+    paths: ['.github/workflows/qa-4130-v5-native-two-peer.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '8112ff894fb7d598632da403624f0d3c7d60eceb'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Two existing native documents and one refused candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '8112ff894fb7d598632da403624f0d3c7d60eceb'
+          git -c user.name=QA -c user.email=qa@example.invalid merge --no-commit --no-ff 'e828d6f67607cc7847259f9daf7fdf37c8d69291'
+          git diff --check 5048282aa39bbaf94e12fb8f2ff166a770a07dc5
+          git write-tree
+          status=0
+          bash gradlew :microproject_exchange:test --tests '*MpoAdmissionIsolationTest' --no-daemon --max-workers=1 -PtestTimeZone=UTC --console=plain --info > /tmp/qa.log 2>&1 || status=$?
+          grep -A 8 'error:' /tmp/qa.log || true
+          tail -n 40 /tmp/qa.log
+          export QA_EXIT=$status
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET, os
+          paths=list(pathlib.Path('modules/microproject_exchange/build/test-results/test').glob('TEST-*MpoAdmissionIsolationTest.xml'))
+          assert len(paths)==1,paths
+          root=ET.parse(paths[0]).getroot()
+          print(root.attrib)
+          for testcase in root.findall('testcase'):
+              for fail in list(testcase.findall('failure'))+list(testcase.findall('error')):
+                  print('FAIL',testcase.attrib['name'],fail.attrib.get('message'),(fail.text or '')[:2500])
+          assert int(root.attrib['tests'])==11 and int(root.attrib['skipped'])==0
+          assert int(root.attrib['failures'])==0 and int(root.attrib['errors'])==0
+          assert int(os.environ['QA_EXIT'])==0
+          PY
