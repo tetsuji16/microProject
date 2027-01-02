@@ -28,6 +28,7 @@ final class ViewCommandActions {
 		manager.actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
 		manager.actionsMap.addHandler(ACTION_TASK_BOARD, new TaskBoardAction());
+		manager.actionsMap.addHandler(ACTION_MY_DAY, new MyDayAction());
 		manager.actionsMap.addHandler(ACTION_CUSTOM_REPORT, new CustomReportAction());
 		manager.actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
 		manager.actionsMap.addHandler(ACTION_TOGGLE_PRIVACY_MASK, new TogglePrivacyMaskAction());
@@ -182,6 +183,19 @@ final class ViewCommandActions {
 							return frame.selectedTaskUniqueIds();
 						}
 					});
+		}
+	}
+
+	/** View tab My Day: opens home, my tasks and today's schedule; rows open the same task in the Gantt chart. */
+	private final class MyDayAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive() || manager.getCurrentFrame() == null) return;
+			DocumentFrame frame = manager.getCurrentFrame();
+			if (frame.getProject() == null) return;
+			com.microproject.ui.myday.MyDayDialog.show(manager.getFrame(), frame.getProject(),
+					taskId -> frame.showTaskInGantt(taskId));
 		}
 	}
 

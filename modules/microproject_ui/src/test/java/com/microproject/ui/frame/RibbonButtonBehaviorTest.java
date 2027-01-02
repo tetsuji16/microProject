@@ -2724,6 +2724,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonRecalculate");
 		add(map, Strategy.ROUTE_DIALOG,
 			"RibbonTaskBoard",
+			"RibbonMyDay",
 			"RibbonCustomFields",
 			"RibbonCustomReport",
 			"RibbonTaskInformation",

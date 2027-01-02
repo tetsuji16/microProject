@@ -99,6 +99,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_TIMELINE                = "Timeline";
 	public static final String ACTION_CALENDAR_VIEW           = "CalendarView";
 	public static final String ACTION_TASK_BOARD              = "TaskBoard";
+	public static final String ACTION_MY_DAY                  = "MyDay";
 
 	public static final String ACTION_ZOOM_IN                 = "ZoomIn";
 	public static final String ACTION_ZOOM_OUT                = "ZoomOut";
