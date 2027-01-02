@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 6c54feb9e3143d94f2093ee31cbd85d976ea3375
-          fetch-depth: 8
+          ref: 846b8c4ad91bfe2d1222eb0e58c86dc519970cdf
+          fetch-depth: 20
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6c54feb9e3143d94f2093ee31cbd85d976ea3375
+          test "$(git rev-parse HEAD)" = 846b8c4ad91bfe2d1222eb0e58c86dc519970cdf
           path=modules/microproject_core/src/main/java/com/microproject/schedule/criticalpath/TaskSchedule.java
           git restore --source=ac3a211b -- "$path"
           for mode in RED GREEN; do
@@ -39,7 +39,7 @@ jobs:
               status=0
               bash gradlew :microproject_core:test --tests '*NonworkingProjectStartTest' :microproject_exchange:test --tests '*WorkingStartConstraintImportTest' -PtestTimeZone="$zone" --rerun --continue || status=$?
               echo "Gradle exit=$status"
-              python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_*/build/test-results/test/*NonworkingProjectStartTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/*WorkingStartConstraintImportTest.xml"); assert len(files)==2,files; xs=[E.parse(f).getroot() for f in files]; print([x.attrib for x in xs]); print("\n".join(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())) for x in xs for t in x.iter("testcase"))); assert sum(int(x.get("tests")) for x in xs)==20; assert all(int(x.get("skipped"))==0 for x in xs)'
+              python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_*/build/test-results/test/*NonworkingProjectStartTest.xml")+glob.glob("modules/microproject_*/build/test-results/test/*WorkingStartConstraintImportTest.xml"); assert len(files)==2,files; xs=[E.parse(f).getroot() for f in files]; print([x.attrib for x in xs]); print("\n".join(t.get("name")+": "+("PASS" if t.find("failure") is None else "".join(t.find("failure").itertext())) for x in xs for t in x.iter("testcase"))); assert sum(int(x.get("tests")) for x in xs)==23; assert all(int(x.get("skipped"))==0 for x in xs)'
               if [[ "$mode" == GREEN && "$status" != 0 ]]; then exit "$status"; fi
             done
           done
