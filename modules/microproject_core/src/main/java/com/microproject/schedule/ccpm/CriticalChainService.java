@@ -520,25 +520,40 @@ public final class CriticalChainService {
 		private StaleProposalException() { super("Preview the changed schedule again before applying"); }
 	}
 
-	/** The plan is committed; only a display or another observer failed afterwards. Nothing was taken back. */
+	/** The plan or its clearing is committed; only a display or another observer failed afterwards. Nothing was taken back. */
 	public static final class CommittedPlanNoticeException extends IllegalStateException {
 		private static final long serialVersionUID = 1L;
 		private final transient Analysis applied;
+		private final transient ClearResult cleared;
 		private CommittedPlanNoticeException(Analysis applied, RuntimeException cause) {
 			super("The CCPM plan was applied, but announcing it failed", cause);
 			this.applied = applied;
+			this.cleared = null;
 		}
+		private CommittedPlanNoticeException(ClearResult cleared, RuntimeException cause) {
+			super("The CCPM plan was cleared, but announcing it failed", cause);
+			this.applied = null;
+			this.cleared = cleared;
+		}
+		/** The applied plan; null when the committed command was a clear. */
 		public Analysis applied() { return applied; }
+		/** The result of the clear; null when the committed command was an apply. */
+		public ClearResult cleared() { return cleared; }
 	}
 
 	/** Publications run when the coordinator is released, so a failure after the plan returned is not a rollback. */
-	private static Analysis coordinatedApply(java.util.function.Supplier<Analysis> operation) {
-		Analysis[] committed = new Analysis[1];
+	private static <T> T coordinatedCommit(java.util.function.Supplier<T> operation,
+			java.util.function.BiFunction<T, RuntimeException, CommittedPlanNoticeException> notice) {
+		var committed = new java.util.concurrent.atomic.AtomicReference<T>();
 		try {
-			return com.microproject.transaction.ProjectMutationState.coordinated(() -> committed[0] = operation.get());
+			return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+				T result = operation.get();
+				committed.set(result);
+				return result;
+			});
 		} catch (RuntimeException failure) {
-			if (committed[0] == null) throw failure;
-			throw new CommittedPlanNoticeException(committed[0], failure);
+			if (committed.get() == null) throw failure;
+			throw notice.apply(committed.get(), failure);
 		}
 	}
 
@@ -583,7 +598,7 @@ public final class CriticalChainService {
 
 	public Analysis applyProposal(Project project, Proposal proposal) {
 		Objects.requireNonNull(proposal);
-		return coordinatedApply(() -> {
+		return coordinatedCommit(() -> {
 			if (proposal.owner != project || proposal.consumed || !proposal.settings.isEnabled())
 				throw new StaleProposalException();
 			// A failed attempt (including stale inputs) must return to Preview rather than
@@ -608,7 +623,7 @@ public final class CriticalChainService {
 			if (!proposal.resources.sameInputs(current) || !analyze(project, shown, proposal.settings, current).equals(proposal.analysis))
 				throw new StaleProposalException();
 			return applyPlan(project, proposal.scope, proposal.settings, shown, current);
-		});
+		}, CommittedPlanNoticeException::new);
 	}
 
 	/** Applies the resource-constrained schedule and returns the resulting CCPM buffers. */
@@ -619,7 +634,7 @@ public final class CriticalChainService {
 	public Analysis apply(Project project, Collection<? extends Resource> resources, Settings requestedSettings) {
 		// The dialog treats an empty selection as all resources when previewing;
 		// keep the applied plan and its persisted baseline in that same scope.
-		return coordinatedApply(() -> {
+		return coordinatedCommit(() -> {
 			if (project.isReadOnly()) throw new ReadOnlyPlanException();
 			List<Resource> scope = resources == null || resources.isEmpty() ? null : List.copyOf(resources);
 			var settings = requestedSettings.copy();
@@ -627,7 +642,7 @@ public final class CriticalChainService {
 			if (!settings.isEnabled()) throw new IllegalStateException("Enable CCPM before applying a critical chain");
 			var plan = new ResourceLevelingService().preview(project, scope, levelingOptions(settings));
 			return applyPlan(project, scope, settings, plan, captureResourceConstraints(project, scope));
-		});
+		}, CommittedPlanNoticeException::new);
 	}
 
 	/**
@@ -683,7 +698,7 @@ public final class CriticalChainService {
 
 	public ClearResult clearWithReport(Project project) {
 		if (project == null || project.isReadOnly()) return new ClearResult(false, false, null);
-		return asOneCommand(project, () -> {
+		return coordinatedCommit(() -> asOneCommand(project, () -> {
 			EditSupport editSupport = project.getUndoController().getEditSupport();
 			State before = captureState(project);
 			Baseline baseline = before.baseline();
@@ -693,7 +708,7 @@ public final class CriticalChainService {
 			forget(project);
 			postStateEdit(project, editSupport, before, captureState(project));
 			return new ClearResult(true, baselineEdited, baseline);
-		});
+		}), CommittedPlanNoticeException::new);
 	}
 
 	private static State captureState(Project project) {

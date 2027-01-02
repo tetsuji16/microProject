@@ -748,7 +748,14 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 		/** Clears the Critical Chain plan and leveling delays once the user confirms. */
 		boolean clear(java.awt.Component parent) {
-			if (project.isReadOnly() || !clearConfirmation.test(parent) || !service.clearWithReport(project).cleared()) return false;
+			if (project.isReadOnly() || !clearConfirmation.test(parent)) return false;
+			try {
+				if (!service.clearWithReport(project).cleared()) return false;
+			} catch (CriticalChainService.CommittedPlanNoticeException notice) {
+				// Cleared with its Undo step; only a display failed to follow it.
+				java.util.logging.Logger.getLogger(ResourceLevelingDialogBox.class.getName())
+					.log(java.util.logging.Level.WARNING, notice.getMessage(), notice);
+			}
 			result.hideResult();
 			return true;
 		}

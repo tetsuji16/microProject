@@ -51,8 +51,14 @@ final class CriticalChainCommandActions {
 			if (!GraphicsEnvironment.isHeadless()
 				&& !com.microproject.ui.dialog.ResourceLevelingDialogBox.confirmClear(manager.getFrame())) return;
 			if (!manager.isDocumentActive() || manager.getCurrentFrame().getProject() != project
-				|| !manager.isDocumentWritable()
-				|| !new com.microproject.schedule.ccpm.CriticalChainService().clearWithReport(project).cleared()) return;
+				|| !manager.isDocumentWritable()) return;
+			try {
+				if (!new com.microproject.schedule.ccpm.CriticalChainService().clearWithReport(project).cleared()) return;
+			} catch (com.microproject.schedule.ccpm.CriticalChainService.CommittedPlanNoticeException notice) {
+				// Cleared with its Undo step; only a display failed to follow it.
+				java.util.logging.Logger.getLogger(CriticalChainCommandActions.class.getName())
+					.log(java.util.logging.Level.WARNING, notice.getMessage(), notice);
+			}
 			manager.getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, false);
 			manager.getCurrentFrame().repaint();
 			manager.setButtonState(null, project);

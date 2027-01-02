@@ -656,6 +656,24 @@ class ResourceLevelingDialogBoxTest {
 	}
 
 	@Test
+	void aDisplayFailureAfterTheClearIsReportedAsCleared() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		assertTrue(session.apply(session.preview(null, settings(true)).levelingPlan(), true, () -> true));
+		project.addScheduleListener(event -> { throw new IllegalArgumentException("display"); });
+		var previous = ResourceLevelingDialogBox.clearConfirmation;
+		try {
+			ResourceLevelingDialogBox.clearConfirmation = parent -> true;
+			assertTrue(session.clear(null));
+		} finally {
+			ResourceLevelingDialogBox.clearConfirmation = previous;
+		}
+		assertNull(service.findBaseline(project));
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
 	void clearingAsksFirstAndCancelKeepsTheBaselineAndDelays() {
 		var project = sharedResourceProject(4L * 8L * 3_600_000L);
 		var service = new CriticalChainService();
