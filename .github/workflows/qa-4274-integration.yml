@@ -1,0 +1,47 @@
+name: Cache dispatch latest-master integration
+on:
+  pull_request:
+    branches: [issue/4274-cache-dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 42e15403dc9e143019c52b773728dfe5af83e0cf
+          fetch-depth: 80
+          persist-credentials: false
+      - name: Construct exact uncommitted merge tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 42e15403dc9e143019c52b773728dfe5af83e0cf
+          git fetch --depth=80 origin 94717bc77777c9dde9bf4c1a9f3acabfd5727e85
+          test "$(git rev-parse FETCH_HEAD)" = 94717bc77777c9dde9bf4c1a9f3acabfd5727e85
+          git config user.name "QA"
+          git config user.email "qa@example.invalid"
+          git merge --no-commit --no-ff FETCH_HEAD
+          echo "Product SHA: $(git rev-parse HEAD)"
+          echo "Master SHA: $(git rev-parse MERGE_HEAD)"
+          echo "Merge tree: $(git write-tree)"
+          test "$(git rev-parse MERGE_HEAD)" = 94717bc77777c9dde9bf4c1a9f3acabfd5727e85
+          git diff --check --cached
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - run: python scripts/resolve_dependencies.py
+      - name: Test shared close, cache publication, admission and fatal restoration
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          bash gradlew :microproject_core:test --tests '*FatalRestoreFailureTest' --tests '*CommandAnnouncementIsolationTest' --tests '*DocumentAdmissionTest' :microproject_exchange:test --tests '*MspdiAdmissionIsolationTest' --tests '*MpoAdmissionIsolationTest' --tests '*UncertainDocumentSaveTest' :microproject_ui:test --tests '*NodeCacheEventTraversalTest' --tests '*ViewNodeModelCacheLifecycleTest' --tests '*ViewNodeModelCacheHierarchyDependencyTest' --tests '*DirectSharedPoolCloseTest' --rerun --continue
+          status=$?
+          set -e
+          python -c 'import glob,xml.etree.ElementTree as E; files=glob.glob("modules/microproject_*/build/test-results/test/TEST-*.xml"); xs=[E.parse(f).getroot() for f in files]; print("\n".join(str(x.attrib) for x in xs)); assert len(xs)==10,len(xs); assert all(int(x.get("tests"))>0 for x in xs)'
+          exit "$status"
